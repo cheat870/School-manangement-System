@@ -9,6 +9,7 @@ import DashboardView from '@/components/DashboardView';
 import StudentsView from '@/components/StudentsView';
 import TeachersView from '@/components/TeachersView';
 import AcademicsView from '@/components/AcademicsView';
+import StudentScheduleView from '@/components/StudentScheduleView';
 import CourseRegistrationView from '@/components/CourseRegistrationView';
 import AttendanceView from '@/components/AttendanceView';
 import GradesView from '@/components/GradesView';
@@ -180,6 +181,7 @@ export default function Home() {
       case 'students': return t.students;
       case 'teachers': return t.teachers;
       case 'academics': return t.academics;
+      case 'schedule': return t.scheduleBuildings;
       case 'registration': return t.courseRegistration;
       case 'attendance': return t.attendance;
       case 'grades': return t.grades;
@@ -212,6 +214,7 @@ export default function Home() {
           {currentTab === 'students' && <StudentsView />}
           {currentTab === 'teachers' && <TeachersView />}
           {currentTab === 'academics' && <AcademicsView />}
+          {currentTab === 'schedule' && <StudentScheduleView />}
           {currentTab === 'registration' && <CourseRegistrationView />}
           {currentTab === 'attendance' && <AttendanceView />}
           {currentTab === 'grades' && <GradesView />}

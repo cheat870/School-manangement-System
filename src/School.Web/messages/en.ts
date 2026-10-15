@@ -6,6 +6,7 @@ export const en = {
   students: 'Students',
   teachers: 'Professors & Faculty',
   academics: 'Curriculum & Degrees',
+  scheduleBuildings: 'Lecture Schedule & Campus Buildings',
   attendance: 'Lecture Attendance',
   grades: 'Grades & GPA',
   courseRegistration: 'Course Registration (Add/Drop)',
