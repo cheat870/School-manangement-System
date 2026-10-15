@@ -41,6 +41,7 @@ interface StudentTranscriptProfile {
   advisor: string;
   totalDegreeCredits: number;
   completedCredits: number;
+  photoUrl?: string;
   courses: UniversityCourseGrade[];
 }
 
@@ -58,6 +59,7 @@ const mockTranscripts: StudentTranscriptProfile[] = [
     advisor: 'បណ្ឌិត ឡាយ សុវណ្ណ (Dr. Sovann Lay)',
     totalDegreeCredits: 120,
     completedCredits: 78,
+    photoUrl: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?auto=format&fit=crop&q=80&w=256',
     courses: [
       { courseCode: 'CS301', courseKhmer: 'ប្រព័ន្ធគ្រប់គ្រងមូលដ្ឋានទិន្នន័យ', courseEnglish: 'Database Management Systems', credits: 3, score: 95, term: 'Year 3, Sem 1' },
       { courseCode: 'CS201', courseKhmer: 'រចនាសម្ព័ន្ធទិន្នន័យ និងក្បួនដោះស្រាយ', courseEnglish: 'Data Structures & Algorithms', credits: 4, score: 92, term: 'Year 3, Sem 1' },
@@ -282,9 +284,17 @@ export default function GradesView() {
             <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm lg:col-span-2">
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
                 <div className="flex items-center gap-4">
-                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-tr from-blue-700 to-indigo-600 text-white font-black text-2xl shadow-lg shadow-blue-600/20">
-                    {currentStudent.nameKhmer.charAt(0)}
-                  </div>
+                  {currentStudent.photoUrl ? (
+                    <img
+                      src={currentStudent.photoUrl}
+                      alt={currentStudent.nameEnglish}
+                      className="h-16 w-16 rounded-2xl object-cover ring-2 ring-slate-100 shadow-md"
+                    />
+                  ) : (
+                    <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-tr from-blue-700 to-indigo-600 text-white font-black text-2xl shadow-lg shadow-blue-600/20">
+                      {currentStudent.nameKhmer.charAt(0)}
+                    </div>
+                  )}
                   <div>
                     <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-bold text-blue-700 mb-1">
                       <span>RUPP Undergrad</span> • <span>{currentStudent.cohort}</span>

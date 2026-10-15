@@ -17,6 +17,7 @@ let mockStudents: Student[] = [
     guardianName: 'សេង សុខុម',
     guardianPhone: '012998877',
     guardianRelationship: 'ឪពុក (Father)',
+    photoUrl: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?auto=format&fit=crop&q=80&w=256',
     status: 'Active',
     statusName: 'Active',
     currentClassName: 'CS-Y3-M1',
@@ -36,6 +37,7 @@ let mockStudents: Student[] = [
     guardianName: 'រ័ត្ន វិសាល',
     guardianPhone: '012445566',
     guardianRelationship: 'ឪពុក (Father)',
+    photoUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=256',
     status: 'Active',
     statusName: 'Active',
     currentClassName: 'CS-Y3-M1',
@@ -55,6 +57,7 @@ let mockStudents: Student[] = [
     guardianName: 'ម៉ៅ សុផល',
     guardianPhone: '012223311',
     guardianRelationship: 'ឪពុក (Father)',
+    photoUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=256',
     status: 'Active',
     statusName: 'Active',
     currentClassName: 'CS-Y3-M1',
@@ -74,6 +77,7 @@ let mockStudents: Student[] = [
     guardianName: 'ហេង សំបូរ',
     guardianPhone: '012332211',
     guardianRelationship: 'ម្តាយ (Mother)',
+    photoUrl: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&q=80&w=256',
     status: 'Active',
     statusName: 'Active',
     currentClassName: 'CS-Y3-M2',
@@ -93,6 +97,7 @@ let mockStudents: Student[] = [
     guardianName: 'ស៊ុន សុភាព',
     guardianPhone: '012776655',
     guardianRelationship: 'ឪពុក (Father)',
+    photoUrl: 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&q=80&w=256',
     status: 'Active',
     statusName: 'Active',
     currentClassName: 'IT-Y2-A',
@@ -112,6 +117,7 @@ let mockStudents: Student[] = [
     guardianName: 'ជា វ៉ាន់នី',
     guardianPhone: '012990088',
     guardianRelationship: 'ម្តាយ (Mother)',
+    photoUrl: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&q=80&w=256',
     status: 'Active',
     statusName: 'Active',
     currentClassName: 'BA-Y4-Grad',
@@ -408,6 +414,7 @@ export const api = {
       guardianName: studentData.guardianName,
       guardianPhone: studentData.guardianPhone,
       guardianRelationship: studentData.guardianRelationship,
+      photoUrl: studentData.photoUrl || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=256',
       status: 'Active',
       statusName: 'Active',
       currentClassName: studentData.currentClassName || 'CS-Y3-M1',
@@ -416,6 +423,28 @@ export const api = {
     };
     mockStudents = [newStudent, ...mockStudents];
     return { success: true, data: newStudent };
+  },
+
+  async uploadStudentPhoto(studentId: number, photoUrl: string): Promise<{ success: boolean; data?: Student }> {
+    try {
+      const token = typeof window !== 'undefined' ? localStorage.getItem('sms_token') : null;
+      const res = await fetch(`${API_BASE}/students/${studentId}/photo`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({ photoUrl })
+      });
+      if (res.ok) return await res.json();
+    } catch {}
+
+    const student = mockStudents.find(s => s.id === studentId);
+    if (student) {
+      student.photoUrl = photoUrl;
+      return { success: true, data: student };
+    }
+    return { success: false };
   },
 
   async getTeachers(): Promise<{ success: boolean; data: Teacher[] }> {

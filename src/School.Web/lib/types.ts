@@ -37,6 +37,7 @@ export interface Student {
   guardianName?: string;
   guardianPhone?: string;
   guardianRelationship?: string;
+  photoUrl?: string;
   status: 'Active' | 'Inactive' | 'Graduated' | 'Suspended' | 'Transferred';
   statusName: string;
   currentClassName?: string;

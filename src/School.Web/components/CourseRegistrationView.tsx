@@ -147,6 +147,7 @@ export default function CourseRegistrationView() {
     cohort: 'CS-Y3-M1',
     earnedCredits: 78,
     gpa: 3.82,
+    photoUrl: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?auto=format&fit=crop&q=80&w=256',
     passedCourseCodes: ['CS101', 'CS102', 'CS105', 'CS201', 'CS301', 'MATH101', 'ENG201']
   });
 
@@ -295,9 +296,17 @@ export default function CourseRegistrationView() {
       <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 p-6 sm:p-8 text-white shadow-xl shadow-blue-950/20">
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="flex items-center gap-4">
-            <div className="flex h-16 w-16 sm:h-20 sm:w-20 items-center justify-center rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-500 text-white font-black text-2xl sm:text-3xl shadow-lg shadow-blue-500/30">
-              {selectedStudent.khmerName.charAt(0)}
-            </div>
+            {selectedStudent.photoUrl ? (
+              <img
+                src={selectedStudent.photoUrl}
+                alt={selectedStudent.englishName}
+                className="h-16 w-16 sm:h-20 sm:w-20 rounded-2xl object-cover ring-4 ring-white/20 shadow-xl"
+              />
+            ) : (
+              <div className="flex h-16 w-16 sm:h-20 sm:w-20 items-center justify-center rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-500 text-white font-black text-2xl sm:text-3xl shadow-lg shadow-blue-500/30">
+                {selectedStudent.khmerName.charAt(0)}
+              </div>
+            )}
             <div>
               <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-500/20 px-3 py-0.5 text-xs font-bold text-blue-300 border border-blue-400/30 mb-1">
                 <span>{selectedStudent.degree}</span> • <span>{selectedStudent.cohort}</span>

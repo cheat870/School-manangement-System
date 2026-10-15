@@ -17,6 +17,7 @@ public class StudentDto
     public string? GuardianName { get; set; }
     public string? GuardianPhone { get; set; }
     public string? GuardianRelationship { get; set; }
+    public string? PhotoUrl { get; set; }
     public StudentStatus Status { get; set; }
     public string StatusName => Status.ToString();
     public string? CurrentClassName { get; set; }
@@ -37,6 +38,7 @@ public class CreateStudentDto
     public string? GuardianName { get; set; }
     public string? GuardianPhone { get; set; }
     public string? GuardianRelationship { get; set; }
+    public string? PhotoUrl { get; set; }
     public long? ClassId { get; set; } // Auto enroll into class if provided
 }
 
@@ -52,6 +54,7 @@ public class UpdateStudentDto
     public string? GuardianName { get; set; }
     public string? GuardianPhone { get; set; }
     public string? GuardianRelationship { get; set; }
+    public string? PhotoUrl { get; set; }
     public StudentStatus Status { get; set; }
     public long? ClassId { get; set; }
 }
@@ -64,4 +67,9 @@ public class StudentFilterDto
     public Gender? Gender { get; set; }
     public int PageNumber { get; set; } = 1;
     public int PageSize { get; set; } = 10;
+}
+
+public class PhotoUploadDto
+{
+    public string PhotoUrl { get; set; } = string.Empty;
 }

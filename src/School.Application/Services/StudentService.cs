@@ -115,6 +115,7 @@ public class StudentService
             GuardianName = request.GuardianName?.Trim(),
             GuardianPhone = request.GuardianPhone?.Trim(),
             GuardianRelationship = request.GuardianRelationship?.Trim(),
+            PhotoUrl = request.PhotoUrl,
             Status = StudentStatus.Active
         };
 
@@ -166,6 +167,10 @@ public class StudentService
         student.GuardianName = request.GuardianName?.Trim();
         student.GuardianPhone = request.GuardianPhone?.Trim();
         student.GuardianRelationship = request.GuardianRelationship?.Trim();
+        if (request.PhotoUrl != null)
+        {
+            student.PhotoUrl = request.PhotoUrl;
+        }
         student.Status = request.Status;
         student.UpdatedAtUtc = DateTime.UtcNow;
 
@@ -221,7 +226,7 @@ public class StudentService
     {
         var year = DateTime.UtcNow.Year;
         var count = await _context.Students.CountAsync(cancellationToken) + 1;
-        return $"STU-{year}-{count:D4}";
+        return $"U-{year}-{count:D4}";
     }
 
     private static StudentDto MapToStudentDto(Student student)
@@ -241,6 +246,7 @@ public class StudentService
             GuardianName = student.GuardianName,
             GuardianPhone = student.GuardianPhone,
             GuardianRelationship = student.GuardianRelationship,
+            PhotoUrl = student.PhotoUrl,
             Status = student.Status,
             CurrentClassName = activeEnrollment?.Class?.Name,
             CurrentClassId = activeEnrollment?.ClassId,

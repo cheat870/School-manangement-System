@@ -15,6 +15,7 @@ public class Student : BaseEntity
     public string? GuardianName { get; set; }
     public string? GuardianPhone { get; set; }
     public string? GuardianRelationship { get; set; }
+    public string? PhotoUrl { get; set; }
     public StudentStatus Status { get; set; } = StudentStatus.Active;
 
     public ICollection<Enrollment> Enrollments { get; set; } = new List<Enrollment>();

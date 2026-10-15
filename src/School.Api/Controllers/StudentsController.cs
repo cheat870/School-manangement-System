@@ -71,4 +71,32 @@ public class StudentsController : ControllerBase
         }
         return Ok(result);
     }
+
+    [HttpPost("{id:long}/photo")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Registrar")]
+    public async Task<ActionResult<ApiResponse<StudentDto>>> UploadStudentPhoto(long id, [FromBody] PhotoUploadDto request, CancellationToken cancellationToken)
+    {
+        var student = await _studentService.GetStudentByIdAsync(id, cancellationToken);
+        if (!student.Success) return NotFound(student);
+
+        var updateDto = new UpdateStudentDto
+        {
+            KhmerName = student.Data!.KhmerName,
+            EnglishName = student.Data!.EnglishName,
+            DateOfBirth = student.Data!.DateOfBirth,
+            Gender = student.Data!.Gender,
+            Phone = student.Data!.Phone,
+            Email = student.Data!.Email,
+            Address = student.Data!.Address,
+            GuardianName = student.Data!.GuardianName,
+            GuardianPhone = student.Data!.GuardianPhone,
+            GuardianRelationship = student.Data!.GuardianRelationship,
+            Status = student.Data!.Status,
+            ClassId = student.Data!.CurrentClassId,
+            PhotoUrl = request.PhotoUrl
+        };
+
+        var result = await _studentService.UpdateStudentAsync(id, updateDto, cancellationToken);
+        return Ok(result);
+    }
 }
