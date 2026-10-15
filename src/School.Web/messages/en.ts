@@ -8,6 +8,7 @@ export const en = {
   academics: 'Curriculum & Degrees',
   attendance: 'Lecture Attendance',
   grades: 'Grades & GPA',
+  courseRegistration: 'Course Registration (Add/Drop)',
   finance: 'Tuition & Bursar',
   announcements: 'Bulletins & Notices',
   reports: 'University Reports',

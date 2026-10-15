@@ -8,6 +8,7 @@ export const km = {
   academics: 'កម្មវិធីសិក្សា & ជំនាញ',
   attendance: 'វត្តមានម៉ោងបង្រៀន',
   grades: 'ពិន្ទុ & GPA និស្សិត',
+  courseRegistration: 'ចុះឈ្មោះមុខវិជ្ជា (Add/Drop)',
   finance: 'ថ្លៃសិក្សា & ក្រេឌីត',
   announcements: 'សេចក្តីជូនដំណឹង',
   reports: 'របាយការណ៍សាកលវិទ្យាល័យ',
