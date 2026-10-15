@@ -38,7 +38,7 @@ export default function TeachersView() {
 
     const newTeacher: Teacher = {
       id: teachers.length + 1,
-      employeeNumber: `TEA-2025-000${teachers.length + 1}`,
+      employeeNumber: `PROF-2025-000${teachers.length + 1}`,
       khmerName: formData.khmerName,
       englishName: formData.englishName,
       email: formData.email,
@@ -47,9 +47,9 @@ export default function TeachersView() {
       specialization: formData.specialization,
       status: 'Active',
       statusName: 'Active',
-      assignedClasses: ['10A', '10B'],
+      assignedClasses: ['CS-Y3-M1', 'CS-Y3-M2'],
       assignedSubjects: [formData.department],
-      activeWorkloadHours: 15
+      activeWorkloadHours: 16
     };
 
     setTeachers([...teachers, newTeacher]);
@@ -59,8 +59,8 @@ export default function TeachersView() {
       englishName: '',
       email: '',
       phone: '',
-      department: 'គណិតវិទ្យា (Mathematics)',
-      specialization: 'Mathematics'
+      department: 'មហាវិទ្យាល័យវិទ្យាសាស្ត្រ (Computer Science)',
+      specialization: 'Artificial Intelligence'
     });
   };
 

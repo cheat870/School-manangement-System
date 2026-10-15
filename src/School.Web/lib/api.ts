@@ -397,7 +397,7 @@ export const api = {
 
     const newStudent: Student = {
       id: mockStudents.length + 1,
-      admissionNumber: `STU-2025-000${mockStudents.length + 1}`,
+      admissionNumber: `U-2025-000${mockStudents.length + 1}`,
       khmerName: studentData.khmerName || '',
       englishName: studentData.englishName || '',
       gender: studentData.gender || 'Male',
@@ -410,7 +410,7 @@ export const api = {
       guardianRelationship: studentData.guardianRelationship,
       status: 'Active',
       statusName: 'Active',
-      currentClassName: '10A',
+      currentClassName: studentData.currentClassName || 'CS-Y3-M1',
       currentClassId: 1,
       createdAtUtc: new Date().toISOString()
     };
