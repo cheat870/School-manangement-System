@@ -1,0 +1,83 @@
+'use client';
+
+import React from 'react';
+import { useLanguage } from '@/context/LanguageContext';
+import { useAuth } from '@/context/AuthContext';
+import { Menu, Globe, Shield, Bell } from 'lucide-react';
+import { UserRole } from '@/lib/types';
+
+interface HeaderProps {
+  onOpenMobile: () => void;
+  title: string;
+}
+
+const roles: { role: UserRole; labelEn: string; labelKm: string }[] = [
+  { role: 'SuperAdmin', labelEn: 'SuperAdmin', labelKm: 'អ្នកគ្រប់គ្រងជាន់ខ្ពស់' },
+  { role: 'SchoolAdmin', labelEn: 'SchoolAdmin', labelKm: 'អ្នកគ្រប់គ្រងសាលា' },
+  { role: 'Principal', labelEn: 'Principal', labelKm: 'នាយកសាលា' },
+  { role: 'Teacher', labelEn: 'Teacher', labelKm: 'លោកគ្រូ-អ្នកគ្រូ' },
+  { role: 'Accountant', labelEn: 'Accountant', labelKm: 'គណនេយ្យករ' },
+  { role: 'Registrar', labelEn: 'Registrar', labelKm: 'ការិយាល័យសិក្សា' },
+  { role: 'Student', labelEn: 'Student', labelKm: 'សិស្ស' },
+  { role: 'Parent', labelEn: 'Parent', labelKm: 'អាណាព្យាបាល' },
+];
+
+export default function Header({ onOpenMobile, title }: HeaderProps) {
+  const { locale, toggleLocale } = useLanguage();
+  const { user, switchRole } = useAuth();
+
+  return (
+    <header className="sticky top-0 z-30 flex h-20 items-center justify-between border-b border-slate-200 bg-white/95 px-6 backdrop-blur-md">
+      {/* Left Title & Mobile Toggle */}
+      <div className="flex items-center gap-4">
+        <button
+          onClick={onOpenMobile}
+          className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:hidden"
+        >
+          <Menu className="h-6 w-6" />
+        </button>
+        <div>
+          <h1 className="text-xl font-bold text-slate-900 tracking-tight">{title}</h1>
+          <p className="text-xs text-slate-500">
+            {locale === 'km' ? 'ឆ្នាំសិក្សា ២០២៥-២០២៦ • ឆមាសទី១' : 'Academic Year 2025-2026 • Semester 1'}
+          </p>
+        </div>
+      </div>
+
+      {/* Right Controls */}
+      <div className="flex items-center gap-3">
+        {/* Role Switcher (For Demo & Verification) */}
+        <div className="hidden sm:flex items-center gap-2 rounded-xl bg-slate-100 p-1.5 border border-slate-200 text-xs">
+          <Shield className="h-4 w-4 text-blue-600 ml-1.5" />
+          <span className="text-slate-500 font-medium">Role:</span>
+          <select
+            value={user?.role || 'SuperAdmin'}
+            onChange={(e) => switchRole(e.target.value as UserRole)}
+            className="rounded-lg bg-white px-2.5 py-1 font-semibold text-slate-700 shadow-sm border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          >
+            {roles.map((r) => (
+              <option key={r.role} value={r.role}>
+                {locale === 'km' ? r.labelKm : r.labelEn}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Notifications Icon */}
+        <button className="relative rounded-xl border border-slate-200 p-2.5 text-slate-600 hover:bg-slate-50 transition-colors">
+          <Bell className="h-5 w-5" />
+          <span className="absolute top-2 right-2 h-2 w-2 rounded-full bg-blue-600 animate-pulse" />
+        </button>
+
+        {/* Language Switcher */}
+        <button
+          onClick={toggleLocale}
+          className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50 hover:border-slate-300 transition-all active:scale-95"
+        >
+          <Globe className="h-4 w-4 text-blue-600" />
+          <span>{locale === 'km' ? 'ភាសាខ្មែរ (KH)' : 'English (EN)'}</span>
+        </button>
+      </div>
+    </header>
+  );
+}

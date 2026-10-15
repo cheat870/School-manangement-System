@@ -1,0 +1,168 @@
+using System.Text;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using School.Application.Common;
+using School.Application.Common.Interfaces;
+using School.Application.DTOs;
+using School.Application.Services;
+using School.Domain.Entities;
+
+namespace School.Api.Controllers;
+
+[ApiController]
+[Route("api/v1/dashboard")]
+[Authorize]
+public class DashboardController : ControllerBase
+{
+    private readonly DashboardService _dashboardService;
+
+    public DashboardController(DashboardService dashboardService)
+    {
+        _dashboardService = dashboardService;
+    }
+
+    [HttpGet("stats")]
+    public async Task<ActionResult<ApiResponse<DashboardStatsDto>>> GetStats(CancellationToken cancellationToken)
+    {
+        var result = await _dashboardService.GetDashboardStatsAsync(cancellationToken);
+        return Ok(result);
+    }
+}
+
+[ApiController]
+[Route("api/v1/announcements")]
+[Authorize]
+public class AnnouncementsController : ControllerBase
+{
+    private readonly AnnouncementService _announcementService;
+
+    public AnnouncementsController(AnnouncementService announcementService)
+    {
+        _announcementService = announcementService;
+    }
+
+    [HttpGet]
+    public async Task<ActionResult<ApiResponse<List<AnnouncementDto>>>> GetAnnouncements(CancellationToken cancellationToken)
+    {
+        var result = await _announcementService.GetAnnouncementsAsync(cancellationToken);
+        return Ok(result);
+    }
+
+    [HttpPost]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal")]
+    public async Task<ActionResult<ApiResponse<AnnouncementDto>>> CreateAnnouncement([FromBody] CreateAnnouncementDto request, CancellationToken cancellationToken)
+    {
+        var result = await _announcementService.CreateAnnouncementAsync(request, cancellationToken);
+        return Ok(result);
+    }
+}
+
+[ApiController]
+[Route("api/v1/reports")]
+[Authorize]
+public class ReportsController : ControllerBase
+{
+    private readonly ReportService _reportService;
+
+    public ReportsController(ReportService reportService)
+    {
+        _reportService = reportService;
+    }
+
+    [HttpGet("students/csv")]
+    public async Task<IActionResult> DownloadStudentsCsv(CancellationToken cancellationToken)
+    {
+        var csv = await _reportService.GenerateStudentCsvAsync(cancellationToken);
+        var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv)).ToArray();
+        return File(bytes, "text/csv", $"students_export_{DateTime.UtcNow:yyyyMMdd}.csv");
+    }
+
+    [HttpGet("finance/csv")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Accountant")]
+    public async Task<IActionResult> DownloadFinanceCsv(CancellationToken cancellationToken)
+    {
+        var csv = await _reportService.GenerateFinancialCsvAsync(cancellationToken);
+        var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv)).ToArray();
+        return File(bytes, "text/csv", $"finance_export_{DateTime.UtcNow:yyyyMMdd}.csv");
+    }
+}
+
+[ApiController]
+[Route("api/v1/users")]
+[Authorize(Roles = "SuperAdmin,SchoolAdmin")]
+public class UsersController : ControllerBase
+{
+    private readonly AuthService _authService;
+
+    public UsersController(AuthService authService)
+    {
+        _authService = authService;
+    }
+
+    [HttpGet]
+    public async Task<ActionResult<ApiResponse<PagedResult<UserDto>>>> GetUsers([FromQuery] int pageNumber = 1, [FromQuery] int pageSize = 10, CancellationToken cancellationToken = default)
+    {
+        var result = await _authService.GetUsersAsync(pageNumber, pageSize, cancellationToken);
+        return Ok(result);
+    }
+
+    [HttpPost]
+    public async Task<ActionResult<ApiResponse<UserDto>>> CreateUser([FromBody] CreateUserDto request, CancellationToken cancellationToken)
+    {
+        var result = await _authService.CreateUserAsync(request, cancellationToken);
+        if (!result.Success) return BadRequest(result);
+        return Ok(result);
+    }
+}
+
+[ApiController]
+[Route("api/v1/settings")]
+[Authorize]
+public class SettingsController : ControllerBase
+{
+    private readonly IApplicationDbContext _context;
+
+    public SettingsController(IApplicationDbContext context)
+    {
+        _context = context;
+    }
+
+    [HttpGet]
+    public async Task<ActionResult<ApiResponse<SchoolSettingDto>>> GetSettings(CancellationToken cancellationToken)
+    {
+        var setting = await _context.SchoolSettings.FirstOrDefaultAsync(cancellationToken);
+        if (setting == null)
+        {
+            setting = new SchoolSetting();
+            _context.SchoolSettings.Add(setting);
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+
+        return Ok(ApiResponse<SchoolSettingDto>.Ok(new SchoolSettingDto
+        {
+            SchoolNameKhmer = setting.SchoolNameKhmer,
+            SchoolNameEnglish = setting.SchoolNameEnglish,
+            Address = setting.Address,
+            Phone = setting.Phone,
+            Email = setting.Email,
+            Website = setting.Website,
+            LogoUrl = setting.LogoUrl,
+            Currency = setting.Currency,
+            CurrentAcademicYearId = setting.CurrentAcademicYearId
+        }));
+    }
+
+    [HttpGet("health")]
+    [AllowAnonymous]
+    public ActionResult<ApiResponse<object>> GetHealth()
+    {
+        return Ok(ApiResponse<object>.Ok(new
+        {
+            status = "Healthy",
+            timestamp = DateTime.UtcNow,
+            version = "1.0.0",
+            system = "SchoolManagementSystem API"
+        }));
+    }
+}

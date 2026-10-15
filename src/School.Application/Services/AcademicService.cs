@@ -1,0 +1,347 @@
+using Microsoft.EntityFrameworkCore;
+using School.Application.Common;
+using School.Application.Common.Interfaces;
+using School.Application.DTOs;
+using School.Domain.Entities;
+using School.Domain.Enums;
+
+namespace School.Application.Services;
+
+public class AcademicService
+{
+    private readonly IApplicationDbContext _context;
+    private readonly IAuditService _auditService;
+
+    public AcademicService(IApplicationDbContext context, IAuditService auditService)
+    {
+        _context = context;
+        _auditService = auditService;
+    }
+
+    // --- Academic Years ---
+    public async Task<ApiResponse<List<AcademicYearDto>>> GetAcademicYearsAsync(CancellationToken cancellationToken = default)
+    {
+        var years = await _context.AcademicYears
+            .Include(y => y.Classes)
+            .Include(y => y.Enrollments)
+            .OrderByDescending(y => y.StartDate)
+            .ToListAsync(cancellationToken);
+
+        var dtos = years.Select(y => new AcademicYearDto
+        {
+            Id = (int)y.Id,
+            Name = y.Name,
+            StartDate = y.StartDate,
+            EndDate = y.EndDate,
+            IsActive = y.IsActive,
+            ClassCount = y.Classes.Count,
+            StudentCount = y.Enrollments.Count(e => e.Status == EnrollmentStatus.Active)
+        }).ToList();
+
+        return ApiResponse<List<AcademicYearDto>>.Ok(dtos);
+    }
+
+    public async Task<ApiResponse<AcademicYearDto>> CreateAcademicYearAsync(CreateAcademicYearDto request, CancellationToken cancellationToken = default)
+    {
+        if (request.EndDate < request.StartDate)
+        {
+            return ApiResponse<AcademicYearDto>.Fail("VALIDATION_ERROR", "End date must be greater than or equal to start date.");
+        }
+
+        var exists = await _context.AcademicYears.AnyAsync(y => y.Name == request.Name.Trim(), cancellationToken);
+        if (exists)
+        {
+            return ApiResponse<AcademicYearDto>.Fail("DUPLICATE", "An academic year with this name already exists.");
+        }
+
+        if (request.IsActive)
+        {
+            var existingActives = await _context.AcademicYears.Where(y => y.IsActive).ToListAsync(cancellationToken);
+            foreach (var active in existingActives)
+            {
+                active.IsActive = false;
+            }
+        }
+
+        var year = new AcademicYear
+        {
+            Name = request.Name.Trim(),
+            StartDate = request.StartDate,
+            EndDate = request.EndDate,
+            IsActive = request.IsActive
+        };
+
+        _context.AcademicYears.Add(year);
+        await _context.SaveChangesAsync(cancellationToken);
+
+        await _auditService.LogAsync("Create", "AcademicYear", year.Id.ToString(), $"Created academic year {year.Name}.", cancellationToken);
+
+        return ApiResponse<AcademicYearDto>.Ok(new AcademicYearDto
+        {
+            Id = (int)year.Id,
+            Name = year.Name,
+            StartDate = year.StartDate,
+            EndDate = year.EndDate,
+            IsActive = year.IsActive
+        });
+    }
+
+    // --- Classes ---
+    public async Task<ApiResponse<List<SchoolClassDto>>> GetClassesAsync(int? academicYearId = null, CancellationToken cancellationToken = default)
+    {
+        var query = _context.SchoolClasses
+            .Include(c => c.AcademicYear)
+            .Include(c => c.HomeroomTeacher)
+            .Include(c => c.Enrollments)
+            .AsNoTracking();
+
+        if (academicYearId.HasValue)
+        {
+            query = query.Where(c => c.AcademicYearId == academicYearId.Value);
+        }
+
+        var classes = await query.OrderBy(c => c.GradeLevel).ThenBy(c => c.Name).ToListAsync(cancellationToken);
+
+        var dtos = classes.Select(c => new SchoolClassDto
+        {
+            Id = c.Id,
+            Name = c.Name,
+            GradeLevel = c.GradeLevel,
+            AcademicYearId = c.AcademicYearId,
+            AcademicYearName = c.AcademicYear?.Name ?? "",
+            HomeroomTeacherId = c.HomeroomTeacherId,
+            HomeroomTeacherName = c.HomeroomTeacher?.KhmerName,
+            RoomNumber = c.RoomNumber,
+            Capacity = c.Capacity,
+            EnrolledStudentCount = c.Enrollments.Count(e => e.Status == EnrollmentStatus.Active)
+        }).ToList();
+
+        return ApiResponse<List<SchoolClassDto>>.Ok(dtos);
+    }
+
+    public async Task<ApiResponse<SchoolClassDto>> CreateClassAsync(CreateSchoolClassDto request, CancellationToken cancellationToken = default)
+    {
+        var exists = await _context.SchoolClasses.AnyAsync(
+            c => c.Name == request.Name.Trim() && c.AcademicYearId == request.AcademicYearId,
+            cancellationToken);
+
+        if (exists)
+        {
+            return ApiResponse<SchoolClassDto>.Fail("DUPLICATE", "A class with this name already exists in this academic year.");
+        }
+
+        var schoolClass = new SchoolClass
+        {
+            Name = request.Name.Trim(),
+            GradeLevel = request.GradeLevel.Trim(),
+            AcademicYearId = request.AcademicYearId,
+            HomeroomTeacherId = request.HomeroomTeacherId,
+            RoomNumber = request.RoomNumber?.Trim(),
+            Capacity = request.Capacity
+        };
+
+        _context.SchoolClasses.Add(schoolClass);
+        await _context.SaveChangesAsync(cancellationToken);
+
+        await _auditService.LogAsync("Create", "SchoolClass", schoolClass.Id.ToString(), $"Created class {schoolClass.Name}.", cancellationToken);
+
+        var year = await _context.AcademicYears.FindAsync(new object[] { (long)schoolClass.AcademicYearId }, cancellationToken);
+        var teacher = schoolClass.HomeroomTeacherId.HasValue ? await _context.Teachers.FindAsync(new object[] { schoolClass.HomeroomTeacherId.Value }, cancellationToken) : null;
+
+        return ApiResponse<SchoolClassDto>.Ok(new SchoolClassDto
+        {
+            Id = schoolClass.Id,
+            Name = schoolClass.Name,
+            GradeLevel = schoolClass.GradeLevel,
+            AcademicYearId = schoolClass.AcademicYearId,
+            AcademicYearName = year?.Name ?? "",
+            HomeroomTeacherId = schoolClass.HomeroomTeacherId,
+            HomeroomTeacherName = teacher?.KhmerName,
+            RoomNumber = schoolClass.RoomNumber,
+            Capacity = schoolClass.Capacity,
+            EnrolledStudentCount = 0
+        });
+    }
+
+    // --- Subjects ---
+    public async Task<ApiResponse<List<SubjectDto>>> GetSubjectsAsync(CancellationToken cancellationToken = default)
+    {
+        var subjects = await _context.Subjects
+            .OrderBy(s => s.Code)
+            .ToListAsync(cancellationToken);
+
+        var dtos = subjects.Select(s => new SubjectDto
+        {
+            Id = s.Id,
+            Code = s.Code,
+            KhmerName = s.KhmerName,
+            EnglishName = s.EnglishName,
+            CreditHours = s.CreditHours,
+            IsActive = s.IsActive
+        }).ToList();
+
+        return ApiResponse<List<SubjectDto>>.Ok(dtos);
+    }
+
+    public async Task<ApiResponse<SubjectDto>> CreateSubjectAsync(CreateSubjectDto request, CancellationToken cancellationToken = default)
+    {
+        var exists = await _context.Subjects.AnyAsync(s => s.Code == request.Code.Trim(), cancellationToken);
+        if (exists)
+        {
+            return ApiResponse<SubjectDto>.Fail("DUPLICATE", "A subject with this code already exists.");
+        }
+
+        var subject = new Subject
+        {
+            Code = request.Code.Trim().ToUpperInvariant(),
+            KhmerName = request.KhmerName.Trim(),
+            EnglishName = request.EnglishName?.Trim(),
+            CreditHours = request.CreditHours,
+            IsActive = request.IsActive
+        };
+
+        _context.Subjects.Add(subject);
+        await _context.SaveChangesAsync(cancellationToken);
+
+        await _auditService.LogAsync("Create", "Subject", subject.Id.ToString(), $"Created subject {subject.Code}.", cancellationToken);
+
+        return ApiResponse<SubjectDto>.Ok(new SubjectDto
+        {
+            Id = subject.Id,
+            Code = subject.Code,
+            KhmerName = subject.KhmerName,
+            EnglishName = subject.EnglishName,
+            CreditHours = subject.CreditHours,
+            IsActive = subject.IsActive
+        });
+    }
+
+    // --- Enrollments ---
+    public async Task<ApiResponse<EnrollmentDto>> EnrollStudentAsync(CreateEnrollmentDto request, CancellationToken cancellationToken = default)
+    {
+        var student = await _context.Students.FindAsync(new object[] { request.StudentId }, cancellationToken);
+        if (student == null)
+        {
+            return ApiResponse<EnrollmentDto>.Fail("NOT_FOUND", "Student not found.");
+        }
+
+        var schoolClass = await _context.SchoolClasses.FindAsync(new object[] { request.ClassId }, cancellationToken);
+        if (schoolClass == null)
+        {
+            return ApiResponse<EnrollmentDto>.Fail("NOT_FOUND", "Class not found.");
+        }
+
+        // Prevent duplicate active enrollment
+        var alreadyEnrolled = await _context.Enrollments.AnyAsync(
+            e => e.StudentId == request.StudentId && e.ClassId == request.ClassId && e.Status == EnrollmentStatus.Active,
+            cancellationToken);
+
+        if (alreadyEnrolled)
+        {
+            return ApiResponse<EnrollmentDto>.Fail("DUPLICATE_ENROLLMENT", "Student is already actively enrolled in this class.");
+        }
+
+        var enrollment = new Enrollment
+        {
+            StudentId = request.StudentId,
+            ClassId = request.ClassId,
+            AcademicYearId = request.AcademicYearId > 0 ? request.AcademicYearId : schoolClass.AcademicYearId,
+            EnrolledAt = DateTime.UtcNow,
+            Status = EnrollmentStatus.Active
+        };
+
+        _context.Enrollments.Add(enrollment);
+        await _context.SaveChangesAsync(cancellationToken);
+
+        await _auditService.LogAsync("Enroll", "Enrollment", enrollment.Id.ToString(), $"Enrolled student {student.KhmerName} in class {schoolClass.Name}.", cancellationToken);
+
+        return ApiResponse<EnrollmentDto>.Ok(new EnrollmentDto
+        {
+            Id = enrollment.Id,
+            StudentId = student.Id,
+            StudentNameKhmer = student.KhmerName,
+            StudentNameEnglish = student.EnglishName,
+            AdmissionNumber = student.AdmissionNumber,
+            ClassId = schoolClass.Id,
+            ClassName = schoolClass.Name,
+            AcademicYearId = enrollment.AcademicYearId,
+            EnrolledAt = enrollment.EnrolledAt,
+            Status = enrollment.Status
+        });
+    }
+
+    // --- Timetables ---
+    public async Task<ApiResponse<List<TimetableDto>>> GetTimetableAsync(long classId, CancellationToken cancellationToken = default)
+    {
+        var slots = await _context.Timetables
+            .Include(t => t.Class)
+            .Include(t => t.Subject)
+            .Include(t => t.Teacher)
+            .Where(t => t.ClassId == classId)
+            .OrderBy(t => t.DayOfWeek)
+            .ThenBy(t => t.StartTime)
+            .ToListAsync(cancellationToken);
+
+        var dtos = slots.Select(t => new TimetableDto
+        {
+            Id = t.Id,
+            ClassId = t.ClassId,
+            ClassName = t.Class.Name,
+            SubjectId = t.SubjectId,
+            SubjectName = t.Subject.KhmerName,
+            TeacherId = t.TeacherId,
+            TeacherName = t.Teacher.KhmerName,
+            DayOfWeek = t.DayOfWeek,
+            StartTime = t.StartTime,
+            EndTime = t.EndTime,
+            Room = t.Room
+        }).ToList();
+
+        return ApiResponse<List<TimetableDto>>.Ok(dtos);
+    }
+
+    public async Task<ApiResponse<TimetableDto>> CreateTimetableSlotAsync(CreateTimetableDto request, CancellationToken cancellationToken = default)
+    {
+        var slot = new Timetable
+        {
+            ClassId = request.ClassId,
+            SubjectId = request.SubjectId,
+            TeacherId = request.TeacherId,
+            DayOfWeek = request.DayOfWeek,
+            StartTime = request.StartTime,
+            EndTime = request.EndTime,
+            Room = request.Room
+        };
+
+        _context.Timetables.Add(slot);
+        await _context.SaveChangesAsync(cancellationToken);
+
+        return await GetTimetableSlotByIdAsync(slot.Id, cancellationToken);
+    }
+
+    private async Task<ApiResponse<TimetableDto>> GetTimetableSlotByIdAsync(long id, CancellationToken cancellationToken)
+    {
+        var t = await _context.Timetables
+            .Include(x => x.Class)
+            .Include(x => x.Subject)
+            .Include(x => x.Teacher)
+            .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+
+        if (t == null) return ApiResponse<TimetableDto>.Fail("NOT_FOUND", "Slot not found.");
+
+        return ApiResponse<TimetableDto>.Ok(new TimetableDto
+        {
+            Id = t.Id,
+            ClassId = t.ClassId,
+            ClassName = t.Class.Name,
+            SubjectId = t.SubjectId,
+            SubjectName = t.Subject.KhmerName,
+            TeacherId = t.TeacherId,
+            TeacherName = t.Teacher.KhmerName,
+            DayOfWeek = t.DayOfWeek,
+            StartTime = t.StartTime,
+            EndTime = t.EndTime,
+            Room = t.Room
+        });
+    }
+}

@@ -1,0 +1,87 @@
+namespace School.Application.DTOs;
+
+public class ExamDto
+{
+    public long Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public long ClassId { get; set; }
+    public string ClassName { get; set; } = string.Empty;
+    public long SubjectId { get; set; }
+    public string SubjectName { get; set; } = string.Empty;
+    public int AcademicYearId { get; set; }
+    public string AcademicYearName { get; set; } = string.Empty;
+    public DateTime ExamDate { get; set; }
+    public decimal MaximumScore { get; set; }
+    public decimal WeightPercentage { get; set; }
+    public int GradedStudentCount { get; set; }
+    public decimal AverageScore { get; set; }
+}
+
+public class CreateExamDto
+{
+    public string Name { get; set; } = string.Empty;
+    public long ClassId { get; set; }
+    public long SubjectId { get; set; }
+    public int AcademicYearId { get; set; }
+    public long? TermId { get; set; }
+    public DateTime ExamDate { get; set; }
+    public decimal MaximumScore { get; set; } = 100.00m;
+    public decimal WeightPercentage { get; set; } = 100.00m;
+}
+
+public class GradeRecordDto
+{
+    public long Id { get; set; }
+    public long ExamId { get; set; }
+    public string ExamName { get; set; } = string.Empty;
+    public long StudentId { get; set; }
+    public string StudentNameKhmer { get; set; } = string.Empty;
+    public string? StudentNameEnglish { get; set; }
+    public string AdmissionNumber { get; set; } = string.Empty;
+    public decimal Score { get; set; }
+    public decimal MaximumScore { get; set; }
+    public decimal Percentage => MaximumScore > 0 ? Math.Round(Score / MaximumScore * 100, 2) : 0;
+    public string GradeLetter { get; set; } = string.Empty;
+    public string? Remarks { get; set; }
+}
+
+public class SaveGradeItemDto
+{
+    public long StudentId { get; set; }
+    public decimal Score { get; set; }
+    public string? Remarks { get; set; }
+}
+
+public class BulkSaveGradesDto
+{
+    public long ExamId { get; set; }
+    public List<SaveGradeItemDto> Grades { get; set; } = new();
+}
+
+public class SubjectGradeSummaryDto
+{
+    public string SubjectCode { get; set; } = string.Empty;
+    public string SubjectNameKhmer { get; set; } = string.Empty;
+    public string? SubjectNameEnglish { get; set; }
+    public decimal Score { get; set; }
+    public decimal MaxScore { get; set; }
+    public string GradeLetter { get; set; } = string.Empty;
+    public string Remarks { get; set; } = string.Empty;
+}
+
+public class StudentReportCardDto
+{
+    public long StudentId { get; set; }
+    public string AdmissionNumber { get; set; } = string.Empty;
+    public string StudentNameKhmer { get; set; } = string.Empty;
+    public string? StudentNameEnglish { get; set; }
+    public string ClassName { get; set; } = string.Empty;
+    public string AcademicYear { get; set; } = string.Empty;
+    public List<SubjectGradeSummaryDto> SubjectGrades { get; set; } = new();
+    public decimal TotalScore { get; set; }
+    public decimal AverageScore { get; set; }
+    public string OverallGrade { get; set; } = string.Empty;
+    public int ClassRank { get; set; }
+    public int AttendancePresentDays { get; set; }
+    public int AttendanceAbsentDays { get; set; }
+}

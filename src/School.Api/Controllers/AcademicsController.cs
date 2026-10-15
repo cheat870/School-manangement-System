@@ -1,0 +1,93 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using School.Application.Common;
+using School.Application.DTOs;
+using School.Application.Services;
+
+namespace School.Api.Controllers;
+
+[ApiController]
+[Route("api/v1/academics")]
+[Authorize]
+public class AcademicsController : ControllerBase
+{
+    private readonly AcademicService _academicService;
+
+    public AcademicsController(AcademicService academicService)
+    {
+        _academicService = academicService;
+    }
+
+    [HttpGet("years")]
+    public async Task<ActionResult<ApiResponse<List<AcademicYearDto>>>> GetAcademicYears(CancellationToken cancellationToken)
+    {
+        var result = await _academicService.GetAcademicYearsAsync(cancellationToken);
+        return Ok(result);
+    }
+
+    [HttpPost("years")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin")]
+    public async Task<ActionResult<ApiResponse<AcademicYearDto>>> CreateAcademicYear([FromBody] CreateAcademicYearDto request, CancellationToken cancellationToken)
+    {
+        var result = await _academicService.CreateAcademicYearAsync(request, cancellationToken);
+        if (!result.Success) return BadRequest(result);
+        return Ok(result);
+    }
+
+    [HttpGet("classes")]
+    public async Task<ActionResult<ApiResponse<List<SchoolClassDto>>>> GetClasses([FromQuery] int? academicYearId, CancellationToken cancellationToken)
+    {
+        var result = await _academicService.GetClassesAsync(academicYearId, cancellationToken);
+        return Ok(result);
+    }
+
+    [HttpPost("classes")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin")]
+    public async Task<ActionResult<ApiResponse<SchoolClassDto>>> CreateClass([FromBody] CreateSchoolClassDto request, CancellationToken cancellationToken)
+    {
+        var result = await _academicService.CreateClassAsync(request, cancellationToken);
+        if (!result.Success) return BadRequest(result);
+        return Ok(result);
+    }
+
+    [HttpGet("subjects")]
+    public async Task<ActionResult<ApiResponse<List<SubjectDto>>>> GetSubjects(CancellationToken cancellationToken)
+    {
+        var result = await _academicService.GetSubjectsAsync(cancellationToken);
+        return Ok(result);
+    }
+
+    [HttpPost("subjects")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin")]
+    public async Task<ActionResult<ApiResponse<SubjectDto>>> CreateSubject([FromBody] CreateSubjectDto request, CancellationToken cancellationToken)
+    {
+        var result = await _academicService.CreateSubjectAsync(request, cancellationToken);
+        if (!result.Success) return BadRequest(result);
+        return Ok(result);
+    }
+
+    [HttpPost("enrollments")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Registrar")]
+    public async Task<ActionResult<ApiResponse<EnrollmentDto>>> EnrollStudent([FromBody] CreateEnrollmentDto request, CancellationToken cancellationToken)
+    {
+        var result = await _academicService.EnrollStudentAsync(request, cancellationToken);
+        if (!result.Success) return BadRequest(result);
+        return Ok(result);
+    }
+
+    [HttpGet("classes/{classId:long}/timetable")]
+    public async Task<ActionResult<ApiResponse<List<TimetableDto>>>> GetTimetable(long classId, CancellationToken cancellationToken)
+    {
+        var result = await _academicService.GetTimetableAsync(classId, cancellationToken);
+        return Ok(result);
+    }
+
+    [HttpPost("timetable")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin")]
+    public async Task<ActionResult<ApiResponse<TimetableDto>>> CreateTimetableSlot([FromBody] CreateTimetableDto request, CancellationToken cancellationToken)
+    {
+        var result = await _academicService.CreateTimetableSlotAsync(request, cancellationToken);
+        if (!result.Success) return BadRequest(result);
+        return Ok(result);
+    }
+}

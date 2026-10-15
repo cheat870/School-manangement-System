@@ -1,0 +1,368 @@
+-- SchoolManagementSystem: MySQL 8 Production Database Schema
+-- Character Set: utf8mb4 (Full Khmer & International Unicode support)
+
+CREATE DATABASE IF NOT EXISTS SchoolManagementSystem
+  CHARACTER SET utf8mb4
+  COLLATE utf8mb4_unicode_ci;
+
+USE SchoolManagementSystem;
+
+-- 1. Security & Identity
+CREATE TABLE IF NOT EXISTS Roles (
+    Id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    Name VARCHAR(50) NOT NULL UNIQUE,
+    Description VARCHAR(255) NULL,
+    CreatedAtUtc DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UpdatedAtUtc DATETIME(6) NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS Permissions (
+    Id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    Code VARCHAR(100) NOT NULL UNIQUE,
+    Name VARCHAR(150) NOT NULL,
+    Module VARCHAR(100) NOT NULL,
+    Description VARCHAR(255) NULL,
+    CreatedAtUtc DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UpdatedAtUtc DATETIME(6) NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS RolePermissions (
+    RoleId BIGINT NOT NULL,
+    PermissionId BIGINT NOT NULL,
+    PRIMARY KEY (RoleId, PermissionId),
+    FOREIGN KEY (RoleId) REFERENCES Roles(Id) ON DELETE CASCADE,
+    FOREIGN KEY (PermissionId) REFERENCES Permissions(Id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 2. Persons: Students, Teachers, Staff, Parents
+CREATE TABLE IF NOT EXISTS Students (
+    Id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    AdmissionNumber VARCHAR(50) NOT NULL UNIQUE,
+    KhmerName VARCHAR(200) NOT NULL,
+    EnglishName VARCHAR(200) NULL,
+    DateOfBirth DATE NULL,
+    Gender VARCHAR(20) NOT NULL DEFAULT 'Male',
+    Phone VARCHAR(30) NULL,
+    Email VARCHAR(254) NULL,
+    Address VARCHAR(500) NULL,
+    GuardianName VARCHAR(200) NULL,
+    GuardianPhone VARCHAR(30) NULL,
+    GuardianRelationship VARCHAR(100) NULL,
+    Status VARCHAR(30) NOT NULL DEFAULT 'Active',
+    CreatedAtUtc DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UpdatedAtUtc DATETIME(6) NULL,
+    INDEX IX_Students_Status (Status),
+    INDEX IX_Students_KhmerName (KhmerName)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS Teachers (
+    Id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    EmployeeNumber VARCHAR(50) NOT NULL UNIQUE,
+    KhmerName VARCHAR(200) NOT NULL,
+    EnglishName VARCHAR(200) NULL,
+    Email VARCHAR(254) NULL,
+    Phone VARCHAR(30) NULL,
+    Department VARCHAR(150) NULL,
+    Specialization VARCHAR(150) NULL,
+    Status VARCHAR(30) NOT NULL DEFAULT 'Active',
+    HireDate DATE NULL,
+    UserId BIGINT NULL,
+    CreatedAtUtc DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UpdatedAtUtc DATETIME(6) NULL,
+    INDEX IX_Teachers_Status (Status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS Users (
+    Id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    Username VARCHAR(50) NOT NULL UNIQUE,
+    Email VARCHAR(254) NOT NULL UNIQUE,
+    PasswordHash VARCHAR(500) NOT NULL,
+    FullNameKhmer VARCHAR(200) NOT NULL,
+    FullNameEnglish VARCHAR(200) NOT NULL,
+    Phone VARCHAR(30) NULL,
+    Role VARCHAR(50) NOT NULL DEFAULT 'Student',
+    IsActive BOOLEAN NOT NULL DEFAULT TRUE,
+    AccessFailedCount INT NOT NULL DEFAULT 0,
+    LockoutEndUtc DATETIME(6) NULL,
+    LastLoginAtUtc DATETIME(6) NULL,
+    StudentId BIGINT NULL,
+    TeacherId BIGINT NULL,
+    CreatedAtUtc DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UpdatedAtUtc DATETIME(6) NULL,
+    FOREIGN KEY (StudentId) REFERENCES Students(Id) ON DELETE SET NULL,
+    FOREIGN KEY (TeacherId) REFERENCES Teachers(Id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS UserRefreshTokens (
+    Id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    UserId BIGINT NOT NULL,
+    Token VARCHAR(500) NOT NULL,
+    ExpiresAtUtc DATETIME(6) NOT NULL,
+    IsRevoked BOOLEAN NOT NULL DEFAULT FALSE,
+    CreatedByIp VARCHAR(50) NULL,
+    CreatedAtUtc DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UpdatedAtUtc DATETIME(6) NULL,
+    FOREIGN KEY (UserId) REFERENCES Users(Id) ON DELETE CASCADE,
+    INDEX IX_RefreshTokens_Token (Token)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 3. Academic Structure
+CREATE TABLE IF NOT EXISTS AcademicYears (
+    Id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    Name VARCHAR(50) NOT NULL UNIQUE,
+    StartDate DATE NOT NULL,
+    EndDate DATE NOT NULL,
+    IsActive BOOLEAN NOT NULL DEFAULT FALSE,
+    CreatedAtUtc DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UpdatedAtUtc DATETIME(6) NULL,
+    CHECK (EndDate >= StartDate)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS Terms (
+    Id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    AcademicYearId INT NOT NULL,
+    Name VARCHAR(100) NOT NULL,
+    StartDate DATE NOT NULL,
+    EndDate DATE NOT NULL,
+    IsCurrent BOOLEAN NOT NULL DEFAULT FALSE,
+    CreatedAtUtc DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UpdatedAtUtc DATETIME(6) NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS SchoolClasses (
+    Id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    Name VARCHAR(100) NOT NULL,
+    GradeLevel VARCHAR(50) NOT NULL,
+    AcademicYearId INT NOT NULL,
+    HomeroomTeacherId BIGINT NULL,
+    RoomNumber VARCHAR(50) NULL,
+    Capacity INT NOT NULL DEFAULT 40,
+    CreatedAtUtc DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UpdatedAtUtc DATETIME(6) NULL,
+    UNIQUE KEY UQ_Class_Year (Name, AcademicYearId),
+    FOREIGN KEY (HomeroomTeacherId) REFERENCES Teachers(Id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS Subjects (
+    Id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    Code VARCHAR(30) NOT NULL UNIQUE,
+    KhmerName VARCHAR(150) NOT NULL,
+    EnglishName VARCHAR(150) NULL,
+    CreditHours INT NOT NULL DEFAULT 3,
+    IsActive BOOLEAN NOT NULL DEFAULT TRUE,
+    CreatedAtUtc DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UpdatedAtUtc DATETIME(6) NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS TeacherAssignments (
+    Id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    TeacherId BIGINT NOT NULL,
+    ClassId BIGINT NOT NULL,
+    SubjectId BIGINT NOT NULL,
+    AcademicYearId INT NOT NULL,
+    CreatedAtUtc DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UpdatedAtUtc DATETIME(6) NULL,
+    FOREIGN KEY (TeacherId) REFERENCES Teachers(Id) ON DELETE CASCADE,
+    FOREIGN KEY (ClassId) REFERENCES SchoolClasses(Id) ON DELETE CASCADE,
+    FOREIGN KEY (SubjectId) REFERENCES Subjects(Id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS Enrollments (
+    Id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    StudentId BIGINT NOT NULL,
+    ClassId BIGINT NOT NULL,
+    AcademicYearId INT NOT NULL,
+    EnrolledAt DATE NOT NULL,
+    Status VARCHAR(30) NOT NULL DEFAULT 'Active',
+    CreatedAtUtc DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UpdatedAtUtc DATETIME(6) NULL,
+    UNIQUE KEY UQ_Student_Class (StudentId, ClassId),
+    INDEX IX_Enrollments_Class_Status (ClassId, Status),
+    FOREIGN KEY (StudentId) REFERENCES Students(Id) ON DELETE CASCADE,
+    FOREIGN KEY (ClassId) REFERENCES SchoolClasses(Id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS Timetables (
+    Id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    ClassId BIGINT NOT NULL,
+    SubjectId BIGINT NOT NULL,
+    TeacherId BIGINT NOT NULL,
+    DayOfWeek INT NOT NULL,
+    StartTime VARCHAR(10) NOT NULL,
+    EndTime VARCHAR(10) NOT NULL,
+    Room VARCHAR(50) NULL,
+    CreatedAtUtc DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UpdatedAtUtc DATETIME(6) NULL,
+    FOREIGN KEY (ClassId) REFERENCES SchoolClasses(Id) ON DELETE CASCADE,
+    FOREIGN KEY (SubjectId) REFERENCES Subjects(Id) ON DELETE CASCADE,
+    FOREIGN KEY (TeacherId) REFERENCES Teachers(Id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 4. Attendance
+CREATE TABLE IF NOT EXISTS AttendanceRecords (
+    Id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    StudentId BIGINT NOT NULL,
+    ClassId BIGINT NOT NULL,
+    AttendanceDate DATE NOT NULL,
+    Status VARCHAR(20) NOT NULL,
+    Remarks VARCHAR(500) NULL,
+    RecordedByUserId BIGINT NULL,
+    CreatedAtUtc DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UpdatedAtUtc DATETIME(6) NULL,
+    UNIQUE KEY UQ_Student_Class_Date (StudentId, ClassId, AttendanceDate),
+    INDEX IX_Attendance_Class_Date (ClassId, AttendanceDate),
+    FOREIGN KEY (StudentId) REFERENCES Students(Id) ON DELETE CASCADE,
+    FOREIGN KEY (ClassId) REFERENCES SchoolClasses(Id) ON DELETE CASCADE,
+    CHECK (Status IN ('Present', 'Absent', 'Late', 'Excused'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 5. Examinations and Grades
+CREATE TABLE IF NOT EXISTS Exams (
+    Id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    Name VARCHAR(150) NOT NULL,
+    ClassId BIGINT NOT NULL,
+    SubjectId BIGINT NOT NULL,
+    AcademicYearId INT NOT NULL,
+    TermId BIGINT NULL,
+    ExamDate DATE NOT NULL,
+    MaximumScore DECIMAL(7,2) NOT NULL DEFAULT 100.00,
+    WeightPercentage DECIMAL(5,2) NOT NULL DEFAULT 100.00,
+    IsPublished BOOLEAN NOT NULL DEFAULT TRUE,
+    CreatedAtUtc DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UpdatedAtUtc DATETIME(6) NULL,
+    FOREIGN KEY (ClassId) REFERENCES SchoolClasses(Id) ON DELETE CASCADE,
+    FOREIGN KEY (SubjectId) REFERENCES Subjects(Id) ON DELETE CASCADE,
+    CHECK (MaximumScore > 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS GradeRecords (
+    Id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    ExamId BIGINT NOT NULL,
+    StudentId BIGINT NOT NULL,
+    Score DECIMAL(7,2) NOT NULL,
+    Remarks VARCHAR(500) NULL,
+    GradedByUserId BIGINT NULL,
+    CreatedAtUtc DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UpdatedAtUtc DATETIME(6) NULL,
+    UNIQUE KEY UQ_Exam_Student (ExamId, StudentId),
+    INDEX IX_Grades_Student (StudentId),
+    FOREIGN KEY (ExamId) REFERENCES Exams(Id) ON DELETE CASCADE,
+    FOREIGN KEY (StudentId) REFERENCES Students(Id) ON DELETE CASCADE,
+    CHECK (Score >= 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 6. Fees, Invoices, and Payments
+CREATE TABLE IF NOT EXISTS FeeCategories (
+    Id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    Name VARCHAR(150) NOT NULL,
+    Description VARCHAR(500) NULL,
+    DefaultAmount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    IsActive BOOLEAN NOT NULL DEFAULT TRUE,
+    CreatedAtUtc DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UpdatedAtUtc DATETIME(6) NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS StudentInvoices (
+    Id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    InvoiceNumber VARCHAR(50) NOT NULL UNIQUE,
+    StudentId BIGINT NOT NULL,
+    FeeCategoryId BIGINT NOT NULL,
+    AcademicYearId INT NULL,
+    Amount DECIMAL(12,2) NOT NULL,
+    DiscountAmount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    TotalAmount DECIMAL(12,2) NOT NULL,
+    PaidAmount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    DueDate DATE NOT NULL,
+    Status VARCHAR(30) NOT NULL DEFAULT 'Unpaid',
+    Remarks VARCHAR(500) NULL,
+    CreatedAtUtc DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UpdatedAtUtc DATETIME(6) NULL,
+    INDEX IX_Invoices_Student_Status (StudentId, Status),
+    FOREIGN KEY (StudentId) REFERENCES Students(Id) ON DELETE RESTRICT,
+    FOREIGN KEY (FeeCategoryId) REFERENCES FeeCategories(Id) ON DELETE RESTRICT,
+    CHECK (Amount >= 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS InvoiceItems (
+    Id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    InvoiceId BIGINT NOT NULL,
+    Description VARCHAR(255) NOT NULL,
+    UnitPrice DECIMAL(12,2) NOT NULL,
+    Quantity INT NOT NULL DEFAULT 1,
+    TotalPrice DECIMAL(12,2) NOT NULL,
+    CreatedAtUtc DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UpdatedAtUtc DATETIME(6) NULL,
+    FOREIGN KEY (InvoiceId) REFERENCES StudentInvoices(Id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS Payments (
+    Id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    ReceiptNumber VARCHAR(50) NOT NULL UNIQUE,
+    InvoiceId BIGINT NOT NULL,
+    StudentId BIGINT NOT NULL,
+    Amount DECIMAL(12,2) NOT NULL,
+    PaymentMethod VARCHAR(30) NOT NULL DEFAULT 'Cash',
+    ReferenceCode VARCHAR(100) NULL,
+    PaidAtUtc DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    RecordedByUserId BIGINT NOT NULL,
+    Remarks VARCHAR(500) NULL,
+    IsReversed BOOLEAN NOT NULL DEFAULT FALSE,
+    ReversalReason VARCHAR(500) NULL,
+    ReversedAtUtc DATETIME(6) NULL,
+    ReversedByUserId BIGINT NULL,
+    CreatedAtUtc DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UpdatedAtUtc DATETIME(6) NULL,
+    INDEX IX_Payments_Invoice (InvoiceId),
+    INDEX IX_Payments_Student (StudentId),
+    FOREIGN KEY (InvoiceId) REFERENCES StudentInvoices(Id) ON DELETE RESTRICT,
+    FOREIGN KEY (StudentId) REFERENCES Students(Id) ON DELETE RESTRICT,
+    CHECK (Amount > 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 7. Audit & System Configuration
+CREATE TABLE IF NOT EXISTS Announcements (
+    Id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    TitleKhmer VARCHAR(255) NOT NULL,
+    TitleEnglish VARCHAR(255) NOT NULL,
+    ContentKhmer TEXT NOT NULL,
+    ContentEnglish TEXT NOT NULL,
+    TargetRole VARCHAR(50) NOT NULL DEFAULT 'All',
+    IsPinned BOOLEAN NOT NULL DEFAULT FALSE,
+    PublishedAtUtc DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    CreatedByUserId BIGINT NOT NULL,
+    CreatedAtUtc DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UpdatedAtUtc DATETIME(6) NULL,
+    FOREIGN KEY (CreatedByUserId) REFERENCES Users(Id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS AuditLogs (
+    Id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    ActorUserId BIGINT NULL,
+    ActorUsername VARCHAR(100) NOT NULL DEFAULT 'System',
+    Action VARCHAR(100) NOT NULL,
+    EntityType VARCHAR(100) NOT NULL,
+    EntityId VARCHAR(100) NULL,
+    RequestId VARCHAR(100) NULL,
+    Details TEXT NULL,
+    IpAddress VARCHAR(50) NULL,
+    CreatedAtUtc DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UpdatedAtUtc DATETIME(6) NULL,
+    INDEX IX_Audit_Action (Action),
+    INDEX IX_Audit_Entity (EntityType, EntityId),
+    INDEX IX_Audit_Created (CreatedAtUtc)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS SchoolSettings (
+    Id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    SchoolNameKhmer VARCHAR(255) NOT NULL,
+    SchoolNameEnglish VARCHAR(255) NOT NULL,
+    Address VARCHAR(500) NOT NULL,
+    Phone VARCHAR(50) NOT NULL,
+    Email VARCHAR(254) NOT NULL,
+    Website VARCHAR(255) NULL,
+    LogoUrl VARCHAR(500) NULL,
+    Currency VARCHAR(10) NOT NULL DEFAULT 'USD',
+    CurrentAcademicYearId INT NULL,
+    CreatedAtUtc DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UpdatedAtUtc DATETIME(6) NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
