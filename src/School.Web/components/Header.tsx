@@ -13,13 +13,13 @@ interface HeaderProps {
 
 const roles: { role: UserRole; labelEn: string; labelKm: string }[] = [
   { role: 'SuperAdmin', labelEn: 'SuperAdmin', labelKm: 'អ្នកគ្រប់គ្រងជាន់ខ្ពស់' },
-  { role: 'SchoolAdmin', labelEn: 'SchoolAdmin', labelKm: 'អ្នកគ្រប់គ្រងសាលា' },
-  { role: 'Principal', labelEn: 'Principal', labelKm: 'នាយកសាលា' },
-  { role: 'Teacher', labelEn: 'Teacher', labelKm: 'លោកគ្រូ-អ្នកគ្រូ' },
-  { role: 'Accountant', labelEn: 'Accountant', labelKm: 'គណនេយ្យករ' },
-  { role: 'Registrar', labelEn: 'Registrar', labelKm: 'ការិយាល័យសិក្សា' },
-  { role: 'Student', labelEn: 'Student', labelKm: 'សិស្ស' },
-  { role: 'Parent', labelEn: 'Parent', labelKm: 'អាណាព្យាបាល' },
+  { role: 'SchoolAdmin', labelEn: 'University Rectorate', labelKm: 'គណៈគ្រប់គ្រងសាកលវិទ្យាល័យ' },
+  { role: 'Principal', labelEn: 'Academic Dean', labelKm: 'ព្រឹទ្ធបុរស' },
+  { role: 'Teacher', labelEn: 'Professor / Lecturer', labelKm: 'សាស្ត្រាចារ្យ' },
+  { role: 'Accountant', labelEn: 'University Bursar', labelKm: 'បេឡា / ហិរញ្ញវត្ថុ' },
+  { role: 'Registrar', labelEn: 'Academic Registrar', labelKm: 'ការិយាល័យសិក្សា' },
+  { role: 'Student', labelEn: 'University Student', labelKm: 'និស្សិត' },
+  { role: 'Parent', labelEn: 'Guardian / Sponsor', labelKm: 'អ្នកធានា / អាណាព្យាបាល' },
 ];
 
 export default function Header({ onOpenMobile, title }: HeaderProps) {

@@ -1,5 +1,5 @@
-# 🎓 SchoolManagementSystem (ប្រព័ន្ធគ្រប់គ្រងសាលារៀន)
-### Complete Enterprise-Grade School Management System for Preah Sisowath High School (វិទ្យាល័យ ព្រះស៊ីសុវត្ថិ)
+# 🎓 UniversityManagementSystem (ប្រព័ន្ធគ្រប់គ្រងសាកលវិទ្យាល័យ)
+### Complete Enterprise-Grade Higher Education Platform for Royal University of Phnom Penh (សាកលវិទ្យាល័យភូមិន្ទភ្នំពេញ - RUPP)
 
 [![.NET 9](https://img.shields.io/badge/.NET-9.0-512BD4?logo=dotnet)](https://dotnet.microsoft.com/)
 [![Next.js 16](https://img.shields.io/badge/Next.js-16.0-000000?logo=next.js)](https://nextjs.org/)
@@ -13,7 +13,7 @@
 
 ## 🌟 1. Project Overview (ទិដ្ឋភាពទូទៅនៃគម្រោង)
 
-**SchoolManagementSystem** is an enterprise-grade, full-stack school management platform built for modern educational institutions, featuring native **Khmer and English** bilingual support, strict role-based access control (RBAC), immutable financial ledgers, and synchronized access across web and desktop platforms.
+**UniversityManagementSystem** is an enterprise-grade, full-stack higher education platform built for universities and tertiary academic institutions, featuring native **Khmer and English** bilingual support, strict role-based access control (RBAC), credit-hour curriculum management, 4.0 GPA grading and transcripts, immutable financial ledgers, and synchronized access across web and desktop platforms.
 
 The solution is partitioned into:
 1. **Centralized REST API (`School.Api`)**: ASP.NET Core 9 Web API using Clean Architecture, Entity Framework Core, Pomelo MySQL 8 provider, and JWT authentication.
@@ -183,10 +183,10 @@ dotnet test SchoolManagementSystem.sln
 
 ---
 
-## 🏫 School Profile
-
-- **Institution**: Preah Sisowath High School (វិទ្យាល័យ ព្រះស៊ីសុវត្ថិ)
-- **Academic Year**: 2024-2025 (Semester 1 & 2)
-- **Grades Supported**: Grade 7 through Grade 12 (ថ្នាក់ទី ៧ ដល់ ទី ១២)
-- **Ministry Code**: MOEYS-KH-PSS-001
-- **Location**: Phnom Penh, Kingdom of Cambodia (រាជធានីភ្នំពេញ ព្រះរាជាណាចក្រកម្ពុជា)
+## 🏛️ University Profile
+- **Institution**: Royal University of Phnom Penh (សាកលវិទ្យាល័យភូមិន្ទភ្នំពេញ - RUPP)
+- **Academic Year**: 2025-2026 (Semester 1 & 2)
+- **Degree Programs**: Bachelor of Science (B.Sc.), Bachelor of Business Administration (B.B.A.), Master's Degree (M.Sc.)
+- **Credit Standard**: 120-140 Credit Hours for Bachelor's Degree Graduation (4.0 GPA scale)
+- **Ministry Accreditation**: MOEYS-HE-RUPP-001
+- **Campus Location**: Russian Federation Blvd, Toul Kork, Phnom Penh, Kingdom of Cambodia (រាជធានីភ្នំពេញ)

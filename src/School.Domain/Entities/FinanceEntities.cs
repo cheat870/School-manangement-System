@@ -19,7 +19,7 @@ public class StudentInvoice : BaseEntity
     public Student Student { get; set; } = null!;
     public long FeeCategoryId { get; set; }
     public FeeCategory FeeCategory { get; set; } = null!;
-    public int? AcademicYearId { get; set; }
+    public long? AcademicYearId { get; set; }
     public AcademicYear? AcademicYear { get; set; }
     public decimal Amount { get; set; }
     public decimal DiscountAmount { get; set; } = 0.00m;

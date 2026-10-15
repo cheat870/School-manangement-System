@@ -62,10 +62,10 @@ export default function Sidebar({ currentTab, onSelectTab, isMobileOpen, onClose
           </div>
           <div>
             <div className="font-bold text-white text-base tracking-tight leading-tight">
-              SchoolMS
+              UniversityMS
             </div>
-            <div className="text-xs text-blue-400 font-medium">
-              {locale === 'km' ? 'វិទ្យាល័យ ព្រះស៊ីសុវត្ថិ' : 'Preah Sisowath HS'}
+            <div className="text-xs text-blue-400 font-medium truncate">
+              {locale === 'km' ? 'សាកលវិទ្យាល័យភូមិន្ទភ្នំពេញ (RUPP)' : 'Royal Univ. of Phnom Penh'}
             </div>
           </div>
         </div>

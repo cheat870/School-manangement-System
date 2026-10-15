@@ -17,9 +17,9 @@ const khmerFont = Kantumruy_Pro({
 });
 
 export const metadata: Metadata = {
-  title: 'School Management System | វិទ្យាល័យ ព្រះស៊ីសុវត្ថិ',
-  description: 'Enterprise Grade School Management System for High Schools in Cambodia. Supporting Admissions, Attendance, Academics, Grades, and Finance.',
-  keywords: 'School Management System, Cambodia, Khmer Education, Student Information System, SIS',
+  title: 'University Management System | សាកលវិទ្យាល័យភូមិន្ទភ្នំពេញ (RUPP)',
+  description: 'Enterprise Grade University Management System for Higher Education in Cambodia. Supporting Admissions, Courses, Credits, GPA, Transcripts, and Bursar Finance.',
+  keywords: 'University Management System, RUPP, Cambodia, Higher Education, Higher Ed SIS, GPA, Credits',
 };
 
 export default function RootLayout({

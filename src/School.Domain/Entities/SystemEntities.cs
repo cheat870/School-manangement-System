@@ -49,5 +49,5 @@ public class SchoolSetting : BaseEntity
     public string? Website { get; set; } = "https://school.edu.kh";
     public string? LogoUrl { get; set; }
     public string Currency { get; set; } = "USD"; // USD, KHR
-    public int? CurrentAcademicYearId { get; set; }
+    public long? CurrentAcademicYearId { get; set; }
 }

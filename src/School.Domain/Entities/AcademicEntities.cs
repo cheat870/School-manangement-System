@@ -16,7 +16,7 @@ public class AcademicYear : BaseEntity
 
 public class Term : BaseEntity
 {
-    public int AcademicYearId { get; set; }
+    public long AcademicYearId { get; set; }
     public AcademicYear AcademicYear { get; set; } = null!;
     public string Name { get; set; } = string.Empty; // "Semester 1", "Semester 2"
     public DateTime StartDate { get; set; }
@@ -37,7 +37,7 @@ public class SchoolClass : BaseEntity
 {
     public string Name { get; set; } = string.Empty; // e.g. "10A", "11B"
     public string GradeLevel { get; set; } = string.Empty;
-    public int AcademicYearId { get; set; }
+    public long AcademicYearId { get; set; }
     public AcademicYear AcademicYear { get; set; } = null!;
     public long? HomeroomTeacherId { get; set; }
     public Teacher? HomeroomTeacher { get; set; }
@@ -81,7 +81,7 @@ public class TeacherAssignment : BaseEntity
     public SchoolClass Class { get; set; } = null!;
     public long SubjectId { get; set; }
     public Subject Subject { get; set; } = null!;
-    public int AcademicYearId { get; set; }
+    public long AcademicYearId { get; set; }
     public AcademicYear AcademicYear { get; set; } = null!;
 }
 
@@ -91,7 +91,7 @@ public class Enrollment : BaseEntity
     public Student Student { get; set; } = null!;
     public long ClassId { get; set; }
     public SchoolClass Class { get; set; } = null!;
-    public int AcademicYearId { get; set; }
+    public long AcademicYearId { get; set; }
     public AcademicYear AcademicYear { get; set; } = null!;
     public DateTime EnrolledAt { get; set; } = DateTime.UtcNow;
     public EnrollmentStatus Status { get; set; } = EnrollmentStatus.Active;

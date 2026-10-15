@@ -95,7 +95,7 @@ public class SchoolSettingDto
     public string? Website { get; set; }
     public string? LogoUrl { get; set; }
     public string Currency { get; set; } = "USD";
-    public int? CurrentAcademicYearId { get; set; }
+    public long? CurrentAcademicYearId { get; set; }
     public string? CurrentAcademicYearName { get; set; }
 }
 
@@ -108,5 +108,5 @@ public class UpdateSchoolSettingDto
     public string Email { get; set; } = string.Empty;
     public string? Website { get; set; }
     public string Currency { get; set; } = "USD";
-    public int? CurrentAcademicYearId { get; set; }
+    public long? CurrentAcademicYearId { get; set; }
 }

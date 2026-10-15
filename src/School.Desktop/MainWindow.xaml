@@ -74,8 +74,8 @@
                                 <TextBlock Text="🎓" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="SchoolMS" FontWeight="Bold" FontSize="18" Foreground="#FFFFFF"/>
-                                <TextBlock Text="វិទ្យាល័យគំរូ" FontSize="12" Foreground="#94A3B8"/>
+                                <TextBlock Text="UniversityMS" FontWeight="Bold" FontSize="17" Foreground="#FFFFFF"/>
+                                <TextBlock Text="{Binding Loc.UniversityName}" FontSize="11" Foreground="#94A3B8" TextTrimming="CharacterEllipsis" MaxWidth="170"/>
                             </StackPanel>
                         </StackPanel>
                     </StackPanel>

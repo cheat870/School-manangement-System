@@ -8,7 +8,7 @@ public class ExamDto
     public string ClassName { get; set; } = string.Empty;
     public long SubjectId { get; set; }
     public string SubjectName { get; set; } = string.Empty;
-    public int AcademicYearId { get; set; }
+    public long AcademicYearId { get; set; }
     public string AcademicYearName { get; set; } = string.Empty;
     public DateTime ExamDate { get; set; }
     public decimal MaximumScore { get; set; }
@@ -22,7 +22,7 @@ public class CreateExamDto
     public string Name { get; set; } = string.Empty;
     public long ClassId { get; set; }
     public long SubjectId { get; set; }
-    public int AcademicYearId { get; set; }
+    public long AcademicYearId { get; set; }
     public long? TermId { get; set; }
     public DateTime ExamDate { get; set; }
     public decimal MaximumScore { get; set; } = 100.00m;

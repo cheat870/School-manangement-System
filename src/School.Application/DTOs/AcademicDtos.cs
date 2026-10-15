@@ -26,7 +26,7 @@ public class SchoolClassDto
     public long Id { get; set; }
     public string Name { get; set; } = string.Empty;
     public string GradeLevel { get; set; } = string.Empty;
-    public int AcademicYearId { get; set; }
+    public long AcademicYearId { get; set; }
     public string AcademicYearName { get; set; } = string.Empty;
     public long? HomeroomTeacherId { get; set; }
     public string? HomeroomTeacherName { get; set; }
@@ -39,7 +39,7 @@ public class CreateSchoolClassDto
 {
     public string Name { get; set; } = string.Empty;
     public string GradeLevel { get; set; } = string.Empty;
-    public int AcademicYearId { get; set; }
+    public long AcademicYearId { get; set; }
     public long? HomeroomTeacherId { get; set; }
     public string? RoomNumber { get; set; }
     public int Capacity { get; set; } = 40;
@@ -73,7 +73,7 @@ public class EnrollmentDto
     public string AdmissionNumber { get; set; } = string.Empty;
     public long ClassId { get; set; }
     public string ClassName { get; set; } = string.Empty;
-    public int AcademicYearId { get; set; }
+    public long AcademicYearId { get; set; }
     public DateTime EnrolledAt { get; set; }
     public EnrollmentStatus Status { get; set; }
     public string StatusName => Status.ToString();
@@ -83,7 +83,7 @@ public class CreateEnrollmentDto
 {
     public long StudentId { get; set; }
     public long ClassId { get; set; }
-    public int AcademicYearId { get; set; }
+    public long AcademicYearId { get; set; }
 }
 
 public class TimetableDto

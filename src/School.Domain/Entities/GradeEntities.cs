@@ -7,7 +7,7 @@ public class Exam : BaseEntity
     public SchoolClass Class { get; set; } = null!;
     public long SubjectId { get; set; }
     public Subject Subject { get; set; } = null!;
-    public int AcademicYearId { get; set; }
+    public long AcademicYearId { get; set; }
     public AcademicYear AcademicYear { get; set; } = null!;
     public long? TermId { get; set; }
     public Term? Term { get; set; }
