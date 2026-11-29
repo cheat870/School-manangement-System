@@ -808,7 +808,7 @@ export default function StudentScheduleView() {
     termEnglish: 'Public Secondary Curriculum',
     advisorKhmer: activeDbClass?.homeroomTeacherName || 'គ្រូបន្ទុកថ្នាក់',
     advisorEnglish: activeDbClass?.homeroomTeacherName || 'Homeroom Teacher',
-    totalCredits: activeSchedule.reduce((sum, s) => sum + s.credits, 0),
+    totalCredits: activeSchedule.length,
     schedule: activeSchedule
   };
 
@@ -1132,7 +1132,7 @@ export default function StudentScheduleView() {
                                       {session.courseCode}
                                     </span>
                                     <span className="text-[10px] font-bold text-white/90 bg-white/20 px-1.5 py-0.2 rounded">
-                                      {session.credits} Cr
+                                      {locale === 'km' ? '៥០នាទី' : '50m'}
                                     </span>
                                   </div>
 
@@ -1261,7 +1261,7 @@ export default function StudentScheduleView() {
                             {item.startTime} - {item.endTime}
                           </span>
                           <span className="rounded-md bg-slate-200 text-slate-700 px-2 py-0.5 text-[10px] font-bold">
-                            {item.credits} Credits
+                            {locale === 'km' ? '៥០ នាទី (១ ម៉ោងសិក្សា)' : '50 min (1 Period)'}
                           </span>
                         </div>
 
@@ -1878,8 +1878,8 @@ export default function StudentScheduleView() {
                 <span className="font-black text-blue-700">{currentStudent.cohort}</span>
               </div>
               <div>
-                <span className="text-[10px] text-slate-500 uppercase font-bold block">ក្រេឌីត (Credits):</span>
-                <span className="font-black text-emerald-700">{currentStudent.totalCredits} Credits</span>
+                <span className="text-[10px] text-slate-500 uppercase font-bold block">ម៉ោងសិក្សាសរុប (Weekly Hours):</span>
+                <span className="font-black text-emerald-700">{currentStudent.totalCredits} ម៉ោង/សប្តាហ៍</span>
               </div>
             </div>
 
@@ -1890,9 +1890,9 @@ export default function StudentScheduleView() {
                   <tr className="bg-slate-100 border-b border-slate-300 text-[11px] font-black text-slate-800">
                     <th className="p-2.5 border-r border-slate-300">ថ្ងៃសិក្សា (Day)</th>
                     <th className="p-2.5 border-r border-slate-300">ម៉ោង (Time)</th>
-                    <th className="p-2.5 border-r border-slate-300">កូដ & មុខវិជ្ជា (Course Title)</th>
-                    <th className="p-2.5 border-r border-slate-300">ក្រេឌីត</th>
-                    <th className="p-2.5 border-r border-slate-300">សាស្ត្រាចារ្យ (Lecturer)</th>
+                    <th className="p-2.5 border-r border-slate-300">កូដ & មុខវិជ្ជា (Subject Title)</th>
+                    <th className="p-2.5 border-r border-slate-300">រយៈពេល</th>
+                    <th className="p-2.5 border-r border-slate-300">គ្រូបង្រៀន (Teacher)</th>
                     <th className="p-2.5 border-r border-slate-300">បន្ទប់ (Room)</th>
                     <th className="p-2.5">អគារ & ជាន់ (Building & Floor)</th>
                   </tr>
@@ -1910,7 +1910,7 @@ export default function StudentScheduleView() {
                         <span className="font-bold text-slate-900">{session.courseCode}:</span> {session.courseKhmer}
                       </td>
                       <td className="p-2.5 text-center font-bold border-r border-slate-200">
-                        {session.credits}
+                        ៥០ នាទី
                       </td>
                       <td className="p-2.5 border-r border-slate-200">
                         {session.lecturerKhmer}

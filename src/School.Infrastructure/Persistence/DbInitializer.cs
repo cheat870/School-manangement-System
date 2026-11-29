@@ -726,6 +726,8 @@ public static class DbInitializer
         }
         if (addedSubj) await context.SaveChangesAsync();
 
+        await School.Application.Services.MoeysTimetableBuilder.EnsureMoeysBaselineDataAsync(context);
+
         var subjects = await context.Subjects.ToDictionaryAsync(s => s.Code, s => s);
         var teachers = await context.Teachers.ToListAsync();
         var classes = await context.SchoolClasses.ToListAsync();
@@ -869,39 +871,22 @@ public static class DbInitializer
             await SeedClassScoresAsync(class7, new[] { "KHM09", "MATH09", "SCI09", "SOC09", "ENG09" }, 94m);
         }
 
-        // 5. Seed Timetables if empty
-        if (!await context.Timetables.AnyAsync() && teachers.Any() && classes.Any())
+        // 5. Seed official MoEYS Grades 7-12 50-minute Timetables (Mon-Sat, 30h Lower Sec / 32h Upper Sec)
+        var existingTimetables = await context.Timetables.ToListAsync();
+        var isLegacyStarterSeed = existingTimetables.Count > 0 && existingTimetables.All(t =>
+            (t.StartTime == "07:00" && t.EndTime == "08:40") ||
+            (t.StartTime == "08:55" && t.EndTime == "10:35"));
+
+        if ((existingTimetables.Count == 0 || isLegacyStarterSeed) && teachers.Any() && classes.Any())
         {
-            var t1 = teachers[0];
-            var t2 = teachers.Count > 1 ? teachers[1] : teachers[0];
-            var t3 = teachers.Count > 2 ? teachers[2] : teachers[0];
-            var t4 = teachers.Count > 3 ? teachers[3] : teachers[0];
-
-            var days = new[] { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday };
-            foreach (var cls in classes)
+            if (isLegacyStarterSeed)
             {
-                var isJunior = cls.Name.StartsWith("7") || cls.Name.StartsWith("8") || cls.Name.StartsWith("9");
-                var isSoc = cls.Name.Contains("Soc");
-                var slotCodes = isJunior
-                    ? new[] { ("MATH09", t1), ("KHM09", t4), ("SCI09", t3), ("BIO09", t2), ("SOC09", t4), ("ENG09", t4) }
-                    : isSoc
-                        ? new[] { ("KHM12", t4), ("HIST12", t4), ("GEO12", t4), ("CIV12", t4), ("ES12", t3), ("ENG12", t4) }
-                        : new[] { ("MATH12", t1), ("PHYS12", t3), ("CHEM12", t2), ("BIO12", t2), ("KHM12", t4), ("ENG12", t4) };
-
-                for (int d = 0; d < days.Length; d++)
-                {
-                    var first = slotCodes[d % slotCodes.Length];
-                    var second = slotCodes[(d + 1) % slotCodes.Length];
-                    if (subjects.TryGetValue(first.Item1, out var s1))
-                    {
-                        context.Timetables.Add(new Timetable { ClassId = cls.Id, SubjectId = s1.Id, TeacherId = first.Item2.Id, DayOfWeek = days[d], StartTime = "07:00", EndTime = "08:40", Room = cls.RoomNumber });
-                    }
-                    if (subjects.TryGetValue(second.Item1, out var s2))
-                    {
-                        context.Timetables.Add(new Timetable { ClassId = cls.Id, SubjectId = s2.Id, TeacherId = second.Item2.Id, DayOfWeek = days[d], StartTime = "08:55", EndTime = "10:35", Room = cls.RoomNumber });
-                    }
-                }
+                context.Timetables.RemoveRange(existingTimetables);
+                await context.SaveChangesAsync();
             }
+
+            var moeysSlots = School.Application.Services.MoeysTimetableBuilder.BuildTimetables(classes, subjects, teachers);
+            context.Timetables.AddRange(moeysSlots);
             await context.SaveChangesAsync();
         }
     }

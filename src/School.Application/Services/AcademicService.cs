@@ -440,6 +440,64 @@ public class AcademicService
         return await GetTimetableSlotByIdAsync(slot.Id, cancellationToken);
     }
 
+    public async Task<ApiResponse<bool>> DeleteTimetableSlotAsync(long id, CancellationToken cancellationToken = default)
+    {
+        var slot = await _context.Timetables.FindAsync(new object[] { id }, cancellationToken);
+        if (slot == null) return ApiResponse<bool>.Fail("NOT_FOUND", "Timetable slot not found.");
+
+        _context.Timetables.Remove(slot);
+        await _context.SaveChangesAsync(cancellationToken);
+        await _auditService.LogAsync("DeleteTimetableSlot", "Timetable", id.ToString(), "Removed timetable slot", cancellationToken);
+
+        return ApiResponse<bool>.Ok(true, "Timetable slot removed.");
+    }
+
+    public async Task<ApiResponse<int>> GenerateMoeysTimetablesAsync(long? classId = null, CancellationToken cancellationToken = default)
+    {
+        await MoeysTimetableBuilder.EnsureMoeysBaselineDataAsync(_context, cancellationToken);
+
+        var classesQuery = _context.SchoolClasses.AsQueryable();
+        var targetClasses = classId.HasValue
+            ? await classesQuery.Where(c => c.Id == classId.Value).ToListAsync(cancellationToken)
+            : await classesQuery.OrderBy(c => c.Id).ToListAsync(cancellationToken);
+
+        if (!targetClasses.Any())
+            return ApiResponse<int>.Fail("NOT_FOUND", "No target classes found to schedule.");
+
+        var subjectsByCode = await _context.Subjects.ToDictionaryAsync(s => s.Code, s => s, cancellationToken);
+        var teachers = await _context.Teachers.Where(t => t.Status == TeacherStatus.Active).ToListAsync(cancellationToken);
+        if (!teachers.Any())
+            return ApiResponse<int>.Fail("NO_TEACHERS", "No active teachers available to assign.");
+
+        var targetIds = targetClasses.Select(c => c.Id).ToHashSet();
+        var existingToRemove = await _context.Timetables
+            .Where(t => targetIds.Contains(t.ClassId))
+            .ToListAsync(cancellationToken);
+
+        if (existingToRemove.Any())
+        {
+            _context.Timetables.RemoveRange(existingToRemove);
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+
+        var otherClassSlots = classId.HasValue
+            ? await _context.Timetables.Where(t => !targetIds.Contains(t.ClassId)).ToListAsync(cancellationToken)
+            : new List<Timetable>();
+
+        var generated = MoeysTimetableBuilder.BuildTimetables(targetClasses, subjectsByCode, teachers, otherClassSlots);
+        _context.Timetables.AddRange(generated);
+        await _context.SaveChangesAsync(cancellationToken);
+
+        await _auditService.LogAsync(
+            "GenerateMoeysTimetable",
+            "Timetable",
+            classId?.ToString() ?? "ALL",
+            $"Generated {generated.Count} official MoEYS Grades 7-12 timetable slots across {targetClasses.Count} class(es).",
+            cancellationToken);
+
+        return ApiResponse<int>.Ok(generated.Count, $"Generated {generated.Count} MoEYS timetable slots.");
+    }
+
     private async Task<ApiResponse<TimetableDto>> GetTimetableSlotByIdAsync(long id, CancellationToken cancellationToken)
     {
         var t = await _context.Timetables

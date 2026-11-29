@@ -83,10 +83,28 @@ public class AcademicsController : ControllerBase
     }
 
     [HttpPost("timetable")]
-    [Authorize(Roles = "SuperAdmin,SchoolAdmin")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal")]
     public async Task<ActionResult<ApiResponse<TimetableDto>>> CreateTimetableSlot([FromBody] CreateTimetableDto request, CancellationToken cancellationToken)
     {
         var result = await _academicService.CreateTimetableSlotAsync(request, cancellationToken);
+        if (!result.Success) return BadRequest(result);
+        return Ok(result);
+    }
+
+    [HttpDelete("timetable/{id:long}")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal")]
+    public async Task<ActionResult<ApiResponse<bool>>> DeleteTimetableSlot(long id, CancellationToken cancellationToken)
+    {
+        var result = await _academicService.DeleteTimetableSlotAsync(id, cancellationToken);
+        if (!result.Success) return NotFound(result);
+        return Ok(result);
+    }
+
+    [HttpPost("timetable/generate-moeys")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal")]
+    public async Task<ActionResult<ApiResponse<int>>> GenerateMoeysTimetables([FromQuery] long? classId = null, CancellationToken cancellationToken = default)
+    {
+        var result = await _academicService.GenerateMoeysTimetablesAsync(classId, cancellationToken);
         if (!result.Success) return BadRequest(result);
         return Ok(result);
     }

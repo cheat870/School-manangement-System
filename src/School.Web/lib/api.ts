@@ -399,6 +399,19 @@ export const api = {
     });
   },
 
+  async deleteTimetableSlot(slotId: number): Promise<ApiResult<boolean>> {
+    return apiFetch<boolean>(`/academics/timetable/${slotId}`, {
+      method: 'DELETE'
+    });
+  },
+
+  async generateMoeysTimetable(classId?: number): Promise<ApiResult<number>> {
+    const qs = classId ? `?classId=${classId}` : '';
+    return apiFetch<number>(`/academics/timetable/generate-moeys${qs}`, {
+      method: 'POST'
+    });
+  },
+
   async getStudentSubjects(studentId: number): Promise<ApiResult<StudentSubjectEnrollment[]>> {
     return apiFetch<StudentSubjectEnrollment[]>(`/academics/students/${studentId}/subjects`);
   },

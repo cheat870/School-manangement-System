@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
 import { api } from '@/lib/api';
 import { SchoolClass, Subject, Teacher, AcademicYear, TimetableSlot } from '@/lib/types';
-import { BookOpen, Users, Clock, GraduationCap, Plus, X, Search, CheckCircle2, AlertCircle } from 'lucide-react';
+import { BookOpen, Users, Clock, GraduationCap, Plus, X, Search, CheckCircle2, AlertCircle, Sparkles, RefreshCw, Trash2, Printer } from 'lucide-react';
 
 function classifySubject(subj: Subject): { category: 'Science' | 'Social' | 'Junior' | 'Language' | 'General'; label: string } {
   const code = (subj.code || '').toUpperCase();
@@ -20,17 +20,35 @@ function classifySubject(subj: Subject): { category: 'Science' | 'Social' | 'Jun
   if (code.startsWith('ENG') || code.startsWith('FR')) {
     return { category: 'Language', label: 'ភាសាបរទេស (Foreign Languages)' };
   }
-  return { category: 'General', label: 'ចំណេះដឹងទូទៅ & បច្ចេកវិទ្យា' };
+  return { category: 'General', label: 'ព័ត៌មានវិទ្យា អប់រំកាយ & បំណិន' };
 }
 
 const DAY_NAMES = [
-  { dayOfWeek: 1, km: 'ចន្ទ (Mon)' },
-  { dayOfWeek: 2, km: 'អង្គារ (Tue)' },
-  { dayOfWeek: 3, km: 'ពុធ (Wed)' },
-  { dayOfWeek: 4, km: 'ព្រហស្បតិ៍ (Thu)' },
-  { dayOfWeek: 5, km: 'សុក្រ (Fri)' },
-  { dayOfWeek: 6, km: 'សៅរ៍ (Sat)' }
+  { dayOfWeek: 1, km: 'ច័ន្ទ (Mon)', shortKm: 'ច័ន្ទ' },
+  { dayOfWeek: 2, km: 'អង្គារ (Tue)', shortKm: 'អង្គារ' },
+  { dayOfWeek: 3, km: 'ពុធ (Wed)', shortKm: 'ពុធ' },
+  { dayOfWeek: 4, km: 'ព្រហស្បតិ៍ (Thu)', shortKm: 'ព្រហស្បតិ៍' },
+  { dayOfWeek: 5, km: 'សុក្រ (Fri)', shortKm: 'សុក្រ' },
+  { dayOfWeek: 6, km: 'សៅរ៍ (Sat)', shortKm: 'សៅរ៍' }
 ];
+
+const MOEYS_BELL_SCHEDULE = [
+  { start: '07:00', end: '07:50', labelKm: 'ម៉ោងទី១ (ព្រឹក)', session: 'AM' },
+  { start: '08:00', end: '08:50', labelKm: 'ម៉ោងទី២ (ព្រឹក)', session: 'AM' },
+  { start: '08:50', end: '09:05', labelKm: 'សម្រាក ១៥ នាទី (Recess)', session: 'BREAK' },
+  { start: '09:05', end: '09:55', labelKm: 'ម៉ោងទី៣ (ព្រឹក)', session: 'AM' },
+  { start: '10:05', end: '10:55', labelKm: 'ម៉ោងទី៤ (ព្រឹក)', session: 'AM' },
+  { start: '11:00', end: '14:00', labelKm: 'សម្រាកថ្ងៃត្រង់ (Lunch Break)', session: 'BREAK' },
+  { start: '14:00', end: '14:50', labelKm: 'ម៉ោងទី៥ (រសៀល)', session: 'PM' },
+  { start: '15:00', end: '15:50', labelKm: 'ម៉ោងទី៦ (រសៀល)', session: 'PM' }
+];
+
+function classSortRank(name: string): number {
+  const m = name.match(/\d+/);
+  const grade = m ? parseInt(m[0], 10) : 99;
+  const sub = name.includes('Soc') ? 1 : 0;
+  return grade * 10 + sub;
+}
 
 export default function AcademicsView() {
   const { locale } = useLanguage();
@@ -58,7 +76,8 @@ export default function AcademicsView() {
 
   // Add Timetable slot modal
   const [showAddSlot, setShowAddSlot] = useState(false);
-  const [slotForm, setSlotForm] = useState({ subjectId: 0, teacherId: 0, dayOfWeek: 1, startTime: '07:00', endTime: '08:40', room: '' });
+  const [slotForm, setSlotForm] = useState({ subjectId: 0, teacherId: 0, dayOfWeek: 1, startTime: '07:00', endTime: '07:50', room: '' });
+  const [generating, setGenerating] = useState(false);
 
   const loadAll = async () => {
     setLoading(true);
@@ -73,9 +92,10 @@ export default function AcademicsView() {
     if (teachRes.success && teachRes.data) setTeachers(teachRes.data);
     if (yrsRes.success && yrsRes.data) setYears(yrsRes.data);
     if (clsRes.success && clsRes.data) {
-      setClasses(clsRes.data);
-      if (clsRes.data.length > 0 && selectedClassId === 0) {
-        setSelectedClassId(clsRes.data[0].id);
+      const sorted = [...clsRes.data].sort((a, b) => classSortRank(a.name) - classSortRank(b.name));
+      setClasses(sorted);
+      if (sorted.length > 0 && selectedClassId === 0) {
+        setSelectedClassId(sorted[0].id);
       }
     }
     setLoading(false);
@@ -159,6 +179,37 @@ export default function AcademicsView() {
     }
   };
 
+  const handleGenerateMoeys = async (targetClassId?: number) => {
+    setGenerating(true);
+    const res = await api.generateMoeysTimetable(targetClassId);
+    if (res.success) {
+      await loadAll();
+      if (selectedClassId) {
+        const tRes = await api.getTimetable(selectedClassId);
+        if (tRes.success && tRes.data) setTimetableSlots(tRes.data);
+      }
+      showToast(
+        'success',
+        locale === 'km'
+          ? `បានបង្កើតកាលវិភាគស្តង់ដារក្រសួងអប់រំ (${res.data ?? 0} ម៉ោងសិក្សា) រក្សាទុកក្នុង Database!`
+          : `Generated MoEYS timetable (${res.data ?? 0} periods) and saved to DB!`
+      );
+    } else {
+      showToast('error', res.error?.message || res.message || 'Failed to generate MoEYS timetable');
+    }
+    setGenerating(false);
+  };
+
+  const handleDeleteSlot = async (slotId: number) => {
+    const res = await api.deleteTimetableSlot(slotId);
+    if (res.success) {
+      setTimetableSlots(prev => prev.filter(s => s.id !== slotId));
+      showToast('success', locale === 'km' ? 'បានលុបម៉ោងសិក្សាចេញពី Database!' : 'Timetable slot deleted!');
+    } else {
+      showToast('error', res.error?.message || 'Failed to delete slot');
+    }
+  };
+
   const filteredSubjects = subjects.filter(c => {
     const clsInfo = classifySubject(c);
     const matchesCategory = selectedCategory === 'All' || clsInfo.category === selectedCategory;
@@ -229,23 +280,45 @@ export default function AcademicsView() {
             </button>
           )}
           {activeTab === 'timetable' && (
-            <button
-              onClick={() => {
-                setSlotForm({
-                  subjectId: subjects[0]?.id || 0,
-                  teacherId: teachers[0]?.id || 0,
-                  dayOfWeek: 1,
-                  startTime: '07:00',
-                  endTime: '08:40',
-                  room: activeClassObj?.roomNumber || ''
-                });
-                setShowAddSlot(true);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>{locale === 'km' ? 'បន្ថែមម៉ោងសិក្សា' : 'Add Slot'}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => handleGenerateMoeys()}
+                disabled={generating}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50 transition-all"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>
+                  {generating
+                    ? (locale === 'km' ? 'កំពុងបង្កើត...' : 'Generating...')
+                    : (locale === 'km' ? 'បង្កើតកាលវិភាគក្រសួង (ទី៧-ទី១២)' : 'Generate MoEYS Schedule (7-12)')}
+                </span>
+              </button>
+              <button
+                onClick={() => handleGenerateMoeys(selectedClassId)}
+                disabled={generating || !selectedClassId}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 transition-all"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${generating ? 'animate-spin' : ''}`} />
+                <span>{locale === 'km' ? 'បង្កើតថ្នាក់នេះ' : 'This Class'}</span>
+              </button>
+              <button
+                onClick={() => {
+                  setSlotForm({
+                    subjectId: subjects[0]?.id || 0,
+                    teacherId: teachers[0]?.id || 0,
+                    dayOfWeek: 1,
+                    startTime: '07:00',
+                    endTime: '07:50',
+                    room: activeClassObj?.roomNumber || ''
+                  });
+                  setShowAddSlot(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>{locale === 'km' ? 'បន្ថែមម៉ោងសិក្សា' : 'Add Slot'}</span>
+              </button>
+            </div>
           )}
         </div>
       </div>
@@ -412,69 +485,171 @@ export default function AcademicsView() {
           ))}
         </div>
       ) : (
-        /* WEEKLY TIMETABLE (LIVE DB) */
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6">
-            <div>
-              <h3 className="text-base font-bold text-slate-900">
-                {locale === 'km' ? 'កាលវិភាគបង្រៀនប្រចាំសប្តាហ៍ (ថ្នាក់ទី ៧ ដល់ ទី១២)' : 'Weekly Timetable (Grades 7-12)'}
-              </h3>
-              <p className="text-xs text-slate-500">
-                {activeClassObj?.name} • {activeClassObj?.gradeLevel}
-              </p>
-            </div>
+        /* WEEKLY MOEYS TIMETABLE MATRIX (GRADES 7-12, MON-SAT, 50-MIN PERIODS) */
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm">
+            <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-base font-black text-slate-900">
+                    {locale === 'km'
+                      ? 'កាលវិភាគប្រចាំសប្តាហ៍តាមគោលការណ៍ក្រសួងអប់រំ (MoEYS ទី៧-ទី១២)'
+                      : 'Official MoEYS Weekly Timetable (Grades 7-12)'}
+                  </h3>
+                  <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
+                    {timetableSlots.length} {locale === 'km' ? 'ម៉ោង/សប្តាហ៍ • ១ម៉ោង = ៥០នាទី' : 'Periods/Wk • 50m/Period'}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-1">
+                  {activeClassObj?.name} • {activeClassObj?.gradeLevel} • {activeClassObj?.roomNumber || 'បន្ទប់រៀន'}
+                  {activeClassObj?.homeroomTeacherName ? ` • គ្រូបន្ទុកថ្នាក់៖ ${activeClassObj.homeroomTeacherName}` : ''}
+                </p>
+              </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              {classes.map((cls) => (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {classes.map((cls) => (
+                  <button
+                    key={cls.id}
+                    onClick={() => setSelectedClassId(cls.id)}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
+                      selectedClassId === cls.id
+                        ? 'bg-blue-600 text-white shadow-sm'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {cls.name}
+                  </button>
+                ))}
                 <button
-                  key={cls.id}
-                  onClick={() => setSelectedClassId(cls.id)}
-                  className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
-                    selectedClassId === cls.id
-                      ? 'bg-blue-600 text-white shadow-sm'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
+                  onClick={() => window.print()}
+                  className="ml-1 inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                  title="Print Timetable"
                 >
-                  {cls.name}
+                  <Printer className="h-3.5 w-3.5 text-blue-600" />
+                  <span>{locale === 'km' ? 'បោះពុម្ព' : 'Print'}</span>
                 </button>
-              ))}
+              </div>
             </div>
-          </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-xs">
-              <thead>
-                <tr className="bg-slate-900 text-white font-bold">
-                  <th className="border border-slate-700 p-3">ថ្ងៃសិក្សា (Day)</th>
-                  <th className="border border-slate-700 p-3">ម៉ោងសិក្សា (Time)</th>
-                  <th className="border border-slate-700 p-3">មុខវិជ្ជា (Subject)</th>
-                  <th className="border border-slate-700 p-3">គ្រូបង្រៀន (Teacher)</th>
-                  <th className="border border-slate-700 p-3">បន្ទប់ (Room)</th>
-                </tr>
-              </thead>
-              <tbody>
-                {timetableSlots.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="border border-slate-200 p-8 text-center text-slate-400">
-                      មិនទាន់មានកាលវិភាគសម្រាប់ថ្នាក់នេះទេ (ចុច "បន្ថែមម៉ោងសិក្សា" ខាងលើ)
-                    </td>
+            {/* Subject Weekly Allocation Summary Badges (MoEYS Standard Check) */}
+            {timetableSlots.length > 0 && (
+              <div className="my-4 rounded-xl bg-slate-50 p-3.5 border border-slate-200/80">
+                <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2">
+                  {locale === 'km'
+                    ? 'បំណែងចែកចំនួនម៉ោងសិក្សាតាមមុខវិជ្ជាក្នុង ១ សប្តាហ៍ (ទិន្នន័យ Database):'
+                    : 'Weekly Period Allocation by Subject (Database Live):'}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {Object.entries(
+                    timetableSlots.reduce<Record<string, number>>((acc, s) => {
+                      const shortName = s.subjectName.replace(/\s*\(.*?\)\s*/g, '').trim();
+                      acc[shortName] = (acc[shortName] || 0) + 1;
+                      return acc;
+                    }, {})
+                  )
+                    .sort((a, b) => b[1] - a[1])
+                    .map(([subjName, count]) => (
+                      <span
+                        key={subjName}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-white border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-xs"
+                      >
+                        <span>{subjName}</span>
+                        <span className="rounded bg-blue-100 px-1.5 py-0.2 text-[11px] font-black text-blue-700">
+                          {count} {locale === 'km' ? 'ម៉ោង' : 'h'}
+                        </span>
+                      </span>
+                    ))}
+                </div>
+              </div>
+            )}
+
+            {/* Mon-Sat Weekly Matrix Table */}
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <table className="w-full min-w-[920px] border-collapse text-left text-xs">
+                <thead>
+                  <tr className="bg-slate-900 text-white font-bold">
+                    <th className="border-r border-slate-700 p-3 w-36 text-center">
+                      {locale === 'km' ? 'ម៉ោងសិក្សា (៥០នាទី)' : 'Bell Period (50m)'}
+                    </th>
+                    {DAY_NAMES.map(d => (
+                      <th key={d.dayOfWeek} className="border-r last:border-r-0 border-slate-700 p-3 text-center">
+                        {d.km}
+                      </th>
+                    ))}
                   </tr>
-                ) : (
-                  timetableSlots.map((slot) => {
-                    const dayObj = DAY_NAMES.find(d => d.dayOfWeek === Number(slot.dayOfWeek));
-                    return (
-                      <tr key={slot.id} className="hover:bg-slate-50">
-                        <td className="border border-slate-200 p-3 font-bold text-blue-700">{dayObj?.km || slot.dayName}</td>
-                        <td className="border border-slate-200 p-3 font-mono font-bold text-slate-700">{slot.startTime} - {slot.endTime}</td>
-                        <td className="border border-slate-200 p-3 font-bold text-slate-900">{slot.subjectName}</td>
-                        <td className="border border-slate-200 p-3 text-slate-700">{slot.teacherName}</td>
-                        <td className="border border-slate-200 p-3 font-semibold text-blue-600">{slot.room || '—'}</td>
-                      </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {(() => {
+                    const customRows = Array.from(
+                      new Map(
+                        timetableSlots
+                          .filter(s => !MOEYS_BELL_SCHEDULE.some(b => b.start === s.startTime && b.session !== 'BREAK'))
+                          .map(s => [`${s.startTime}|${s.endTime}`, { start: s.startTime, end: s.endTime, labelKm: 'ម៉ោងបន្ថែម', session: 'CUSTOM' }])
+                      ).values()
                     );
-                  })
-                )}
-              </tbody>
-            </table>
+                    const allRows = [...MOEYS_BELL_SCHEDULE, ...customRows];
+
+                    return allRows.map((row, rIdx) => {
+                      if (row.session === 'BREAK') {
+                        return (
+                          <tr key={`break-${rIdx}`} className="bg-amber-50/70">
+                            <td className="border-r border-amber-200 px-3 py-2 text-center font-mono text-[11px] font-bold text-amber-800">
+                              {row.start} - {row.end}
+                            </td>
+                            <td colSpan={6} className="px-4 py-2 text-center text-[11px] font-bold text-amber-800">
+                              ☕ {row.labelKm}
+                            </td>
+                          </tr>
+                        );
+                      }
+
+                      return (
+                        <tr key={`${row.start}-${rIdx}`} className="hover:bg-slate-50/60">
+                          <td className="border-r border-slate-200 bg-slate-50/80 p-3 text-center">
+                            <div className="font-mono text-xs font-black text-slate-900">{row.start} - {row.end}</div>
+                            <div className="text-[10px] font-semibold text-blue-600 mt-0.5">{row.labelKm}</div>
+                          </td>
+                          {DAY_NAMES.map(d => {
+                            const cellSlot = timetableSlots.find(
+                              s => Number(s.dayOfWeek) === d.dayOfWeek && s.startTime === row.start
+                            );
+                            return (
+                              <td key={d.dayOfWeek} className="border-r last:border-r-0 border-slate-200 p-2 align-top">
+                                {cellSlot ? (
+                                  <div className="group relative rounded-xl border border-blue-100 bg-blue-50/50 p-2.5 hover:border-blue-300 hover:bg-blue-50 transition-all">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteSlot(cellSlot.id)}
+                                      className="absolute right-1.5 top-1.5 hidden group-hover:flex h-5 w-5 items-center justify-center rounded-md bg-white text-rose-600 shadow-xs hover:bg-rose-50"
+                                      title={locale === 'km' ? 'លុបម៉ោងនេះ' : 'Delete Slot'}
+                                    >
+                                      <Trash2 className="h-3 w-3" />
+                                    </button>
+                                    <div className="font-bold text-slate-900 text-xs leading-snug pr-4">
+                                      {cellSlot.subjectName.replace(/\s*\([^)]*ថ្នាក់ទី[^)]*\)\s*/g, '').replace(/\s*\(អនុវិទ្យាល័យ[^)]*\)\s*/g, '').trim()}
+                                    </div>
+                                    <div className="mt-1 text-[11px] text-slate-600 truncate">
+                                      {cellSlot.teacherName}
+                                    </div>
+                                    {cellSlot.room && (
+                                      <div className="mt-1 inline-block rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 border border-blue-100">
+                                        {cellSlot.room}
+                                      </div>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <div className="h-14 flex items-center justify-center text-slate-300 text-xs">—</div>
+                                )}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );
+                    });
+                  })()}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
