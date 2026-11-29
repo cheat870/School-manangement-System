@@ -377,6 +377,19 @@ export const api = {
     });
   },
 
+  async updateClass(id: number, data: { name: string; gradeLevel: string; academicYearId: number; homeroomTeacherId?: number; roomNumber?: string; capacity?: number }): Promise<ApiResult<SchoolClass>> {
+    return apiFetch<SchoolClass>(`/academics/classes/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data)
+    });
+  },
+
+  async deleteClass(id: number): Promise<ApiResult<boolean>> {
+    return apiFetch<boolean>(`/academics/classes/${id}`, {
+      method: 'DELETE'
+    });
+  },
+
   async getSubjects(): Promise<ApiResult<Subject[]>> {
     return apiFetch<Subject[]>('/academics/subjects');
   },

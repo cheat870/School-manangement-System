@@ -2,9 +2,14 @@
 
 import React, { useEffect, useState } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
+import { useAuth } from '@/context/AuthContext';
 import { api } from '@/lib/api';
 import { SchoolClass, Subject, Teacher, AcademicYear, TimetableSlot } from '@/lib/types';
-import { BookOpen, Users, Clock, GraduationCap, Plus, X, Search, CheckCircle2, AlertCircle, Sparkles, RefreshCw, Trash2, Printer } from 'lucide-react';
+import {
+  BookOpen, Users, Clock, GraduationCap, Plus, X, Search,
+  CheckCircle2, AlertCircle, Sparkles, RefreshCw, Trash2, Printer,
+  Edit2, CalendarDays
+} from 'lucide-react';
 
 function classifySubject(subj: Subject): { category: 'Science' | 'Social' | 'Junior' | 'Language' | 'General'; label: string } {
   const code = (subj.code || '').toUpperCase();
@@ -52,6 +57,9 @@ function classSortRank(name: string): number {
 
 export default function AcademicsView() {
   const { locale } = useLanguage();
+  const { hasRole } = useAuth();
+  const canManageClasses = hasRole('SuperAdmin', 'SchoolAdmin', 'Principal');
+
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
@@ -61,8 +69,9 @@ export default function AcademicsView() {
 
   const [selectedCategory, setSelectedCategory] = useState<'All' | 'Science' | 'Social' | 'Junior' | 'Language' | 'General'>('All');
   const [courseSearch, setCourseSearch] = useState('');
+  const [classFilter, setClassFilter] = useState<'ALL' | 'LOWER' | 'UPPER'>('ALL');
   const [selectedClassId, setSelectedClassId] = useState<number>(0);
-  const [activeTab, setActiveTab] = useState<'courses' | 'cohorts' | 'timetable'>('courses');
+  const [activeTab, setActiveTab] = useState<'cohorts' | 'courses' | 'timetable'>('cohorts');
 
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -70,9 +79,20 @@ export default function AcademicsView() {
   const [showAddSubject, setShowAddSubject] = useState(false);
   const [subjectForm, setSubjectForm] = useState({ code: '', khmerName: '', englishName: '', creditHours: 4 });
 
-  // Add Class modal
+  // Add / Edit Class modal
   const [showAddClass, setShowAddClass] = useState(false);
-  const [classForm, setClassForm] = useState({ name: '', gradeLevel: 'ថ្នាក់ទី១២ វិទ្យាសាស្ត្រ (Grade 12 Science)', roomNumber: '', capacity: 45, homeroomTeacherId: 0 });
+  const [editingClass, setEditingClass] = useState<SchoolClass | null>(null);
+  const [savingClass, setSavingClass] = useState(false);
+  const [autoGenerateOnCreate, setAutoGenerateOnCreate] = useState(true);
+  const [customGradeLevel, setCustomGradeLevel] = useState('');
+  const [classForm, setClassForm] = useState({
+    name: '',
+    gradeLevel: 'ថ្នាក់ទី១២ វិទ្យាសាស្ត្រ (Grade 12 Science - BACII)',
+    academicYearId: 0,
+    roomNumber: '',
+    capacity: 45,
+    homeroomTeacherId: 0
+  });
 
   // Add Timetable slot modal
   const [showAddSlot, setShowAddSlot] = useState(false);
@@ -90,11 +110,17 @@ export default function AcademicsView() {
 
     if (subjRes.success && subjRes.data) setSubjects(subjRes.data);
     if (teachRes.success && teachRes.data) setTeachers(teachRes.data);
-    if (yrsRes.success && yrsRes.data) setYears(yrsRes.data);
+    if (yrsRes.success && yrsRes.data) {
+      setYears(yrsRes.data);
+      const activeY = yrsRes.data.find(y => y.isActive) || yrsRes.data[0];
+      if (activeY) {
+        setClassForm(prev => (prev.academicYearId > 0 ? prev : { ...prev, academicYearId: activeY.id }));
+      }
+    }
     if (clsRes.success && clsRes.data) {
       const sorted = [...clsRes.data].sort((a, b) => classSortRank(a.name) - classSortRank(b.name));
       setClasses(sorted);
-      if (sorted.length > 0 && selectedClassId === 0) {
+      if (sorted.length > 0 && (selectedClassId === 0 || !sorted.some(c => c.id === selectedClassId))) {
         setSelectedClassId(sorted[0].id);
       }
     }
@@ -118,7 +144,7 @@ export default function AcademicsView() {
 
   const showToast = (type: 'success' | 'error', text: string) => {
     setFeedback({ type, text });
-    setTimeout(() => setFeedback(null), 4000);
+    setTimeout(() => setFeedback(null), 4500);
   };
 
   const handleCreateSubject = async (e: React.FormEvent) => {
@@ -131,29 +157,112 @@ export default function AcademicsView() {
       await loadAll();
       showToast('success', locale === 'km' ? 'បានរក្សាទុកមុខវិជ្ជាថ្មីចូល Database!' : 'Subject saved to database!');
     } else {
-      showToast('error', res.error?.message || 'Failed to save subject');
+      showToast('error', res.message || res.error?.message || 'Failed to save subject');
     }
   };
 
-  const handleCreateClass = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const PRESET_GRADES = [
+    'ថ្នាក់ទី៧ (Grade 7 - Lower Secondary)',
+    'ថ្នាក់ទី៨ (Grade 8 - Lower Secondary)',
+    'ថ្នាក់ទី៩ (Grade 9 - Lower Secondary Diploma)',
+    'ថ្នាក់ទី១០ (Grade 10 - Upper Secondary Foundation)',
+    'ថ្នាក់ទី១១ វិទ្យាសាស្ត្រ (Grade 11 Science)',
+    'ថ្នាក់ទី១១ សង្គម (Grade 11 Social Science)',
+    'ថ្នាក់ទី១២ វិទ្យាសាស្ត្រ (Grade 12 Science - BACII)',
+    'ថ្នាក់ទី១២ សង្គម (Grade 12 Social Science - BACII)'
+  ];
+
+  const openAddClassModal = () => {
     const activeYear = years.find(y => y.isActive) || years[0];
-    if (!classForm.name.trim() || !activeYear) return;
-    const res = await api.createClass({
-      name: classForm.name,
-      gradeLevel: classForm.gradeLevel,
-      academicYearId: activeYear.id,
-      homeroomTeacherId: classForm.homeroomTeacherId || undefined,
-      roomNumber: classForm.roomNumber || undefined,
-      capacity: classForm.capacity
+    setEditingClass(null);
+    setCustomGradeLevel('');
+    setAutoGenerateOnCreate(true);
+    setClassForm({
+      name: '',
+      gradeLevel: PRESET_GRADES[6],
+      academicYearId: activeYear?.id || 0,
+      roomNumber: '',
+      capacity: 45,
+      homeroomTeacherId: 0
     });
+    setShowAddClass(true);
+  };
+
+  const openEditClassModal = (cls: SchoolClass) => {
+    const isPreset = PRESET_GRADES.includes(cls.gradeLevel);
+    setEditingClass(cls);
+    setCustomGradeLevel(isPreset ? '' : cls.gradeLevel);
+    setClassForm({
+      name: cls.name,
+      gradeLevel: isPreset ? cls.gradeLevel : '__CUSTOM__',
+      academicYearId: cls.academicYearId,
+      roomNumber: cls.roomNumber || '',
+      capacity: cls.capacity || 45,
+      homeroomTeacherId: cls.homeroomTeacherId || 0
+    });
+    setShowAddClass(true);
+  };
+
+  const handleSaveClass = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const resolvedGrade = classForm.gradeLevel === '__CUSTOM__' ? customGradeLevel.trim() : classForm.gradeLevel;
+    if (!classForm.name.trim() || !resolvedGrade) return;
+
+    const activeYear = years.find(y => y.isActive) || years[0];
+    const yearId = classForm.academicYearId || activeYear?.id || 0;
+
+    setSavingClass(true);
+    const payload = {
+      name: classForm.name.trim(),
+      gradeLevel: resolvedGrade,
+      academicYearId: yearId,
+      homeroomTeacherId: classForm.homeroomTeacherId || undefined,
+      roomNumber: classForm.roomNumber.trim() || undefined,
+      capacity: Number(classForm.capacity) || 45
+    };
+
+    const res = editingClass
+      ? await api.updateClass(editingClass.id, payload)
+      : await api.createClass(payload);
+
+    if (!res.success || !res.data) {
+      setSavingClass(false);
+      showToast('error', res.message || res.error?.message || 'មិនអាចរក្សាទុកថ្នាក់រៀនបានទេ (Failed to save class)');
+      return;
+    }
+
+    const savedClass = res.data;
+    if (!editingClass && autoGenerateOnCreate) {
+      await api.generateMoeysTimetable(savedClass.id);
+    }
+
+    setSavingClass(false);
+    setShowAddClass(false);
+    setEditingClass(null);
+    await loadAll();
+    setSelectedClassId(savedClass.id);
+    showToast(
+      'success',
+      editingClass
+        ? (locale === 'km' ? `បានកែប្រែថ្នាក់ "${savedClass.name}" រក្សាទុកក្នុង Database!` : `Class ${savedClass.name} updated!`)
+        : (locale === 'km'
+            ? `បានបង្កើតថ្នាក់ "${savedClass.name}"${autoGenerateOnCreate ? ' និងកាលវិភាគ MoEYS' : ''} រក្សាទុកក្នុង Database!`
+            : `Class ${savedClass.name} created and saved to DB!`)
+    );
+  };
+
+  const handleDeleteClass = async (cls: SchoolClass) => {
+    const msg = locale === 'km'
+      ? `តើអ្នកពិតជាចង់លុបថ្នាក់ "${cls.name}" ចេញពី Database មែនទេ?`
+      : `Delete class "${cls.name}" from database?`;
+    if (!window.confirm(msg)) return;
+
+    const res = await api.deleteClass(cls.id);
     if (res.success) {
-      setShowAddClass(false);
-      setClassForm({ name: '', gradeLevel: 'ថ្នាក់ទី១២ វិទ្យាសាស្ត្រ (Grade 12 Science)', roomNumber: '', capacity: 45, homeroomTeacherId: 0 });
       await loadAll();
-      showToast('success', locale === 'km' ? 'បានបង្កើតថ្នាក់រៀនថ្មីចូល Database!' : 'Class saved to database!');
+      showToast('success', locale === 'km' ? `បានលុបថ្នាក់ "${cls.name}" ចេញពី Database!` : `Deleted class ${cls.name}`);
     } else {
-      showToast('error', res.error?.message || 'Failed to save class');
+      showToast('error', res.message || res.error?.message || 'មិនអាចលុបថ្នាក់នេះបានទេ');
     }
   };
 
@@ -229,18 +338,8 @@ export default function AcademicsView() {
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200">
         <div className="flex">
           <button
-            onClick={() => setActiveTab('courses')}
-            className={`pb-3 px-6 text-xs sm:text-sm font-bold border-b-2 transition-all ${
-              activeTab === 'courses'
-                ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            {locale === 'km' ? 'មុខវិជ្ជាចំណេះទូទៅ & កម្មវិធីសិក្សា' : 'Subjects & Curriculum'}
-          </button>
-          <button
             onClick={() => setActiveTab('cohorts')}
-            className={`pb-3 px-6 text-xs sm:text-sm font-bold border-b-2 transition-all ${
+            className={`pb-3 px-5 sm:px-6 text-xs sm:text-sm font-bold border-b-2 transition-all ${
               activeTab === 'cohorts'
                 ? 'border-blue-600 text-blue-600'
                 : 'border-transparent text-slate-500 hover:text-slate-800'
@@ -249,8 +348,18 @@ export default function AcademicsView() {
             {locale === 'km' ? 'ថ្នាក់រៀន & បន្ទប់សិក្សា (ទី៧-១២)' : 'Classes & Rooms (Grades 7-12)'}
           </button>
           <button
+            onClick={() => setActiveTab('courses')}
+            className={`pb-3 px-5 sm:px-6 text-xs sm:text-sm font-bold border-b-2 transition-all ${
+              activeTab === 'courses'
+                ? 'border-blue-600 text-blue-600'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            {locale === 'km' ? 'មុខវិជ្ជាចំណេះទូទៅ & កម្មវិធីសិក្សា' : 'Subjects & Curriculum'}
+          </button>
+          <button
             onClick={() => setActiveTab('timetable')}
-            className={`pb-3 px-6 text-xs sm:text-sm font-bold border-b-2 transition-all ${
+            className={`pb-3 px-5 sm:px-6 text-xs sm:text-sm font-bold border-b-2 transition-all ${
               activeTab === 'timetable'
                 ? 'border-blue-600 text-blue-600'
                 : 'border-transparent text-slate-500 hover:text-slate-800'
@@ -260,23 +369,23 @@ export default function AcademicsView() {
           </button>
         </div>
 
-        <div className="flex gap-2 pb-2">
-          {activeTab === 'courses' && (
+        <div className="flex flex-wrap gap-2 pb-2">
+          {canManageClasses && (
+            <button
+              onClick={openAddClassModal}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700 transition-all active:scale-95"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>{locale === 'km' ? 'បង្កើតថ្នាក់រៀនថ្មី' : 'Create New Class'}</span>
+            </button>
+          )}
+          {activeTab === 'courses' && canManageClasses && (
             <button
               onClick={() => setShowAddSubject(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>{locale === 'km' ? 'បន្ថែមមុខវិជ្ជា' : 'Add Subject'}</span>
-            </button>
-          )}
-          {activeTab === 'cohorts' && (
-            <button
-              onClick={() => setShowAddClass(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>{locale === 'km' ? 'បន្ថែមថ្នាក់រៀន' : 'Add Class'}</span>
             </button>
           )}
           {activeTab === 'timetable' && (
@@ -450,39 +559,124 @@ export default function AcademicsView() {
           </div>
         </div>
       ) : activeTab === 'cohorts' ? (
-        /* CLASSES AND ROOMS (LIVE DB) */
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {classes.map((cls) => (
-            <div
-              key={cls.id}
-              className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm hover:border-blue-300 transition-all"
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-blue-600 bg-blue-50 px-2.5 py-1 rounded-lg">
-                  {cls.roomNumber || 'បន្ទប់ TBA'}
-                </span>
-                <span className="text-xs font-medium text-slate-400">
-                  ឆ្នាំសិក្សា {cls.academicYearName}
-                </span>
-              </div>
-
-              <div className="mt-4">
-                <h3 className="text-2xl font-black text-slate-900">{cls.name}</h3>
-                <p className="text-xs font-semibold text-slate-500 mt-0.5">{cls.gradeLevel}</p>
-              </div>
-
-              <div className="mt-4 pt-3 border-t border-slate-100 space-y-2 text-xs">
-                <div className="flex justify-between">
-                  <span className="text-slate-500">{locale === 'km' ? 'គ្រូបន្ទុកថ្នាក់៖' : 'Homeroom Teacher:'}</span>
-                  <span className="font-bold text-slate-800">{cls.homeroomTeacherName || '—'}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">{locale === 'km' ? 'ចំនួនសិស្សក្នុងថ្នាក់៖' : 'Enrolled Students:'}</span>
-                  <span className="font-bold text-slate-900">{cls.enrolledStudentCount} / {cls.capacity}</span>
-                </div>
-              </div>
+        /* CLASSES AND ROOMS (LIVE DB - ADMIN CREATE / EDIT / DELETE) */
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => setClassFilter('ALL')}
+                className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all ${
+                  classFilter === 'ALL' ? 'bg-blue-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {locale === 'km' ? `ទាំងអស់ (${classes.length})` : `All Classes (${classes.length})`}
+              </button>
+              <button
+                onClick={() => setClassFilter('LOWER')}
+                className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all ${
+                  classFilter === 'LOWER' ? 'bg-indigo-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {locale === 'km' ? '🏫 អនុវិទ្យាល័យ (ទី៧-៩)' : '🏫 Lower Secondary (7-9)'}
+              </button>
+              <button
+                onClick={() => setClassFilter('UPPER')}
+                className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all ${
+                  classFilter === 'UPPER' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {locale === 'km' ? '🎓 វិទ្យាល័យ (ទី១០-១២)' : '🎓 Upper Secondary (10-12)'}
+              </button>
             </div>
-          ))}
+
+            {canManageClasses && (
+              <button
+                onClick={openAddClassModal}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 shadow-xs"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>{locale === 'km' ? 'បង្កើតថ្នាក់រៀនដោយខ្លួនឯង' : 'Create Class'}</span>
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {classes
+              .filter(cls => {
+                if (classFilter === 'ALL') return true;
+                const label = `${cls.name} ${cls.gradeLevel}`;
+                const isUpper =
+                  label.includes('10') || label.includes('១០') ||
+                  label.includes('11') || label.includes('១១') ||
+                  label.includes('12') || label.includes('១២');
+                return classFilter === 'UPPER' ? isUpper : !isUpper;
+              })
+              .map((cls) => (
+                <div
+                  key={cls.id}
+                  className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm hover:border-blue-300 transition-all flex flex-col justify-between"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-blue-600 bg-blue-50 px-2.5 py-1 rounded-lg">
+                        {cls.roomNumber || 'បន្ទប់ TBA'}
+                      </span>
+                      <span className="text-xs font-medium text-slate-400">
+                        ឆ្នាំសិក្សា {cls.academicYearName}
+                      </span>
+                    </div>
+
+                    <div className="mt-4">
+                      <h3 className="text-2xl font-black text-slate-900">{cls.name}</h3>
+                      <p className="text-xs font-semibold text-slate-500 mt-0.5">{cls.gradeLevel}</p>
+                    </div>
+
+                    <div className="mt-4 pt-3 border-t border-slate-100 space-y-2 text-xs">
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">{locale === 'km' ? 'គ្រូបន្ទុកថ្នាក់៖' : 'Homeroom Teacher:'}</span>
+                        <span className="font-bold text-slate-800">{cls.homeroomTeacherName || '—'}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">{locale === 'km' ? 'ចំនួនសិស្សក្នុងថ្នាក់៖' : 'Enrolled Students:'}</span>
+                        <span className="font-bold text-slate-900">{cls.enrolledStudentCount} / {cls.capacity}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                    <button
+                      onClick={() => {
+                        setSelectedClassId(cls.id);
+                        setActiveTab('timetable');
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-700 transition-all"
+                    >
+                      <CalendarDays className="h-3.5 w-3.5" />
+                      <span>{locale === 'km' ? 'កាលវិភាគ' : 'Timetable'}</span>
+                    </button>
+
+                    {canManageClasses && (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          onClick={() => openEditClassModal(cls)}
+                          className="inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-blue-50/70 px-2.5 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100"
+                          title={locale === 'km' ? 'កែប្រែថ្នាក់' : 'Edit Class'}
+                        >
+                          <Edit2 className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          onClick={() => handleDeleteClass(cls)}
+                          className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50/70 px-2.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                          title={locale === 'km' ? 'លុបថ្នាក់' : 'Delete Class'}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+          </div>
         </div>
       ) : (
         /* WEEKLY MOEYS TIMETABLE MATRIX (GRADES 7-12, MON-SAT, 50-MIN PERIODS) */
@@ -688,46 +882,166 @@ export default function AcademicsView() {
         </div>
       )}
 
-      {/* ADD CLASS MODAL */}
+      {/* ADD / EDIT CLASS MODAL (ADMIN) */}
       {showAddClass && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm overflow-y-auto">
+          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl my-8">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="font-bold text-slate-900">{locale === 'km' ? 'បន្ថែមថ្នាក់រៀនថ្មី' : 'Add New Class'}</h3>
-              <button onClick={() => setShowAddClass(false)} className="text-slate-400 hover:text-slate-600"><X className="h-5 w-5" /></button>
+              <h3 className="font-bold text-base text-slate-900">
+                {editingClass
+                  ? (locale === 'km' ? `កែប្រែថ្នាក់រៀន "${editingClass.name}"` : `Edit Class "${editingClass.name}"`)
+                  : (locale === 'km' ? 'បង្កើតថ្នាក់រៀនថ្មីដោយខ្លួនឯង (Create Class)' : 'Create New Class')}
+              </h3>
+              <button
+                onClick={() => {
+                  setShowAddClass(false);
+                  setEditingClass(null);
+                }}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="h-5 w-5" />
+              </button>
             </div>
-            <form onSubmit={handleCreateClass} className="mt-4 space-y-3 text-xs">
-              <div>
-                <label className="font-bold text-slate-600 block mb-1">ឈ្មោះថ្នាក់ (Class Code) *</label>
-                <input required placeholder="e.g. 12Sc-B or 7B" value={classForm.name} onChange={e => setClassForm({ ...classForm, name: e.target.value })} className="w-full rounded-lg border border-slate-200 px-3 py-2" />
+            <form onSubmit={handleSaveClass} className="mt-4 space-y-3.5 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-slate-600 block mb-1">
+                    {locale === 'km' ? 'ឈ្មោះថ្នាក់ (Class Name) *' : 'Class Name *'}
+                  </label>
+                  <input
+                    required
+                    placeholder="e.g. 12Sc-B, 7B, 10B"
+                    value={classForm.name}
+                    onChange={e => setClassForm({ ...classForm, name: e.target.value })}
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-600 block mb-1">
+                    {locale === 'km' ? 'ឆ្នាំសិក្សា (Academic Year)' : 'Academic Year'}
+                  </label>
+                  <select
+                    value={classForm.academicYearId}
+                    onChange={e => setClassForm({ ...classForm, academicYearId: Number(e.target.value) })}
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 focus:border-blue-500 focus:outline-none"
+                  >
+                    {years.map(y => (
+                      <option key={y.id} value={y.id}>{y.name}{y.isActive ? ' (Active)' : ''}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
+
               <div>
-                <label className="font-bold text-slate-600 block mb-1">កម្រិតថ្នាក់ (Grade Level) *</label>
-                <select value={classForm.gradeLevel} onChange={e => setClassForm({ ...classForm, gradeLevel: e.target.value })} className="w-full rounded-lg border border-slate-200 px-3 py-2">
-                  <option value="ថ្នាក់ទី៧ (Grade 7 - Lower Secondary)">ថ្នាក់ទី៧ (អនុវិទ្យាល័យ)</option>
-                  <option value="ថ្នាក់ទី៨ (Grade 8 - Lower Secondary)">ថ្នាក់ទី៨ (អនុវិទ្យាល័យ)</option>
-                  <option value="ថ្នាក់ទី៩ (Grade 9 - Lower Secondary Diploma)">ថ្នាក់ទី៩ (ត្រៀមឌីប្លូម)</option>
-                  <option value="ថ្នាក់ទី១០ (Grade 10 - Upper Secondary Foundation)">ថ្នាក់ទី១០ (មូលដ្ឋានទូទៅ)</option>
-                  <option value="ថ្នាក់ទី១១ វិទ្យាសាស្ត្រ (Grade 11 Science)">ថ្នាក់ទី១១ វិទ្យាសាស្ត្រ</option>
-                  <option value="ថ្នាក់ទី១១ សង្គម (Grade 11 Social Science)">ថ្នាក់ទី១១ សង្គម</option>
-                  <option value="ថ្នាក់ទី១២ វិទ្យាសាស្ត្រ (Grade 12 Science - BACII)">ថ្នាក់ទី១២ វិទ្យាសាស្ត្រ (បាក់ឌុប)</option>
-                  <option value="ថ្នាក់ទី១២ សង្គម (Grade 12 Social Science - BACII)">ថ្នាក់ទី១២ សង្គម (បាក់ឌុប)</option>
+                <label className="font-bold text-slate-600 block mb-1">
+                  {locale === 'km' ? 'កម្រិតថ្នាក់ & ផ្នែកសិក្សា (Grade Level) *' : 'Grade Level *'}
+                </label>
+                <select
+                  value={classForm.gradeLevel}
+                  onChange={e => setClassForm({ ...classForm, gradeLevel: e.target.value })}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 focus:border-blue-500 focus:outline-none"
+                >
+                  {PRESET_GRADES.map(g => (
+                    <option key={g} value={g}>{g}</option>
+                  ))}
+                  <option value="__CUSTOM__">
+                    {locale === 'km' ? '✏️ កំណត់កម្រិតថ្នាក់ដោយខ្លួនឯង (Custom Grade)...' : '✏️ Custom Grade Level...'}
+                  </option>
                 </select>
               </div>
-              <div>
-                <label className="font-bold text-slate-600 block mb-1">បន្ទប់ (Room)</label>
-                <input placeholder="e.g. បន្ទប់ 305" value={classForm.roomNumber} onChange={e => setClassForm({ ...classForm, roomNumber: e.target.value })} className="w-full rounded-lg border border-slate-200 px-3 py-2" />
+
+              {classForm.gradeLevel === '__CUSTOM__' && (
+                <div>
+                  <label className="font-bold text-slate-600 block mb-1">
+                    {locale === 'km' ? 'វាយបញ្ចូលកម្រិតថ្នាក់ផ្ទាល់ខ្លួន *' : 'Enter Custom Grade Level *'}
+                  </label>
+                  <input
+                    required
+                    placeholder="ឧ. ថ្នាក់ទី១២ ពូកែវិទ្យាសាស្ត្រ (Grade 12 Honors)"
+                    value={customGradeLevel}
+                    onChange={e => setCustomGradeLevel(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-slate-600 block mb-1">
+                    {locale === 'km' ? 'បន្ទប់រៀន (Room)' : 'Classroom / Room'}
+                  </label>
+                  <input
+                    placeholder="e.g. បន្ទប់ 305"
+                    value={classForm.roomNumber}
+                    onChange={e => setClassForm({ ...classForm, roomNumber: e.target.value })}
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-600 block mb-1">
+                    {locale === 'km' ? 'ចំនួនសិស្សអតិបរមា (Capacity)' : 'Max Capacity'}
+                  </label>
+                  <input
+                    type="number"
+                    min={10}
+                    max={120}
+                    value={classForm.capacity}
+                    onChange={e => setClassForm({ ...classForm, capacity: Number(e.target.value) })}
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
               </div>
+
               <div>
-                <label className="font-bold text-slate-600 block mb-1">គ្រូបន្ទុកថ្នាក់ (Homeroom Teacher)</label>
-                <select value={classForm.homeroomTeacherId} onChange={e => setClassForm({ ...classForm, homeroomTeacherId: Number(e.target.value) })} className="w-full rounded-lg border border-slate-200 px-3 py-2">
+                <label className="font-bold text-slate-600 block mb-1">
+                  {locale === 'km' ? 'គ្រូបន្ទុកថ្នាក់ (Homeroom Teacher)' : 'Homeroom Teacher'}
+                </label>
+                <select
+                  value={classForm.homeroomTeacherId}
+                  onChange={e => setClassForm({ ...classForm, homeroomTeacherId: Number(e.target.value) })}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 focus:border-blue-500 focus:outline-none"
+                >
                   <option value={0}>-- មិនទាន់ជ្រើស --</option>
                   {teachers.map(tc => <option key={tc.id} value={tc.id}>{tc.khmerName}</option>)}
                 </select>
               </div>
+
+              {!editingClass && (
+                <label className="flex items-center gap-2 rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-emerald-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={autoGenerateOnCreate}
+                    onChange={e => setAutoGenerateOnCreate(e.target.checked)}
+                    className="h-4 w-4 rounded border-emerald-400 text-emerald-600"
+                  />
+                  <span className="font-semibold">
+                    {locale === 'km'
+                      ? 'បង្កើតកាលវិភាគតាមគោលការណ៍ក្រសួង (MoEYS ៥០នាទី) ដោយស្វ័យប្រវត្តិ'
+                      : 'Auto-generate official MoEYS timetable for this class'}
+                  </span>
+                </label>
+              )}
+
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-                <button type="button" onClick={() => setShowAddClass(false)} className="px-4 py-2 rounded-lg border border-slate-200 font-semibold">Cancel</button>
-                <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 text-white font-bold">Save to DB</button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAddClass(false);
+                    setEditingClass(null);
+                  }}
+                  className="px-4 py-2 rounded-lg border border-slate-200 font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  {locale === 'km' ? 'បោះបង់' : 'Cancel'}
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingClass}
+                  className="px-5 py-2 rounded-lg bg-blue-600 text-white font-bold hover:bg-blue-700 disabled:opacity-50"
+                >
+                  {savingClass
+                    ? (locale === 'km' ? 'កំពុងរក្សាទុក...' : 'Saving...')
+                    : (locale === 'km' ? 'រក្សាទុកក្នុង Database' : 'Save to DB')}
+                </button>
               </div>
             </form>
           </div>

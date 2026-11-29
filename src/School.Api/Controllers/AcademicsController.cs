@@ -42,10 +42,28 @@ public class AcademicsController : ControllerBase
     }
 
     [HttpPost("classes")]
-    [Authorize(Roles = "SuperAdmin,SchoolAdmin")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal")]
     public async Task<ActionResult<ApiResponse<SchoolClassDto>>> CreateClass([FromBody] CreateSchoolClassDto request, CancellationToken cancellationToken)
     {
         var result = await _academicService.CreateClassAsync(request, cancellationToken);
+        if (!result.Success) return BadRequest(result);
+        return Ok(result);
+    }
+
+    [HttpPut("classes/{id:long}")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal")]
+    public async Task<ActionResult<ApiResponse<SchoolClassDto>>> UpdateClass(long id, [FromBody] CreateSchoolClassDto request, CancellationToken cancellationToken)
+    {
+        var result = await _academicService.UpdateClassAsync(id, request, cancellationToken);
+        if (!result.Success) return BadRequest(result);
+        return Ok(result);
+    }
+
+    [HttpDelete("classes/{id:long}")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal")]
+    public async Task<ActionResult<ApiResponse<bool>>> DeleteClass(long id, CancellationToken cancellationToken)
+    {
+        var result = await _academicService.DeleteClassAsync(id, cancellationToken);
         if (!result.Success) return BadRequest(result);
         return Ok(result);
     }

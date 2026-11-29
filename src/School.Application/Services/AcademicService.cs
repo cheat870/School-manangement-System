@@ -121,23 +121,42 @@ public class AcademicService
 
     public async Task<ApiResponse<SchoolClassDto>> CreateClassAsync(CreateSchoolClassDto request, CancellationToken cancellationToken = default)
     {
+        var name = request.Name?.Trim() ?? string.Empty;
+        var gradeLevel = request.GradeLevel?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(gradeLevel))
+        {
+            return ApiResponse<SchoolClassDto>.Fail("VALIDATION", "Class name and grade level are required.");
+        }
+
+        var academicYearId = request.AcademicYearId;
+        if (academicYearId <= 0)
+        {
+            var activeYear = await _context.AcademicYears.FirstOrDefaultAsync(y => y.IsActive, cancellationToken)
+                ?? await _context.AcademicYears.FirstOrDefaultAsync(cancellationToken);
+            if (activeYear == null)
+            {
+                return ApiResponse<SchoolClassDto>.Fail("NO_ACADEMIC_YEAR", "No active academic year found.");
+            }
+            academicYearId = activeYear.Id;
+        }
+
         var exists = await _context.SchoolClasses.AnyAsync(
-            c => c.Name == request.Name.Trim() && c.AcademicYearId == request.AcademicYearId,
+            c => c.Name.ToLower() == name.ToLower() && c.AcademicYearId == academicYearId,
             cancellationToken);
 
         if (exists)
         {
-            return ApiResponse<SchoolClassDto>.Fail("DUPLICATE", "A class with this name already exists in this academic year.");
+            return ApiResponse<SchoolClassDto>.Fail("DUPLICATE", $"ថ្នាក់រៀន \"{name}\" មានរួចហើយក្នុងឆ្នាំសិក្សានេះ (Class already exists).");
         }
 
         var schoolClass = new SchoolClass
         {
-            Name = request.Name.Trim(),
-            GradeLevel = request.GradeLevel.Trim(),
-            AcademicYearId = request.AcademicYearId,
-            HomeroomTeacherId = request.HomeroomTeacherId,
-            RoomNumber = request.RoomNumber?.Trim(),
-            Capacity = request.Capacity
+            Name = name,
+            GradeLevel = gradeLevel,
+            AcademicYearId = academicYearId,
+            HomeroomTeacherId = request.HomeroomTeacherId is > 0 ? request.HomeroomTeacherId : null,
+            RoomNumber = string.IsNullOrWhiteSpace(request.RoomNumber) ? null : request.RoomNumber.Trim(),
+            Capacity = request.Capacity > 0 ? request.Capacity : 45
         };
 
         _context.SchoolClasses.Add(schoolClass);
@@ -145,8 +164,93 @@ public class AcademicService
 
         await _auditService.LogAsync("Create", "SchoolClass", schoolClass.Id.ToString(), $"Created class {schoolClass.Name}.", cancellationToken);
 
+        return await MapClassDtoAsync(schoolClass, 0, cancellationToken);
+    }
+
+    public async Task<ApiResponse<SchoolClassDto>> UpdateClassAsync(long id, CreateSchoolClassDto request, CancellationToken cancellationToken = default)
+    {
+        var schoolClass = await _context.SchoolClasses.FindAsync(new object[] { id }, cancellationToken);
+        if (schoolClass == null)
+            return ApiResponse<SchoolClassDto>.Fail("NOT_FOUND", "Class not found.");
+
+        var name = request.Name?.Trim() ?? string.Empty;
+        var gradeLevel = request.GradeLevel?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(gradeLevel))
+        {
+            return ApiResponse<SchoolClassDto>.Fail("VALIDATION", "Class name and grade level are required.");
+        }
+
+        var yearId = request.AcademicYearId > 0 ? request.AcademicYearId : schoolClass.AcademicYearId;
+        var duplicate = await _context.SchoolClasses.AnyAsync(
+            c => c.Id != id && c.Name.ToLower() == name.ToLower() && c.AcademicYearId == yearId,
+            cancellationToken);
+
+        if (duplicate)
+        {
+            return ApiResponse<SchoolClassDto>.Fail("DUPLICATE", $"ថ្នាក់រៀន \"{name}\" មានរួចហើយក្នុងឆ្នាំសិក្សានេះ។");
+        }
+
+        schoolClass.Name = name;
+        schoolClass.GradeLevel = gradeLevel;
+        schoolClass.AcademicYearId = yearId;
+        schoolClass.HomeroomTeacherId = request.HomeroomTeacherId is > 0 ? request.HomeroomTeacherId : null;
+        schoolClass.RoomNumber = string.IsNullOrWhiteSpace(request.RoomNumber) ? null : request.RoomNumber.Trim();
+        schoolClass.Capacity = request.Capacity > 0 ? request.Capacity : schoolClass.Capacity;
+
+        await _context.SaveChangesAsync(cancellationToken);
+        await _auditService.LogAsync("Update", "SchoolClass", schoolClass.Id.ToString(), $"Updated class {schoolClass.Name}.", cancellationToken);
+
+        var activeCount = await _context.Enrollments.CountAsync(e => e.ClassId == id && e.Status == EnrollmentStatus.Active, cancellationToken);
+        return await MapClassDtoAsync(schoolClass, activeCount, cancellationToken);
+    }
+
+    public async Task<ApiResponse<bool>> DeleteClassAsync(long id, CancellationToken cancellationToken = default)
+    {
+        var schoolClass = await _context.SchoolClasses.FindAsync(new object[] { id }, cancellationToken);
+        if (schoolClass == null)
+            return ApiResponse<bool>.Fail("NOT_FOUND", "Class not found.");
+
+        if (await _context.Enrollments.AnyAsync(e => e.ClassId == id && e.Status == EnrollmentStatus.Active, cancellationToken))
+        {
+            return ApiResponse<bool>.Fail("CLASS_IN_USE", "មិនអាចលុបថ្នាក់នេះបានទេ ព្រោះមានសិស្សកំពុងរៀន។");
+        }
+
+        if (await _context.Exams.AnyAsync(ex => ex.ClassId == id && ex.GradeRecords.Any(), cancellationToken))
+        {
+            return ApiResponse<bool>.Fail("CLASS_HAS_GRADES", "មិនអាចលុបថ្នាក់នេះបានទេ ព្រោះមានទិន្នន័យពិន្ទុប្រឡង។");
+        }
+
+        var timetables = await _context.Timetables.Where(t => t.ClassId == id).ToListAsync(cancellationToken);
+        if (timetables.Any()) _context.Timetables.RemoveRange(timetables);
+
+        var assignments = await _context.TeacherAssignments.Where(ta => ta.ClassId == id).ToListAsync(cancellationToken);
+        if (assignments.Any()) _context.TeacherAssignments.RemoveRange(assignments);
+
+        var classSubjects = await _context.ClassSubjects.Where(cs => cs.ClassId == id).ToListAsync(cancellationToken);
+        if (classSubjects.Any()) _context.ClassSubjects.RemoveRange(classSubjects);
+
+        var attendance = await _context.AttendanceRecords.Where(a => a.ClassId == id).ToListAsync(cancellationToken);
+        if (attendance.Any()) _context.AttendanceRecords.RemoveRange(attendance);
+
+        var exams = await _context.Exams.Where(e => e.ClassId == id).ToListAsync(cancellationToken);
+        if (exams.Any()) _context.Exams.RemoveRange(exams);
+
+        var inactiveEnrollments = await _context.Enrollments.Where(e => e.ClassId == id).ToListAsync(cancellationToken);
+        if (inactiveEnrollments.Any()) _context.Enrollments.RemoveRange(inactiveEnrollments);
+
+        _context.SchoolClasses.Remove(schoolClass);
+        await _context.SaveChangesAsync(cancellationToken);
+        await _auditService.LogAsync("Delete", "SchoolClass", id.ToString(), $"Deleted class {schoolClass.Name}.", cancellationToken);
+
+        return ApiResponse<bool>.Ok(true, $"Deleted class {schoolClass.Name}.");
+    }
+
+    private async Task<ApiResponse<SchoolClassDto>> MapClassDtoAsync(SchoolClass schoolClass, int enrolledCount, CancellationToken cancellationToken)
+    {
         var year = await _context.AcademicYears.FindAsync(new object[] { (long)schoolClass.AcademicYearId }, cancellationToken);
-        var teacher = schoolClass.HomeroomTeacherId.HasValue ? await _context.Teachers.FindAsync(new object[] { schoolClass.HomeroomTeacherId.Value }, cancellationToken) : null;
+        var teacher = schoolClass.HomeroomTeacherId.HasValue
+            ? await _context.Teachers.FindAsync(new object[] { schoolClass.HomeroomTeacherId.Value }, cancellationToken)
+            : null;
 
         return ApiResponse<SchoolClassDto>.Ok(new SchoolClassDto
         {
@@ -159,7 +263,7 @@ public class AcademicService
             HomeroomTeacherName = teacher?.KhmerName,
             RoomNumber = schoolClass.RoomNumber,
             Capacity = schoolClass.Capacity,
-            EnrolledStudentCount = 0
+            EnrolledStudentCount = enrolledCount
         });
     }
 

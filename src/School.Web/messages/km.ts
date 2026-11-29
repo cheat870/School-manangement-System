@@ -5,7 +5,7 @@ export const km = {
   dashboard: 'ផ្ទាំងព័ត៌មាន',
   students: 'សិស្សានុសិស្ស',
   teachers: 'លោកគ្រូ-អ្នកគ្រូ',
-  academics: 'កម្មវិធីសិក្សា & ថ្នាក់រៀន',
+  academics: 'ថ្នាក់រៀន & កម្មវិធីសិក្សា',
   scheduleBuildings: 'កាលវិភាគសិក្សាសិស្ស',
   attendance: 'វត្តមានសិស្ស',
   grades: 'ពិន្ទុ & ចំណាត់ថ្នាក់សិស្ស',

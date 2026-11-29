@@ -5,7 +5,7 @@ export const en = {
   dashboard: 'Dashboard',
   students: 'Students',
   teachers: 'Teachers & Faculty',
-  academics: 'Curriculum & Grade Levels',
+  academics: 'Classes & Curriculum',
   scheduleBuildings: 'Student Timetable',
   attendance: 'Daily Attendance',
   grades: 'Grades & Ranking (BACII & Diploma)',
