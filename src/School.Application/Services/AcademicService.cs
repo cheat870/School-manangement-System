@@ -527,6 +527,14 @@ public class AcademicService
 
     public async Task<ApiResponse<TimetableDto>> CreateTimetableSlotAsync(CreateTimetableDto request, CancellationToken cancellationToken = default)
     {
+        var conflict = await _context.Timetables.AnyAsync(
+            t => t.ClassId == request.ClassId && t.DayOfWeek == request.DayOfWeek && t.StartTime == request.StartTime,
+            cancellationToken);
+        if (conflict)
+        {
+            return ApiResponse<TimetableDto>.Fail("SLOT_OCCUPIED", "ថ្នាក់នេះមានម៉ោងសិក្សានៅពេលនេះរួចហើយ! សូមចុចកែប្រែប្រអប់ដែលមានស្រាប់។");
+        }
+
         var slot = new Timetable
         {
             ClassId = request.ClassId,
@@ -535,11 +543,49 @@ public class AcademicService
             DayOfWeek = request.DayOfWeek,
             StartTime = request.StartTime,
             EndTime = request.EndTime,
-            Room = request.Room
+            Room = string.IsNullOrWhiteSpace(request.Room) ? null : request.Room.Trim()
         };
 
         _context.Timetables.Add(slot);
         await _context.SaveChangesAsync(cancellationToken);
+        await _auditService.LogAsync("CreateTimetableSlot", "Timetable", slot.Id.ToString(), $"Created slot ({slot.DayOfWeek} {slot.StartTime}-{slot.EndTime})", cancellationToken);
+
+        return await GetTimetableSlotByIdAsync(slot.Id, cancellationToken);
+    }
+
+    public async Task<ApiResponse<TimetableDto>> UpdateTimetableSlotAsync(long id, CreateTimetableDto request, CancellationToken cancellationToken = default)
+    {
+        var slot = await _context.Timetables.FindAsync(new object[] { id }, cancellationToken);
+        if (slot == null) return ApiResponse<TimetableDto>.Fail("NOT_FOUND", "Timetable slot not found.");
+
+        var oldDay = slot.DayOfWeek;
+        var oldStart = slot.StartTime;
+        var oldEnd = slot.EndTime;
+
+        // If moved into an occupied slot of the same class, swap the two slots cleanly
+        var targetConflict = await _context.Timetables.FirstOrDefaultAsync(
+            t => t.Id != id &&
+                 t.ClassId == slot.ClassId &&
+                 t.DayOfWeek == request.DayOfWeek &&
+                 t.StartTime == request.StartTime,
+            cancellationToken);
+
+        if (targetConflict != null)
+        {
+            targetConflict.DayOfWeek = oldDay;
+            targetConflict.StartTime = oldStart;
+            targetConflict.EndTime = oldEnd;
+        }
+
+        slot.SubjectId = request.SubjectId;
+        slot.TeacherId = request.TeacherId;
+        slot.DayOfWeek = request.DayOfWeek;
+        slot.StartTime = request.StartTime;
+        slot.EndTime = request.EndTime;
+        slot.Room = string.IsNullOrWhiteSpace(request.Room) ? null : request.Room.Trim();
+
+        await _context.SaveChangesAsync(cancellationToken);
+        await _auditService.LogAsync("UpdateTimetableSlot", "Timetable", id.ToString(), $"Updated slot ({slot.DayOfWeek} {slot.StartTime}-{slot.EndTime})", cancellationToken);
 
         return await GetTimetableSlotByIdAsync(slot.Id, cancellationToken);
     }

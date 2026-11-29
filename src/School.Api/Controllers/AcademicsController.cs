@@ -109,6 +109,15 @@ public class AcademicsController : ControllerBase
         return Ok(result);
     }
 
+    [HttpPut("timetable/{id:long}")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal")]
+    public async Task<ActionResult<ApiResponse<TimetableDto>>> UpdateTimetableSlot(long id, [FromBody] CreateTimetableDto request, CancellationToken cancellationToken)
+    {
+        var result = await _academicService.UpdateTimetableSlotAsync(id, request, cancellationToken);
+        if (!result.Success) return BadRequest(result);
+        return Ok(result);
+    }
+
     [HttpDelete("timetable/{id:long}")]
     [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal")]
     public async Task<ActionResult<ApiResponse<bool>>> DeleteTimetableSlot(long id, CancellationToken cancellationToken)

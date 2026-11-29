@@ -94,8 +94,10 @@ export default function AcademicsView() {
     homeroomTeacherId: 0
   });
 
-  // Add Timetable slot modal
+  // Add / Edit Timetable slot modal
   const [showAddSlot, setShowAddSlot] = useState(false);
+  const [editingSlot, setEditingSlot] = useState<TimetableSlot | null>(null);
+  const [savingSlot, setSavingSlot] = useState(false);
   const [slotForm, setSlotForm] = useState({ subjectId: 0, teacherId: 0, dayOfWeek: 1, startTime: '07:00', endTime: '07:50', room: '' });
   const [generating, setGenerating] = useState(false);
 
@@ -266,25 +268,65 @@ export default function AcademicsView() {
     }
   };
 
-  const handleCreateSlot = async (e: React.FormEvent) => {
+  const openAddSlotForCell = (dayOfWeek = 1, startTime = '07:00', endTime = '07:50') => {
+    setEditingSlot(null);
+    setSlotForm({
+      subjectId: subjects[0]?.id || 0,
+      teacherId: teachers[0]?.id || 0,
+      dayOfWeek,
+      startTime,
+      endTime,
+      room: activeClassObj?.roomNumber || ''
+    });
+    setShowAddSlot(true);
+  };
+
+  const openEditSlotModal = (slot: TimetableSlot) => {
+    setEditingSlot(slot);
+    setSlotForm({
+      subjectId: slot.subjectId,
+      teacherId: slot.teacherId,
+      dayOfWeek: Number(slot.dayOfWeek) || 1,
+      startTime: slot.startTime,
+      endTime: slot.endTime,
+      room: slot.room || activeClassObj?.roomNumber || ''
+    });
+    setShowAddSlot(true);
+  };
+
+  const handleSaveSlot = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedClassId || !slotForm.subjectId || !slotForm.teacherId) return;
-    const res = await api.createTimetableSlot({
+
+    setSavingSlot(true);
+    const payload = {
       classId: selectedClassId,
       subjectId: slotForm.subjectId,
       teacherId: slotForm.teacherId,
       dayOfWeek: slotForm.dayOfWeek,
       startTime: slotForm.startTime,
       endTime: slotForm.endTime,
-      room: slotForm.room || undefined
-    });
+      room: slotForm.room.trim() || undefined
+    };
+
+    const res = editingSlot
+      ? await api.updateTimetableSlot(editingSlot.id, payload)
+      : await api.createTimetableSlot(payload);
+
+    setSavingSlot(false);
     if (res.success) {
       setShowAddSlot(false);
+      setEditingSlot(null);
       const tRes = await api.getTimetable(selectedClassId);
       if (tRes.success && tRes.data) setTimetableSlots(tRes.data);
-      showToast('success', locale === 'km' ? 'បានរក្សាទុកកាលវិភាគចូល Database!' : 'Timetable slot saved!');
+      showToast(
+        'success',
+        editingSlot
+          ? (locale === 'km' ? 'បានកែប្រែកាលវិភាគរក្សាទុកក្នុង Database!' : 'Timetable slot updated in database!')
+          : (locale === 'km' ? 'បានបន្ថែមម៉ោងសិក្សាចូល Database!' : 'Timetable slot saved to database!')
+      );
     } else {
-      showToast('error', res.error?.message || 'Failed to save timetable slot');
+      showToast('error', res.message || res.error?.message || 'Failed to save timetable slot');
     }
   };
 
@@ -411,17 +453,7 @@ export default function AcademicsView() {
                 <span>{locale === 'km' ? 'បង្កើតថ្នាក់នេះ' : 'This Class'}</span>
               </button>
               <button
-                onClick={() => {
-                  setSlotForm({
-                    subjectId: subjects[0]?.id || 0,
-                    teacherId: teachers[0]?.id || 0,
-                    dayOfWeek: 1,
-                    startTime: '07:00',
-                    endTime: '07:50',
-                    room: activeClassObj?.roomNumber || ''
-                  });
-                  setShowAddSlot(true);
-                }}
+                onClick={() => openAddSlotForCell(1, '07:00', '07:50')}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700"
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -810,16 +842,40 @@ export default function AcademicsView() {
                             return (
                               <td key={d.dayOfWeek} className="border-r last:border-r-0 border-slate-200 p-2 align-top">
                                 {cellSlot ? (
-                                  <div className="group relative rounded-xl border border-blue-100 bg-blue-50/50 p-2.5 hover:border-blue-300 hover:bg-blue-50 transition-all">
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDeleteSlot(cellSlot.id)}
-                                      className="absolute right-1.5 top-1.5 hidden group-hover:flex h-5 w-5 items-center justify-center rounded-md bg-white text-rose-600 shadow-xs hover:bg-rose-50"
-                                      title={locale === 'km' ? 'លុបម៉ោងនេះ' : 'Delete Slot'}
-                                    >
-                                      <Trash2 className="h-3 w-3" />
-                                    </button>
-                                    <div className="font-bold text-slate-900 text-xs leading-snug pr-4">
+                                  <div
+                                    onClick={() => canManageClasses && openEditSlotModal(cellSlot)}
+                                    className={`group relative rounded-xl border border-blue-100 bg-blue-50/50 p-2.5 transition-all ${
+                                      canManageClasses ? 'cursor-pointer hover:border-blue-400 hover:bg-blue-50 hover:shadow-xs' : ''
+                                    }`}
+                                    title={canManageClasses ? (locale === 'km' ? 'ចុចដើម្បីកែប្រែម៉ោងសិក្សា' : 'Click to edit slot') : undefined}
+                                  >
+                                    {canManageClasses && (
+                                      <div className="flex items-center justify-end gap-1 mb-1">
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            openEditSlotModal(cellSlot);
+                                          }}
+                                          className="flex h-5 w-5 items-center justify-center rounded-md bg-white/90 text-blue-600 shadow-xs hover:bg-blue-100"
+                                          title={locale === 'km' ? 'កែប្រែម៉ោងនេះ' : 'Edit Slot'}
+                                        >
+                                          <Edit2 className="h-3 w-3" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleDeleteSlot(cellSlot.id);
+                                          }}
+                                          className="flex h-5 w-5 items-center justify-center rounded-md bg-white/90 text-rose-600 shadow-xs hover:bg-rose-100"
+                                          title={locale === 'km' ? 'លុបម៉ោងនេះ' : 'Delete Slot'}
+                                        >
+                                          <Trash2 className="h-3 w-3" />
+                                        </button>
+                                      </div>
+                                    )}
+                                    <div className="font-bold text-slate-900 text-xs leading-snug">
                                       {cellSlot.subjectName.replace(/\s*\([^)]*ថ្នាក់ទី[^)]*\)\s*/g, '').replace(/\s*\(អនុវិទ្យាល័យ[^)]*\)\s*/g, '').trim()}
                                     </div>
                                     <div className="mt-1 text-[11px] text-slate-600 truncate">
@@ -831,6 +887,16 @@ export default function AcademicsView() {
                                       </div>
                                     )}
                                   </div>
+                                ) : canManageClasses ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => openAddSlotForCell(d.dayOfWeek, row.start, row.end)}
+                                    className="w-full min-h-[68px] rounded-xl border border-dashed border-slate-200 flex flex-col items-center justify-center text-slate-400 hover:border-blue-400 hover:bg-blue-50/40 hover:text-blue-600 transition-all text-[11px] font-semibold"
+                                    title={locale === 'km' ? 'ចុចដើម្បីបន្ថែមមុខវិជ្ជាក្នុងម៉ោងនេះ' : 'Add subject to this slot'}
+                                  >
+                                    <Plus className="h-3.5 w-3.5 mb-0.5" />
+                                    <span>{locale === 'km' ? 'បន្ថែម' : 'Add'}</span>
+                                  </button>
                                 ) : (
                                   <div className="h-14 flex items-center justify-center text-slate-300 text-xs">—</div>
                                 )}
@@ -1048,46 +1114,170 @@ export default function AcademicsView() {
         </div>
       )}
 
-      {/* ADD TIMETABLE SLOT MODAL */}
+      {/* ADD / EDIT TIMETABLE SLOT MODAL */}
       {showAddSlot && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm overflow-y-auto">
+          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl my-8">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="font-bold text-slate-900">បន្ថែមម៉ោងសិក្សា ({activeClassObj?.name})</h3>
-              <button onClick={() => setShowAddSlot(false)} className="text-slate-400 hover:text-slate-600"><X className="h-5 w-5" /></button>
+              <h3 className="font-bold text-base text-slate-900">
+                {editingSlot
+                  ? (locale === 'km' ? `កែប្រែកាលវិភាគ (${activeClassObj?.name})` : `Edit Timetable Slot (${activeClassObj?.name})`)
+                  : (locale === 'km' ? `បន្ថែមម៉ោងសិក្សា (${activeClassObj?.name})` : `Add Timetable Slot (${activeClassObj?.name})`)}
+              </h3>
+              <button
+                onClick={() => {
+                  setShowAddSlot(false);
+                  setEditingSlot(null);
+                }}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="h-5 w-5" />
+              </button>
             </div>
-            <form onSubmit={handleCreateSlot} className="mt-4 space-y-3 text-xs">
-              <div>
-                <label className="font-bold text-slate-600 block mb-1">ថ្ងៃសិក្សា (Day)</label>
-                <select value={slotForm.dayOfWeek} onChange={e => setSlotForm({ ...slotForm, dayOfWeek: Number(e.target.value) })} className="w-full rounded-lg border border-slate-200 px-3 py-2">
-                  {DAY_NAMES.map(d => <option key={d.dayOfWeek} value={d.dayOfWeek}>{d.km}</option>)}
-                </select>
+            <form onSubmit={handleSaveSlot} className="mt-4 space-y-3.5 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-slate-600 block mb-1">
+                    {locale === 'km' ? 'ថ្ងៃសិក្សា (Day)' : 'Day of Week'}
+                  </label>
+                  <select
+                    value={slotForm.dayOfWeek}
+                    onChange={e => setSlotForm({ ...slotForm, dayOfWeek: Number(e.target.value) })}
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 focus:border-blue-500 focus:outline-none"
+                  >
+                    {DAY_NAMES.map(d => <option key={d.dayOfWeek} value={d.dayOfWeek}>{d.km}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="font-bold text-slate-600 block mb-1">
+                    {locale === 'km' ? 'បន្ទប់សិក្សា (Room)' : 'Classroom / Room'}
+                  </label>
+                  <input
+                    placeholder="e.g. បន្ទប់ 101"
+                    value={slotForm.room}
+                    onChange={e => setSlotForm({ ...slotForm, room: e.target.value })}
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
               </div>
+
               <div>
-                <label className="font-bold text-slate-600 block mb-1">មុខវិជ្ជា (Subject)</label>
-                <select value={slotForm.subjectId} onChange={e => setSlotForm({ ...slotForm, subjectId: Number(e.target.value) })} className="w-full rounded-lg border border-slate-200 px-3 py-2">
+                <label className="font-bold text-slate-600 block mb-1">
+                  {locale === 'km' ? 'ជ្រើសម៉ោងសិក្សាស្តង់ដារ MoEYS (៥០នាទី)' : 'Quick Select MoEYS Period (50 min)'}
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {MOEYS_BELL_SCHEDULE.filter(b => b.session !== 'BREAK').map(b => (
+                    <button
+                      key={b.start}
+                      type="button"
+                      onClick={() => setSlotForm({ ...slotForm, startTime: b.start, endTime: b.end })}
+                      className={`rounded-lg px-2.5 py-1 text-[11px] font-bold border transition-all ${
+                        slotForm.startTime === b.start && slotForm.endTime === b.end
+                          ? 'bg-blue-600 text-white border-blue-600'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {b.start}-{b.end}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-600 block mb-1">
+                  {locale === 'km' ? 'មុខវិជ្ជា (Subject)' : 'Subject'}
+                </label>
+                <select
+                  value={slotForm.subjectId}
+                  onChange={e => setSlotForm({ ...slotForm, subjectId: Number(e.target.value) })}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 focus:border-blue-500 focus:outline-none"
+                >
                   {subjects.map(s => <option key={s.id} value={s.id}>{s.code} - {s.khmerName}</option>)}
                 </select>
               </div>
+
               <div>
-                <label className="font-bold text-slate-600 block mb-1">គ្រូបង្រៀន (Teacher)</label>
-                <select value={slotForm.teacherId} onChange={e => setSlotForm({ ...slotForm, teacherId: Number(e.target.value) })} className="w-full rounded-lg border border-slate-200 px-3 py-2">
+                <label className="font-bold text-slate-600 block mb-1">
+                  {locale === 'km' ? 'គ្រូបង្រៀន (Teacher)' : 'Teacher'}
+                </label>
+                <select
+                  value={slotForm.teacherId}
+                  onChange={e => setSlotForm({ ...slotForm, teacherId: Number(e.target.value) })}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 focus:border-blue-500 focus:outline-none"
+                >
                   {teachers.map(tc => <option key={tc.id} value={tc.id}>{tc.khmerName}</option>)}
                 </select>
               </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="font-bold text-slate-600 block mb-1">ចាប់ផ្តើម (Start)</label>
-                  <input value={slotForm.startTime} onChange={e => setSlotForm({ ...slotForm, startTime: e.target.value })} className="w-full rounded-lg border border-slate-200 px-3 py-2" />
+                  <label className="font-bold text-slate-600 block mb-1">
+                    {locale === 'km' ? 'ចាប់ផ្តើម (Start)' : 'Start Time'}
+                  </label>
+                  <input
+                    value={slotForm.startTime}
+                    onChange={e => setSlotForm({ ...slotForm, startTime: e.target.value })}
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 font-mono focus:border-blue-500 focus:outline-none"
+                  />
                 </div>
                 <div>
-                  <label className="font-bold text-slate-600 block mb-1">បញ្ចប់ (End)</label>
-                  <input value={slotForm.endTime} onChange={e => setSlotForm({ ...slotForm, endTime: e.target.value })} className="w-full rounded-lg border border-slate-200 px-3 py-2" />
+                  <label className="font-bold text-slate-600 block mb-1">
+                    {locale === 'km' ? 'បញ្ចប់ (End)' : 'End Time'}
+                  </label>
+                  <input
+                    value={slotForm.endTime}
+                    onChange={e => setSlotForm({ ...slotForm, endTime: e.target.value })}
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 font-mono focus:border-blue-500 focus:outline-none"
+                  />
                 </div>
               </div>
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-                <button type="button" onClick={() => setShowAddSlot(false)} className="px-4 py-2 rounded-lg border border-slate-200 font-semibold">Cancel</button>
-                <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 text-white font-bold">Save to DB</button>
+
+              {editingSlot && (
+                <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                  {locale === 'km'
+                    ? '💡 ចំណាំ៖ ប្រសិនបើប្តូរទៅថ្ងៃ/ម៉ោងដែលមានមុខវិជ្ជាផ្សេងរួចហើយ ប្រព័ន្ធនឹងប្តូរទីតាំងឆ្លាស់គ្នាដោយស្វ័យប្រវត្តិ។'
+                    : 'Tip: Moving to an already-occupied period automatically swaps the two slots cleanly.'}
+                </p>
+              )}
+
+              <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
+                <div>
+                  {editingSlot && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await handleDeleteSlot(editingSlot.id);
+                        setShowAddSlot(false);
+                        setEditingSlot(null);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 font-bold text-rose-700 hover:bg-rose-100"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>{locale === 'km' ? 'លុបម៉ោងនេះ' : 'Delete'}</span>
+                    </button>
+                  )}
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAddSlot(false);
+                      setEditingSlot(null);
+                    }}
+                    className="px-4 py-2 rounded-lg border border-slate-200 font-semibold text-slate-600 hover:bg-slate-50"
+                  >
+                    {locale === 'km' ? 'បោះបង់' : 'Cancel'}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingSlot}
+                    className="px-5 py-2 rounded-lg bg-blue-600 text-white font-bold hover:bg-blue-700 disabled:opacity-50"
+                  >
+                    {savingSlot
+                      ? (locale === 'km' ? 'កំពុងរក្សាទុក...' : 'Saving...')
+                      : (locale === 'km' ? 'រក្សាទុកក្នុង Database' : 'Save to DB')}
+                  </button>
+                </div>
               </div>
             </form>
           </div>

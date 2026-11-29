@@ -412,6 +412,13 @@ export const api = {
     });
   },
 
+  async updateTimetableSlot(slotId: number, data: { classId: number; subjectId: number; teacherId: number; dayOfWeek: number; startTime: string; endTime: string; room?: string }): Promise<ApiResult<TimetableSlot>> {
+    return apiFetch<TimetableSlot>(`/academics/timetable/${slotId}`, {
+      method: 'PUT',
+      body: JSON.stringify(data)
+    });
+  },
+
   async deleteTimetableSlot(slotId: number): Promise<ApiResult<boolean>> {
     return apiFetch<boolean>(`/academics/timetable/${slotId}`, {
       method: 'DELETE'
