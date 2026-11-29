@@ -235,7 +235,7 @@ public static class DbInitializer
             GradeLevel = "ថ្នាក់ទី១២ វិទ្យាសាស្ត្រ (Grade 12 Science - BACII)",
             AcademicYearId = academicYear.Id,
             HomeroomTeacherId = teacher1.Id,
-            RoomNumber = "អគារ A-301",
+            RoomNumber = "បន្ទប់ 301",
             Capacity = 40
         };
 
@@ -245,7 +245,7 @@ public static class DbInitializer
             GradeLevel = "ថ្នាក់ទី១២ សង្គម (Grade 12 Social Science - BACII)",
             AcademicYearId = academicYear.Id,
             HomeroomTeacherId = teacher2.Id,
-            RoomNumber = "អគារ A-302",
+            RoomNumber = "បន្ទប់ 302",
             Capacity = 42
         };
 
@@ -255,7 +255,7 @@ public static class DbInitializer
             GradeLevel = "ថ្នាក់ទី១១ វិទ្យាសាស្ត្រ (Grade 11 Science)",
             AcademicYearId = academicYear.Id,
             HomeroomTeacherId = teacher3.Id,
-            RoomNumber = "អគារ STEM-201",
+            RoomNumber = "បន្ទប់ 201",
             Capacity = 38
         };
 
@@ -265,7 +265,7 @@ public static class DbInitializer
             GradeLevel = "ថ្នាក់ទី១១ សង្គម (Grade 11 Social Science)",
             AcademicYearId = academicYear.Id,
             HomeroomTeacherId = teacher4.Id,
-            RoomNumber = "អគារ STEM-202",
+            RoomNumber = "បន្ទប់ 202",
             Capacity = 38
         };
 
@@ -275,7 +275,7 @@ public static class DbInitializer
             GradeLevel = "ថ្នាក់ទី១០ (Grade 10 Foundation)",
             AcademicYearId = academicYear.Id,
             HomeroomTeacherId = teacher4.Id,
-            RoomNumber = "អគារ B-101",
+            RoomNumber = "បន្ទប់ 104",
             Capacity = 45
         };
 
@@ -285,7 +285,7 @@ public static class DbInitializer
             GradeLevel = "ថ្នាក់ទី៩ (Grade 9 - Lower Secondary Diploma)",
             AcademicYearId = academicYear.Id,
             HomeroomTeacherId = teacher2.Id,
-            RoomNumber = "អគារ C-103",
+            RoomNumber = "បន្ទប់ 103",
             Capacity = 45
         };
 
@@ -295,7 +295,7 @@ public static class DbInitializer
             GradeLevel = "ថ្នាក់ទី៨ (Grade 8 - Lower Secondary)",
             AcademicYearId = academicYear.Id,
             HomeroomTeacherId = teacher3.Id,
-            RoomNumber = "អគារ C-102",
+            RoomNumber = "បន្ទប់ 102",
             Capacity = 45
         };
 
@@ -305,7 +305,7 @@ public static class DbInitializer
             GradeLevel = "ថ្នាក់ទី៧ (Grade 7 - Lower Secondary)",
             AcademicYearId = academicYear.Id,
             HomeroomTeacherId = teacher4.Id,
-            RoomNumber = "អគារ C-101",
+            RoomNumber = "បន្ទប់ 101",
             Capacity = 45
         };
 

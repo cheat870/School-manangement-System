@@ -6,7 +6,7 @@ export const en = {
   students: 'Students',
   teachers: 'Teachers & Faculty',
   academics: 'Curriculum & Grade Levels',
-  scheduleBuildings: 'Class Timetable & Campus Rooms',
+  scheduleBuildings: 'Student Timetable',
   attendance: 'Daily Attendance',
   grades: 'Grades & Ranking (BACII & Diploma)',
   courseRegistration: 'Track Selection (Science / Social Science)',

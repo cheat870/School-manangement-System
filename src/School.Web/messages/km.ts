@@ -6,7 +6,7 @@ export const km = {
   students: 'សិស្សានុសិស្ស',
   teachers: 'លោកគ្រូ-អ្នកគ្រូ',
   academics: 'កម្មវិធីសិក្សា & ថ្នាក់រៀន',
-  scheduleBuildings: 'កាលវិភាគ & បន្ទប់រៀន',
+  scheduleBuildings: 'កាលវិភាគសិក្សាសិស្ស',
   attendance: 'វត្តមានសិស្ស',
   grades: 'ពិន្ទុ & ចំណាត់ថ្នាក់សិស្ស',
   courseRegistration: 'ជ្រើសរើសផ្នែកសិក្សា (វិទ្យាសាស្ត្រ/សង្គម)',

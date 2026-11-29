@@ -122,6 +122,39 @@ public static class MoeysTimetableBuilder
         {
             await context.SaveChangesAsync(cancellationToken);
         }
+
+        // Normalize legacy room strings to remove building names while keeping room numbers intact
+        var dirtyClasses = await context.SchoolClasses
+            .Where(c => c.RoomNumber != null && (c.RoomNumber.Contains("អគារ") || c.RoomNumber.Contains("STEM-")))
+            .ToListAsync(cancellationToken);
+        foreach (var c in dirtyClasses)
+        {
+            c.RoomNumber = c.RoomNumber!
+                .Replace("អគារ STEM-", "បន្ទប់ ")
+                .Replace("អគារ A-", "បន្ទប់ ")
+                .Replace("អគារ B-", "បន្ទប់ ")
+                .Replace("អគារ C-", "បន្ទប់ ")
+                .Replace("អគារ ", "បន្ទប់ ");
+        }
+
+        var dirtyRooms = await context.Timetables
+            .Where(t => t.Room != null && (t.Room.Contains("អគារ") || t.Room.Contains("STEM-Lab")))
+            .ToListAsync(cancellationToken);
+        foreach (var t in dirtyRooms)
+        {
+            t.Room = t.Room!
+                .Replace("Lab កុំព្យូទ័រ (STEM-Lab)", "បន្ទប់កុំព្យូទ័រ (Lab)")
+                .Replace("អគារ STEM-", "បន្ទប់ ")
+                .Replace("អគារ A-", "បន្ទប់ ")
+                .Replace("អគារ B-", "បន្ទប់ ")
+                .Replace("អគារ C-", "បន្ទប់ ")
+                .Replace("អគារ ", "បន្ទប់ ");
+        }
+
+        if (dirtyClasses.Count > 0 || dirtyRooms.Count > 0)
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
     }
 
     public static bool IsLowerSecondary(SchoolClass cls)
@@ -264,7 +297,7 @@ public static class MoeysTimetableBuilder
     private static string ResolveRoom(string subjectCode, SchoolClass cls) => subjectCode switch
     {
         "PE712" => "ទីលានកីឡា (Sports Field)",
-        "ICT12" => "Lab កុំព្យូទ័រ (STEM-Lab)",
+        "ICT12" => "បន្ទប់កុំព្យូទ័រ (Lab)",
         _ => string.IsNullOrWhiteSpace(cls.RoomNumber) ? $"បន្ទប់ {cls.Name}" : cls.RoomNumber
     };
 

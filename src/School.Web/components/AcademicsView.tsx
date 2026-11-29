@@ -716,7 +716,7 @@ export default function AcademicsView() {
               </div>
               <div>
                 <label className="font-bold text-slate-600 block mb-1">បន្ទប់ (Room)</label>
-                <input placeholder="e.g. អគារ A-305" value={classForm.roomNumber} onChange={e => setClassForm({ ...classForm, roomNumber: e.target.value })} className="w-full rounded-lg border border-slate-200 px-3 py-2" />
+                <input placeholder="e.g. បន្ទប់ 305" value={classForm.roomNumber} onChange={e => setClassForm({ ...classForm, roomNumber: e.target.value })} className="w-full rounded-lg border border-slate-200 px-3 py-2" />
               </div>
               <div>
                 <label className="font-bold text-slate-600 block mb-1">គ្រូបន្ទុកថ្នាក់ (Homeroom Teacher)</label>
