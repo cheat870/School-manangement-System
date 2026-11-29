@@ -249,7 +249,7 @@ export default function DashboardView() {
       </div>
 
       {/* Public High School Operating Budget & Free Education Overview */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-5">
         {/* Tuition Status Card */}
         <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50/50 to-white p-6 shadow-sm flex flex-col justify-between">
           <div>
@@ -285,64 +285,6 @@ export default function DashboardView() {
           </div>
         </div>
 
-        {/* Operational Budget Breakdown Chart */}
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm lg:col-span-2">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h3 className="text-base font-bold text-slate-900">{t.revenueOverview}</h3>
-              <p className="text-xs text-slate-400">
-                {locale === 'km' ? 'កញ្ចប់ថវិការដ្ឋសម្រាប់ដំណើរការសាលារដ្ឋ (ទិន្នន័យ Database)' : 'Public School MoEYS Operational Grants (USD)'}
-              </p>
-            </div>
-            <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-xl">
-              រដ្ឋាភិបាលកម្ពុជា • ក្រសួងអប់រំ
-            </span>
-          </div>
-
-          <div className="flex items-end justify-between gap-3 h-44 pt-6">
-            {(stats?.revenueChart && stats.revenueChart.length > 0
-              ? stats.revenueChart.map(r => ({ month: r.month, disbursed: r.collected, allocated: r.invoiced }))
-              : [
-                  { month: 'តុលា', allocated: 5000, disbursed: 5000 },
-                  { month: 'វិច្ឆិកា', allocated: 4500, disbursed: 4500 },
-                  { month: 'ធ្នូ', allocated: 4800, disbursed: 4800 },
-                  { month: 'មករា', allocated: 4200, disbursed: 4200 },
-                  { month: 'កុម្ភៈ', allocated: 4600, disbursed: 4600 },
-                  { month: 'មីនា', allocated: 5200, disbursed: 4000 }
-                ]
-            ).map((item, idx, arr) => {
-              const maxVal = Math.max(1000, ...arr.map(x => Math.max(x.allocated, x.disbursed)));
-              return (
-                <div key={idx} className="flex-1 flex flex-col items-center gap-2 h-full justify-end">
-                  <div className="w-full flex items-end justify-center gap-1.5 h-32">
-                    <div
-                      style={{ height: `${Math.max(8, (item.disbursed / maxVal) * 100)}%` }}
-                      className="w-full max-w-[20px] rounded-t-md bg-emerald-600 hover:bg-emerald-700 transition-all"
-                      title={`Disbursed: $${item.disbursed}`}
-                    />
-                    <div
-                      style={{ height: `${Math.max(8, (item.allocated / maxVal) * 100)}%` }}
-                      className="w-full max-w-[20px] rounded-t-md bg-slate-200 hover:bg-slate-300 transition-all"
-                      title={`Allocated: $${item.allocated}`}
-                    />
-                  </div>
-                  <span className="text-xs font-semibold text-slate-500">{item.month}</span>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="mt-4 flex items-center justify-center gap-6 text-xs font-semibold text-slate-600">
-            <div className="flex items-center gap-2">
-              <div className="h-3 w-3 rounded bg-emerald-600" />
-              <span>{locale === 'km' ? 'បានបើកផ្តល់ (Disbursed)' : 'Disbursed'}</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <div className="h-3 w-3 rounded bg-slate-200" />
-              <span>{locale === 'km' ? 'ថវិកាអនុម័ត (Allocated)' : 'Allocated'}</span>
-            </div>
-          </div>
-        </div>
       </div>
 
       {/* Weekly Attendance & School Activities */}
