@@ -102,3 +102,45 @@ public class SubjectScoreInputDto
     public decimal Score { get; set; }
     public string? Remarks { get; set; }
 }
+
+public class ClassSheetSubjectDto
+{
+    public long SubjectId { get; set; }
+    public string Code { get; set; } = string.Empty;
+    public string KhmerName { get; set; } = string.Empty;
+    public string? EnglishName { get; set; }
+}
+
+public class ClassSheetStudentRowDto
+{
+    public long StudentId { get; set; }
+    public string AdmissionNumber { get; set; } = string.Empty;
+    public string KhmerName { get; set; } = string.Empty;
+    public string? EnglishName { get; set; }
+    public long? ClassId { get; set; }
+    public string ClassName { get; set; } = string.Empty;
+    public string? GradeLevel { get; set; }
+    public Dictionary<long, decimal?> Scores { get; set; } = new();
+}
+
+public class ClassScoreSheetDto
+{
+    public long? ClassId { get; set; }
+    public string ClassName { get; set; } = string.Empty;
+    public List<ClassSheetSubjectDto> Subjects { get; set; } = new();
+    public List<ClassSheetStudentRowDto> Students { get; set; } = new();
+}
+
+public class SaveClassSheetEntryDto
+{
+    public long StudentId { get; set; }
+    public long SubjectId { get; set; }
+    public decimal? Score { get; set; }
+    public string? Remarks { get; set; }
+}
+
+public class SaveClassScoreSheetDto
+{
+    public long? ClassId { get; set; }
+    public List<SaveClassSheetEntryDto> Entries { get; set; } = new();
+}

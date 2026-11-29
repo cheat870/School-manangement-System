@@ -9,6 +9,7 @@ import {
   Exam,
   GradeRecord,
   StudentReportCard,
+  ClassScoreSheet,
   StudentInvoice,
   FeeCategory,
   Payment,
@@ -515,6 +516,21 @@ export const api = {
     return apiFetch<StudentReportCard>('/grades/student-scores', {
       method: 'POST',
       body: JSON.stringify({ studentId, scores })
+    });
+  },
+
+  async getClassScoreSheet(classId?: number): Promise<ApiResult<ClassScoreSheet>> {
+    const qs = classId ? `?classId=${classId}` : '';
+    return apiFetch<ClassScoreSheet>(`/grades/class-sheet${qs}`);
+  },
+
+  async saveClassScoreSheet(data: {
+    classId?: number;
+    entries: { studentId: number; subjectId: number; score: number | null; remarks?: string }[];
+  }): Promise<ApiResult<ClassScoreSheet>> {
+    return apiFetch<ClassScoreSheet>('/grades/class-sheet', {
+      method: 'POST',
+      body: JSON.stringify(data)
     });
   },
 

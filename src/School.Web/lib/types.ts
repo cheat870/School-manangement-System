@@ -249,6 +249,31 @@ export interface StudentReportCard {
   attendanceAbsentDays: number;
 }
 
+export interface ClassSheetSubject {
+  subjectId: number;
+  code: string;
+  khmerName: string;
+  englishName?: string;
+}
+
+export interface ClassSheetStudentRow {
+  studentId: number;
+  admissionNumber: string;
+  khmerName: string;
+  englishName?: string;
+  classId?: number;
+  className: string;
+  gradeLevel?: string;
+  scores: Record<number, number | null>;
+}
+
+export interface ClassScoreSheet {
+  classId?: number;
+  className: string;
+  subjects: ClassSheetSubject[];
+  students: ClassSheetStudentRow[];
+}
+
 export interface FeeCategory {
   id: number;
   name: string;

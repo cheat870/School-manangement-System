@@ -3,8 +3,27 @@
 import React, { useEffect, useState } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
 import { api } from '@/lib/api';
-import { Student, Subject, StudentReportCard } from '@/lib/types';
-import { Award, GraduationCap, Printer, Save, Star, CheckCircle2, X, Plus, AlertCircle } from 'lucide-react';
+import {
+  Student,
+  SchoolClass,
+  Subject,
+  StudentReportCard,
+  ClassSheetSubject,
+  ClassSheetStudentRow
+} from '@/lib/types';
+import {
+  Award,
+  GraduationCap,
+  Printer,
+  Save,
+  Star,
+  CheckCircle2,
+  X,
+  Plus,
+  AlertCircle,
+  Search,
+  Users
+} from 'lucide-react';
 
 export function calculateHighSchoolGrade(score: number): {
   mention: string;
@@ -20,62 +39,78 @@ export function calculateHighSchoolGrade(score: number): {
   return { mention: 'F', mentionKhmer: 'ធ្លាក់ (Fail)', mentionEnglish: 'Grade F - Fail', color: 'bg-red-50 text-red-700 border-red-200' };
 }
 
-interface EditableScoreRow {
-  subjectId: number;
-  subjectCode: string;
-  subjectKhmer: string;
-  subjectEnglish: string;
-  score: number;
-  remarks: string;
-}
-
 export default function GradesView() {
   const { t, locale } = useLanguage();
-  const [activeTab, setActiveTab] = useState<'transcript' | 'grading'>('transcript');
+  const [activeTab, setActiveTab] = useState<'grading' | 'transcript'>('grading');
+
+  // Shared master lists
   const [students, setStudents] = useState<Student[]>([]);
+  const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [allSubjects, setAllSubjects] = useState<Subject[]>([]);
+
+  // Class Score Matrix state (Student rows x Subject columns)
+  const [selectedClassId, setSelectedClassId] = useState<number>(0); // 0 = All classes
+  const [studentSearch, setStudentSearch] = useState('');
+  const [sheetSubjects, setSheetSubjects] = useState<ClassSheetSubject[]>([]);
+  const [sheetRows, setSheetRows] = useState<ClassSheetStudentRow[]>([]);
+  const [dirtyCells, setDirtyCells] = useState<Record<string, number | null>>({});
+  const [extraSubjectId, setExtraSubjectId] = useState<number>(0);
+
+  // Transcript / Single Student Report Card state
   const [selectedStudentId, setSelectedStudentId] = useState<number>(0);
   const [reportCard, setReportCard] = useState<StudentReportCard | null>(null);
-  const [editableScores, setEditableScores] = useState<EditableScoreRow[]>([]);
-  const [newSubjectId, setNewSubjectId] = useState<number>(0);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [showPrintModal, setShowPrintModal] = useState(false);
 
+  const loadScoreSheet = async (clsId?: number) => {
+    const res = await api.getClassScoreSheet(clsId && clsId > 0 ? clsId : undefined);
+    if (res.success && res.data) {
+      setSheetSubjects(res.data.subjects);
+      setSheetRows(res.data.students);
+      setDirtyCells({});
+    }
+  };
+
   useEffect(() => {
     async function init() {
       setLoading(true);
-      const [stRes, subjRes] = await Promise.all([api.getStudents(), api.getSubjects()]);
+      const [stRes, clsRes, subjRes] = await Promise.all([
+        api.getStudents(),
+        api.getClasses(),
+        api.getSubjects()
+      ]);
+
       if (subjRes.success && subjRes.data) {
         setAllSubjects(subjRes.data);
-        if (subjRes.data.length > 0) setNewSubjectId(subjRes.data[0].id);
+        if (subjRes.data.length > 0) setExtraSubjectId(subjRes.data[0].id);
+      }
+      if (clsRes.success && clsRes.data) {
+        setClasses(clsRes.data);
       }
       if (stRes.success && stRes.data && stRes.data.items.length > 0) {
         setStudents(stRes.data.items);
         setSelectedStudentId(stRes.data.items[0].id);
       }
+      await loadScoreSheet(0);
       setLoading(false);
     }
     init();
   }, []);
+
+  useEffect(() => {
+    if (!loading) {
+      loadScoreSheet(selectedClassId);
+    }
+  }, [selectedClassId]);
 
   const loadReportCard = async (studentId: number) => {
     if (!studentId) return;
     const res = await api.getStudentReportCard(studentId);
     if (res.success && res.data) {
       setReportCard(res.data);
-      setEditableScores(
-        res.data.subjectGrades.map(g => ({
-          subjectId: g.subjectId,
-          subjectCode: g.subjectCode,
-          subjectKhmer: g.subjectNameKhmer,
-          subjectEnglish: g.subjectNameEnglish || '',
-          score: Number(g.score),
-          remarks: g.remarks || ''
-        }))
-      );
     }
   };
 
@@ -87,59 +122,111 @@ export default function GradesView() {
 
   const currentStudent = students.find(s => s.id === selectedStudentId);
 
-  const handleScoreChange = (subjectId: number, newScore: number) => {
-    const valid = Math.min(100, Math.max(0, isNaN(newScore) ? 0 : newScore));
-    setEditableScores(prev => prev.map(row => (row.subjectId === subjectId ? { ...row, score: valid } : row)));
+  const handleCellChange = (studentId: number, subjectId: number, rawValue: string) => {
+    const key = `${studentId}:${subjectId}`;
+    let parsed: number | null = null;
+    if (rawValue.trim() !== '') {
+      const n = parseFloat(rawValue);
+      parsed = isNaN(n) ? null : Math.min(100, Math.max(0, Math.round(n * 100) / 100));
+    }
+    setDirtyCells(prev => ({ ...prev, [key]: parsed }));
+    setSheetRows(prev =>
+      prev.map(row =>
+        row.studentId === studentId
+          ? { ...row, scores: { ...row.scores, [subjectId]: parsed } }
+          : row
+      )
+    );
   };
 
-  const handleAddSubjectToGradeSheet = () => {
-    const subj = allSubjects.find(s => s.id === newSubjectId);
-    if (!subj || editableScores.some(r => r.subjectId === subj.id)) return;
-    setEditableScores(prev => [
+  const handleAddSubjectColumn = () => {
+    const subj = allSubjects.find(s => s.id === extraSubjectId);
+    if (!subj || sheetSubjects.some(s => s.subjectId === subj.id)) return;
+    setSheetSubjects(prev => [
       ...prev,
       {
         subjectId: subj.id,
-        subjectCode: subj.code,
-        subjectKhmer: subj.khmerName,
-        subjectEnglish: subj.englishName || '',
-        score: 75,
-        remarks: 'ល្អ'
+        code: subj.code,
+        khmerName: subj.khmerName,
+        englishName: subj.englishName
       }
     ]);
   };
 
-  const handleSaveGrades = async () => {
-    if (!selectedStudentId || editableScores.length === 0) return;
+  const handleSaveAllScores = async () => {
+    const entries: { studentId: number; subjectId: number; score: number | null }[] = [];
+    Object.entries(dirtyCells).forEach(([key, score]) => {
+      const [sid, subId] = key.split(':').map(Number);
+      if (sid && subId) {
+        entries.push({ studentId: sid, subjectId: subId, score });
+      }
+    });
+
+    if (entries.length === 0) {
+      setFeedback({
+        type: 'success',
+        text: locale === 'km' ? 'មិនមានពិន្ទុផ្លាស់ប្តូរថ្មីទេ (ទិន្នន័យរក្សាទុករួចហើយ)។' : 'No new score changes to save.'
+      });
+      setTimeout(() => setFeedback(null), 3000);
+      return;
+    }
+
     setSaving(true);
-    const res = await api.upsertStudentScores(
-      selectedStudentId,
-      editableScores.map(r => ({
-        subjectId: r.subjectId,
-        score: r.score,
-        remarks: r.remarks
-      }))
-    );
+    const res = await api.saveClassScoreSheet({
+      classId: selectedClassId > 0 ? selectedClassId : undefined,
+      entries
+    });
     setSaving(false);
 
     if (res.success && res.data) {
-      setReportCard(res.data);
+      setSheetSubjects(res.data.subjects);
+      setSheetRows(res.data.students);
+      setDirtyCells({});
+      if (selectedStudentId) await loadReportCard(selectedStudentId);
       setFeedback({
         type: 'success',
-        text: locale === 'km' ? 'ពិន្ទុ និងចំណាត់ថ្នាក់ត្រូវបានរក្សាទុកក្នុង Database ដោយជោគជ័យ!' : 'Scores saved to SQLite database & rank recalculated!'
+        text: locale === 'km'
+          ? `បានរក្សាទុកពិន្ទុ ${entries.length} មុខវិជ្ជា-សិស្ស ចូល SQLite Database ដោយជោគជ័យ!`
+          : `Saved ${entries.length} score entry/entries cleanly to SQLite database!`
       });
       setTimeout(() => setFeedback(null), 4000);
     } else {
       setFeedback({
         type: 'error',
-        text: res.error?.message || 'Failed to save grades to database'
+        text: res.message || res.error?.message || 'Failed to save grades to database'
       });
     }
   };
 
-  if (loading || !currentStudent) {
+  if (loading) {
     return <div className="py-16 text-center text-sm text-slate-400">Loading student grades from database...</div>;
   }
 
+  // Filter rows by student search and compute live total, average & rank
+  const filteredRows = sheetRows.filter(r => {
+    if (!studentSearch.trim()) return true;
+    const q = studentSearch.toLowerCase();
+    return (
+      r.khmerName.toLowerCase().includes(q) ||
+      (r.englishName || '').toLowerCase().includes(q) ||
+      r.admissionNumber.toLowerCase().includes(q) ||
+      r.className.toLowerCase().includes(q)
+    );
+  });
+
+  const computedStatsByStudent = new Map<number, { total: number; count: number; avg: number; rank: number }>();
+  const rankedList = sheetRows.map(row => {
+    const vals = Object.values(row.scores).filter((v): v is number => v !== null && v !== undefined);
+    const total = vals.reduce((a, b) => a + b, 0);
+    const avg = vals.length > 0 ? total / vals.length : 0;
+    return { studentId: row.studentId, total, count: vals.length, avg };
+  }).sort((a, b) => b.avg - a.avg);
+
+  rankedList.forEach((item, idx) => {
+    computedStatsByStudent.set(item.studentId, { ...item, rank: idx + 1 });
+  });
+
+  const dirtyCount = Object.keys(dirtyCells).length;
   const averageScore = reportCard?.averageScore || 0;
   const overallGrade = calculateHighSchoolGrade(averageScore);
   const scoresList = reportCard?.subjectGrades || [];
@@ -148,7 +235,16 @@ export default function GradesView() {
     <div className="space-y-6">
       {/* View Switcher Bar */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            onClick={() => setActiveTab('grading')}
+            className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-all ${
+              activeTab === 'grading' ? 'bg-blue-600 text-white shadow-md' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            <Award className="h-4 w-4" />
+            <span>{locale === 'km' ? 'បញ្ចូលពិន្ទុ (ឈ្មោះសិស្ស & មុខវិជ្ជា)' : 'Grade Matrix (Students x Subjects)'}</span>
+          </button>
           <button
             onClick={() => setActiveTab('transcript')}
             className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-all ${
@@ -158,33 +254,26 @@ export default function GradesView() {
             <GraduationCap className="h-4 w-4" />
             <span>{locale === 'km' ? 'ព្រឹត្តិបត្រពិន្ទុ & ចំណាត់ថ្នាក់ (Database)' : 'Report Card & Ranks'}</span>
           </button>
-          <button
-            onClick={() => setActiveTab('grading')}
-            className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-all ${
-              activeTab === 'grading' ? 'bg-blue-600 text-white shadow-md' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-            }`}
-          >
-            <Award className="h-4 w-4" />
-            <span>{locale === 'km' ? 'បញ្ចូលពិន្ទុឆមាស (Save to DB)' : 'Teacher Grade Entry'}</span>
-          </button>
         </div>
 
-        <div className="flex items-center gap-2">
-          <label className="text-xs font-semibold text-slate-500 whitespace-nowrap">
-            {locale === 'km' ? 'ជ្រើសរើសសិស្ស៖' : 'Select Student:'}
-          </label>
-          <select
-            value={selectedStudentId}
-            onChange={(e) => setSelectedStudentId(Number(e.target.value))}
-            className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 shadow-sm focus:border-blue-500 focus:outline-none"
-          >
-            {students.map(s => (
-              <option key={s.id} value={s.id}>
-                {s.admissionNumber} - {s.khmerName} ({s.currentClassName || 'Class'})
-              </option>
-            ))}
-          </select>
-        </div>
+        {activeTab === 'transcript' && students.length > 0 && (
+          <div className="flex items-center gap-2">
+            <label className="text-xs font-semibold text-slate-500 whitespace-nowrap">
+              {locale === 'km' ? 'ជ្រើសរើសសិស្ស៖' : 'Select Student:'}
+            </label>
+            <select
+              value={selectedStudentId}
+              onChange={(e) => setSelectedStudentId(Number(e.target.value))}
+              className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 shadow-sm focus:border-blue-500 focus:outline-none"
+            >
+              {students.map(s => (
+                <option key={s.id} value={s.id}>
+                  {s.admissionNumber} - {s.khmerName} ({s.currentClassName || 'Class'})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
       {feedback && (
@@ -196,27 +285,244 @@ export default function GradesView() {
         </div>
       )}
 
-      {/* Quick Student Switcher */}
-      <div className="flex flex-wrap items-center gap-2 bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-sm">
-        <span className="text-xs font-bold text-slate-500 mr-1">
-          {locale === 'km' ? 'សិស្សទាំងអស់ក្នុង Database៖' : 'Database Students:'}
-        </span>
-        {students.map((st) => (
-          <button
-            key={st.id}
-            onClick={() => setSelectedStudentId(st.id)}
-            className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
-              selectedStudentId === st.id ? 'bg-blue-600 text-white shadow-md' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-            }`}
-          >
-            {st.khmerName} ({st.currentClassName || 'Class'})
-          </button>
-        ))}
-      </div>
+      {activeTab === 'grading' ? (
+        /* STUDENT NAMES x SUBJECTS SCORE MATRIX (SAVES TO SQLITE) */
+        <div className="space-y-5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
+            <div className="flex flex-wrap items-center gap-3">
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                  {locale === 'km' ? 'ថ្នាក់រៀន (Class)' : 'Filter by Class'}
+                </label>
+                <select
+                  value={selectedClassId}
+                  onChange={(e) => setSelectedClassId(Number(e.target.value))}
+                  className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 focus:border-blue-500 focus:outline-none"
+                >
+                  <option value={0}>{locale === 'km' ? 'ទាំងអស់ (គ្រប់ថ្នាក់)' : 'All Classes'}</option>
+                  {classes.map(c => (
+                    <option key={c.id} value={c.id}>{c.name} — {c.gradeLevel}</option>
+                  ))}
+                </select>
+              </div>
 
-      {activeTab === 'transcript' ? (
+              <div className="min-w-[210px]">
+                <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                  {locale === 'km' ? 'ស្វែងរកសិស្ស' : 'Search Student'}
+                </label>
+                <div className="relative">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                  <input
+                    type="text"
+                    placeholder={locale === 'km' ? 'ឈ្មោះ ឬអត្តលេខសិស្ស...' : 'Student name or ID...'}
+                    value={studentSearch}
+                    onChange={e => setStudentSearch(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 py-2 pl-8 pr-3 text-xs focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={extraSubjectId}
+                onChange={e => setExtraSubjectId(Number(e.target.value))}
+                className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold max-w-[230px]"
+              >
+                {allSubjects.map(s => (
+                  <option key={s.id} value={s.id}>{s.code} - {s.khmerName}</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={handleAddSubjectColumn}
+                className="inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>{locale === 'km' ? 'បន្ថែមមុខវិជ្ជា' : 'Add Subject'}</span>
+              </button>
+              <button
+                onClick={handleSaveAllScores}
+                disabled={saving}
+                className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-bold text-white shadow-md hover:bg-blue-700 disabled:opacity-50"
+              >
+                <Save className="h-4 w-4" />
+                <span>
+                  {saving
+                    ? (locale === 'km' ? 'កំពុងរក្សាទុក...' : 'Saving...')
+                    : dirtyCount > 0
+                      ? (locale === 'km' ? `រក្សាទុកពិន្ទុ (${dirtyCount})` : `Save Scores (${dirtyCount})`)
+                      : t.save}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {/* Student Rows x Subject Columns Score Matrix */}
+          <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs text-slate-700 border-collapse">
+                <thead>
+                  <tr className="bg-slate-900 text-white font-bold">
+                    <th className="sticky left-0 z-20 bg-slate-900 px-3 py-3.5 text-center border-r border-slate-700 w-10">
+                      #
+                    </th>
+                    <th className="sticky left-10 z-20 bg-slate-900 px-4 py-3.5 border-r border-slate-700 min-w-[200px]">
+                      {locale === 'km' ? 'ឈ្មោះសិស្ស (Student Name)' : 'Student Name'}
+                    </th>
+                    {sheetSubjects.map(subj => (
+                      <th
+                        key={subj.subjectId}
+                        className="px-2.5 py-3 text-center border-r border-slate-700 min-w-[115px]"
+                        title={subj.khmerName}
+                      >
+                        <div className="text-[10px] font-mono text-blue-300">{subj.code}</div>
+                        <div className="font-bold text-white leading-tight mt-0.5 line-clamp-2">
+                          {subj.khmerName.replace(/\s*\([^)]*\)\s*/g, '').trim()}
+                        </div>
+                      </th>
+                    ))}
+                    <th className="px-3 py-3.5 text-center border-r border-slate-700 bg-slate-800 whitespace-nowrap">
+                      {locale === 'km' ? 'សរុប' : 'Total'}
+                    </th>
+                    <th className="px-3 py-3.5 text-center border-r border-slate-700 bg-slate-800 whitespace-nowrap">
+                      {locale === 'km' ? 'មធ្យម' : 'Avg'}
+                    </th>
+                    <th className="px-3 py-3.5 text-center border-r border-slate-700 bg-slate-800 whitespace-nowrap">
+                      {locale === 'km' ? 'និទ្ទេស' : 'Grade'}
+                    </th>
+                    <th className="px-3 py-3.5 text-center bg-slate-800 whitespace-nowrap">
+                      {locale === 'km' ? 'លម្អិត' : 'Card'}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {filteredRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={sheetSubjects.length + 6} className="py-14 text-center text-slate-400">
+                        <Users className="mx-auto h-8 w-8 text-slate-300 mb-2" />
+                        <p className="font-semibold">
+                          {locale === 'km'
+                            ? 'មិនទាន់មានសិស្សក្នុងថ្នាក់នេះទេ។ សូមចុះឈ្មោះសិស្សក្នុងទំព័រ "សិស្សានុសិស្ស" ជាមុនសិន!'
+                            : 'No active students found in this class.'}
+                        </p>
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredRows.map((row, idx) => {
+                      const stats = computedStatsByStudent.get(row.studentId) || { total: 0, count: 0, avg: 0, rank: idx + 1 };
+                      const rowGrade = calculateHighSchoolGrade(stats.avg);
+                      return (
+                        <tr key={row.studentId} className="hover:bg-blue-50/30 transition-colors">
+                          <td className="sticky left-0 z-10 bg-white px-3 py-3 text-center font-mono font-bold text-slate-400 border-r border-slate-200">
+                            {idx + 1}
+                          </td>
+                          <td className="sticky left-10 z-10 bg-white px-4 py-3 border-r border-slate-200">
+                            <div className="font-bold text-slate-900">{row.khmerName}</div>
+                            <div className="flex items-center gap-1.5 mt-0.5 text-[10px]">
+                              <span className="font-mono font-semibold text-blue-600">{row.admissionNumber}</span>
+                              {row.className && (
+                                <span className="rounded bg-slate-100 px-1.5 py-0.2 font-bold text-slate-600">
+                                  {row.className}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          {sheetSubjects.map(subj => {
+                            const val = row.scores[subj.subjectId];
+                            const hasScore = val !== null && val !== undefined;
+                            const isDirty = Object.prototype.hasOwnProperty.call(dirtyCells, `${row.studentId}:${subj.subjectId}`);
+                            const mention = hasScore ? calculateHighSchoolGrade(val) : null;
+                            return (
+                              <td
+                                key={subj.subjectId}
+                                className={`px-2 py-2.5 text-center border-r border-slate-200 ${isDirty ? 'bg-amber-50/70' : ''}`}
+                              >
+                                <input
+                                  type="number"
+                                  min="0"
+                                  max="100"
+                                  step="0.5"
+                                  placeholder="—"
+                                  value={hasScore ? val : ''}
+                                  onChange={e => handleCellChange(row.studentId, subj.subjectId, e.target.value)}
+                                  className={`w-16 rounded-lg border px-2 py-1.5 text-center text-xs font-bold focus:border-blue-500 focus:outline-none ${
+                                    isDirty ? 'border-amber-400 bg-white' : 'border-slate-200 bg-slate-50/50'
+                                  }`}
+                                />
+                                {mention && (
+                                  <div className="mt-1">
+                                    <span className={`inline-block rounded-full border px-1.5 py-0 text-[10px] font-bold ${mention.color}`}>
+                                      {mention.mention}
+                                    </span>
+                                  </div>
+                                )}
+                              </td>
+                            );
+                          })}
+                          <td className="px-3 py-3 text-center font-black text-slate-900 border-r border-slate-200 bg-slate-50/60">
+                            {stats.count > 0 ? stats.total.toFixed(1).replace(/\.0$/, '') : '—'}
+                          </td>
+                          <td className="px-3 py-3 text-center font-black text-blue-700 border-r border-slate-200 bg-slate-50/60">
+                            {stats.count > 0 ? stats.avg.toFixed(2) : '—'}
+                          </td>
+                          <td className="px-3 py-3 text-center border-r border-slate-200 bg-slate-50/60">
+                            {stats.count > 0 ? (
+                              <div className="flex flex-col items-center gap-0.5">
+                                <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-bold ${rowGrade.color}`}>
+                                  {rowGrade.mention}
+                                </span>
+                                <span className="text-[10px] font-bold text-slate-500">#{stats.rank}</span>
+                              </div>
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                          <td className="px-3 py-3 text-center bg-slate-50/60">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedStudentId(row.studentId);
+                                setActiveTab('transcript');
+                              }}
+                              className="rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-[11px] font-bold text-blue-700 hover:bg-blue-50"
+                            >
+                              {locale === 'km' ? 'ព្រឹត្តិបត្រ' : 'View'}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      ) : !currentStudent ? (
+        <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center text-sm text-slate-400">
+          {locale === 'km' ? 'មិនទាន់មានសិស្សក្នុង Database នៅឡើយទេ។' : 'No students in database yet.'}
+        </div>
+      ) : (
+        /* REPORT CARD & CLASS RANK TRANSCRIPT */
         <div className="space-y-6">
-          {/* Student Profile & Rank Summary */}
+          <div className="flex flex-wrap items-center gap-2 bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-sm">
+            <span className="text-xs font-bold text-slate-500 mr-1">
+              {locale === 'km' ? 'សិស្សទាំងអស់ក្នុង Database៖' : 'Database Students:'}
+            </span>
+            {students.map((st) => (
+              <button
+                key={st.id}
+                onClick={() => setSelectedStudentId(st.id)}
+                className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
+                  selectedStudentId === st.id ? 'bg-blue-600 text-white shadow-md' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                {st.khmerName} ({st.currentClassName || 'Class'})
+              </button>
+            ))}
+          </div>
+
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
             <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm lg:col-span-2">
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
@@ -286,7 +592,6 @@ export default function GradesView() {
             </div>
           </div>
 
-          {/* Scores Table */}
           <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
             <div className="p-5 border-b border-slate-100 flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900">លទ្ធផលពិន្ទុតាមមុខវិជ្ជា (Saved in Database)</h3>
@@ -307,7 +612,7 @@ export default function GradesView() {
                   {scoresList.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="p-8 text-center text-slate-400">
-                        មិនទាន់មានពិន្ទុសម្រាប់សិស្សនេះទេ — សូមចូល Tab "បញ្ចូលពិន្ទុឆមាស" ដើម្បីកត់ត្រា!
+                        មិនទាន់មានពិន្ទុសម្រាប់សិស្សនេះទេ — សូមចូល Tab "បញ្ចូលពិន្ទុ" ដើម្បីកត់ត្រា!
                       </td>
                     </tr>
                   ) : (
@@ -334,103 +639,10 @@ export default function GradesView() {
             </div>
           </div>
         </div>
-      ) : (
-        /* TEACHER GRADE ENTRY VIEW (SAVES TO SQLITE) */
-        <div className="space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
-            <div>
-              <h3 className="text-base font-bold text-slate-900">ការបញ្ចូល និងកែសម្រួលពិន្ទុឆមាស (Database Persistent)</h3>
-              <p className="text-xs text-slate-500">
-                {currentStudent.khmerName} ({currentStudent.admissionNumber}) • {currentStudent.currentClassName}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={newSubjectId}
-                onChange={e => setNewSubjectId(Number(e.target.value))}
-                className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
-              >
-                {allSubjects.map(s => (
-                  <option key={s.id} value={s.id}>{s.code} - {s.khmerName}</option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={handleAddSubjectToGradeSheet}
-                className="flex items-center gap-1 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>បន្ថែមមុខវិជ្ជា</span>
-              </button>
-              <button
-                onClick={handleSaveGrades}
-                disabled={saving || editableScores.length === 0}
-                className="flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-bold text-white shadow-md hover:bg-blue-700 disabled:opacity-50"
-              >
-                <Save className="h-4 w-4" />
-                <span>{saving ? '...' : t.save}</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
-            <table className="w-full text-left text-sm text-slate-600">
-              <thead className="border-b border-slate-100 bg-slate-50 text-xs font-semibold text-slate-500 uppercase">
-                <tr>
-                  <th className="px-6 py-4">កូដ</th>
-                  <th className="px-6 py-4">មុខវិជ្ជា</th>
-                  <th className="px-6 py-4 w-36 text-center">ពិន្ទុ (/100)</th>
-                  <th className="px-6 py-4 text-center">និទ្ទេស</th>
-                  <th className="px-6 py-4">កំណត់សម្គាល់ (Remarks)</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {editableScores.map((c) => {
-                  const gradeInfo = calculateHighSchoolGrade(c.score);
-                  return (
-                    <tr key={c.subjectId} className="hover:bg-slate-50">
-                      <td className="px-6 py-4 font-mono font-bold text-blue-600 text-xs">{c.subjectCode}</td>
-                      <td className="px-6 py-4">
-                        <div className="font-bold text-slate-900">{c.subjectKhmer}</div>
-                        <div className="text-xs text-slate-400">{c.subjectEnglish}</div>
-                      </td>
-                      <td className="px-6 py-4 text-center">
-                        <input
-                          type="number"
-                          min="0"
-                          max="100"
-                          value={c.score}
-                          onChange={(e) => handleScoreChange(c.subjectId, parseFloat(e.target.value))}
-                          className="w-24 rounded-lg border border-slate-200 px-3 py-1.5 font-bold text-slate-900 text-sm text-center focus:border-blue-500 focus:outline-none"
-                        />
-                      </td>
-                      <td className="px-6 py-4 text-center">
-                        <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-bold ${gradeInfo.color}`}>
-                          {gradeInfo.mention}
-                        </span>
-                      </td>
-                      <td className="px-6 py-4">
-                        <input
-                          type="text"
-                          value={c.remarks}
-                          onChange={e => {
-                            const val = e.target.value;
-                            setEditableScores(prev => prev.map(r => r.subjectId === c.subjectId ? { ...r, remarks: val } : r));
-                          }}
-                          className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs"
-                        />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
       )}
 
       {/* PRINTABLE REPORT CARD MODAL */}
-      {showPrintModal && (
+      {showPrintModal && currentStudent && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm overflow-y-auto">
           <div className="relative w-full max-w-3xl rounded-2xl bg-white p-8 shadow-2xl border-4 border-double border-blue-900/30 my-8">
             <button onClick={() => setShowPrintModal(false)} className="absolute right-4 top-4 rounded-lg p-1 text-slate-400 hover:bg-slate-100">

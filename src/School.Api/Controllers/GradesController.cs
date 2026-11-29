@@ -82,4 +82,23 @@ public class GradesController : ControllerBase
         }
         return Ok(result);
     }
+
+    [HttpGet("class-sheet")]
+    public async Task<ActionResult<ApiResponse<ClassScoreSheetDto>>> GetClassScoreSheet([FromQuery] long? classId, CancellationToken cancellationToken)
+    {
+        var result = await _gradeService.GetClassScoreSheetAsync(classId, cancellationToken);
+        return Ok(result);
+    }
+
+    [HttpPost("class-sheet")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal,Teacher")]
+    public async Task<ActionResult<ApiResponse<ClassScoreSheetDto>>> SaveClassScoreSheet([FromBody] SaveClassScoreSheetDto request, CancellationToken cancellationToken)
+    {
+        var result = await _gradeService.SaveClassScoreSheetAsync(request, cancellationToken);
+        if (!result.Success)
+        {
+            return BadRequest(result);
+        }
+        return Ok(result);
+    }
 }
