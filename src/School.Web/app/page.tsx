@@ -13,7 +13,6 @@ import StudentScheduleView from '@/components/StudentScheduleView';
 import CourseRegistrationView from '@/components/CourseRegistrationView';
 import AttendanceView from '@/components/AttendanceView';
 import GradesView from '@/components/GradesView';
-import FinanceView from '@/components/FinanceView';
 import AnnouncementsView from '@/components/AnnouncementsView';
 import ReportsView from '@/components/ReportsView';
 import { Sparkles, Globe, Lock, User as UserIcon, ArrowRight, ShieldCheck } from 'lucide-react';
@@ -202,7 +201,6 @@ export default function Home() {
       case 'registration': return t.courseRegistration;
       case 'attendance': return t.attendance;
       case 'grades': return t.grades;
-      case 'finance': return t.finance;
       case 'announcements': return t.announcements;
       case 'reports': return t.reports;
       default: return t.dashboard;
@@ -235,7 +233,6 @@ export default function Home() {
           {currentTab === 'registration' && <CourseRegistrationView />}
           {currentTab === 'attendance' && <AttendanceView />}
           {currentTab === 'grades' && <GradesView />}
-          {currentTab === 'finance' && <FinanceView />}
           {currentTab === 'announcements' && <AnnouncementsView />}
           {currentTab === 'reports' && <ReportsView />}
         </main>

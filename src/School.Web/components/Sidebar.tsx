@@ -11,7 +11,6 @@ import {
   CalendarCheck,
   CalendarDays,
   Award,
-  Landmark,
   Megaphone,
   FileSpreadsheet,
   LogOut,
@@ -39,7 +38,6 @@ export default function Sidebar({ currentTab, onSelectTab, isMobileOpen, onClose
     { id: 'registration', label: t.courseRegistration, icon: ClipboardList },
     { id: 'attendance', label: t.attendance, icon: CalendarCheck },
     { id: 'grades', label: t.grades, icon: Award },
-    { id: 'finance', label: t.finance, icon: Landmark },
     { id: 'announcements', label: t.announcements, icon: Megaphone },
     { id: 'reports', label: t.reports, icon: FileSpreadsheet },
   ];
