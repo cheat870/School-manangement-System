@@ -82,6 +82,8 @@ public class StudentReportCardDto
     public string AcademicYear { get; set; } = string.Empty;
     public List<SubjectGradeSummaryDto> SubjectGrades { get; set; } = new();
     public decimal TotalScore { get; set; }
+    public decimal TotalMaxScore { get; set; }
+    public string GradingRuleLabel { get; set; } = string.Empty;
     public decimal AverageScore { get; set; }
     public string OverallGrade { get; set; } = string.Empty;
     public int ClassRank { get; set; }
@@ -109,6 +111,7 @@ public class ClassSheetSubjectDto
     public string Code { get; set; } = string.Empty;
     public string KhmerName { get; set; } = string.Empty;
     public string? EnglishName { get; set; }
+    public decimal MaxScore { get; set; } = 100m;
 }
 
 public class ClassSheetStudentRowDto
@@ -121,6 +124,7 @@ public class ClassSheetStudentRowDto
     public string ClassName { get; set; } = string.Empty;
     public string? GradeLevel { get; set; }
     public Dictionary<long, decimal?> Scores { get; set; } = new();
+    public Dictionary<long, decimal> MaxScores { get; set; } = new();
 }
 
 public class ClassScoreSheetDto

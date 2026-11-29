@@ -22,20 +22,21 @@ import {
   Plus,
   AlertCircle,
   Search,
-  Users
+  Users,
+  ShieldCheck
 } from 'lucide-react';
 
-export function calculateHighSchoolGrade(score: number): {
+export function calculateHighSchoolGrade(percentage: number): {
   mention: string;
   mentionKhmer: string;
   mentionEnglish: string;
   color: string;
 } {
-  if (score >= 90) return { mention: 'A', mentionKhmer: 'ល្អប្រសើរ (Excellent)', mentionEnglish: 'Grade A - Excellent', color: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
-  if (score >= 80) return { mention: 'B', mentionKhmer: 'ល្អណាស់ (Very Good)', mentionEnglish: 'Grade B - Very Good', color: 'bg-teal-50 text-teal-700 border-teal-200' };
-  if (score >= 70) return { mention: 'C', mentionKhmer: 'ល្អ (Good)', mentionEnglish: 'Grade C - Good', color: 'bg-blue-50 text-blue-700 border-blue-200' };
-  if (score >= 60) return { mention: 'D', mentionKhmer: 'ល្អបង្គួរ (Fairly Good)', mentionEnglish: 'Grade D - Fairly Good', color: 'bg-indigo-50 text-indigo-700 border-indigo-200' };
-  if (score >= 50) return { mention: 'E', mentionKhmer: 'មធ្យម (Average / Pass)', mentionEnglish: 'Grade E - Average (Pass)', color: 'bg-amber-50 text-amber-700 border-amber-200' };
+  if (percentage >= 90) return { mention: 'A', mentionKhmer: 'ល្អប្រសើរ (Excellent)', mentionEnglish: 'Grade A - Excellent', color: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
+  if (percentage >= 80) return { mention: 'B', mentionKhmer: 'ល្អណាស់ (Very Good)', mentionEnglish: 'Grade B - Very Good', color: 'bg-teal-50 text-teal-700 border-teal-200' };
+  if (percentage >= 70) return { mention: 'C', mentionKhmer: 'ល្អ (Good)', mentionEnglish: 'Grade C - Good', color: 'bg-blue-50 text-blue-700 border-blue-200' };
+  if (percentage >= 60) return { mention: 'D', mentionKhmer: 'ល្អបង្គួរ (Fairly Good)', mentionEnglish: 'Grade D - Fairly Good', color: 'bg-indigo-50 text-indigo-700 border-indigo-200' };
+  if (percentage >= 50) return { mention: 'E', mentionKhmer: 'មធ្យម (Average / Pass)', mentionEnglish: 'Grade E - Average (Pass)', color: 'bg-amber-50 text-amber-700 border-amber-200' };
   return { mention: 'F', mentionKhmer: 'ធ្លាក់ (Fail)', mentionEnglish: 'Grade F - Fail', color: 'bg-red-50 text-red-700 border-red-200' };
 }
 
@@ -43,20 +44,17 @@ export default function GradesView() {
   const { t, locale } = useLanguage();
   const [activeTab, setActiveTab] = useState<'grading' | 'transcript'>('grading');
 
-  // Shared master lists
   const [students, setStudents] = useState<Student[]>([]);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [allSubjects, setAllSubjects] = useState<Subject[]>([]);
 
-  // Class Score Matrix state (Student rows x Subject columns)
-  const [selectedClassId, setSelectedClassId] = useState<number>(0); // 0 = All classes
+  const [selectedClassId, setSelectedClassId] = useState<number>(0);
   const [studentSearch, setStudentSearch] = useState('');
   const [sheetSubjects, setSheetSubjects] = useState<ClassSheetSubject[]>([]);
   const [sheetRows, setSheetRows] = useState<ClassSheetStudentRow[]>([]);
   const [dirtyCells, setDirtyCells] = useState<Record<string, number | null>>({});
   const [extraSubjectId, setExtraSubjectId] = useState<number>(0);
 
-  // Transcript / Single Student Report Card state
   const [selectedStudentId, setSelectedStudentId] = useState<number>(0);
   const [reportCard, setReportCard] = useState<StudentReportCard | null>(null);
 
@@ -122,12 +120,12 @@ export default function GradesView() {
 
   const currentStudent = students.find(s => s.id === selectedStudentId);
 
-  const handleCellChange = (studentId: number, subjectId: number, rawValue: string) => {
+  const handleCellChange = (studentId: number, subjectId: number, rawValue: string, maxAllowed: number) => {
     const key = `${studentId}:${subjectId}`;
     let parsed: number | null = null;
     if (rawValue.trim() !== '') {
       const n = parseFloat(rawValue);
-      parsed = isNaN(n) ? null : Math.min(100, Math.max(0, Math.round(n * 100) / 100));
+      parsed = isNaN(n) ? null : Math.min(maxAllowed, Math.max(0, Math.round(n * 100) / 100));
     }
     setDirtyCells(prev => ({ ...prev, [key]: parsed }));
     setSheetRows(prev =>
@@ -148,7 +146,8 @@ export default function GradesView() {
         subjectId: subj.id,
         code: subj.code,
         khmerName: subj.khmerName,
-        englishName: subj.englishName
+        englishName: subj.englishName,
+        maxScore: 50
       }
     ]);
   };
@@ -202,7 +201,6 @@ export default function GradesView() {
     return <div className="py-16 text-center text-sm text-slate-400">Loading student grades from database...</div>;
   }
 
-  // Filter rows by student search and compute live total, average & rank
   const filteredRows = sheetRows.filter(r => {
     if (!studentSearch.trim()) return true;
     const q = studentSearch.toLowerCase();
@@ -214,12 +212,23 @@ export default function GradesView() {
     );
   });
 
-  const computedStatsByStudent = new Map<number, { total: number; count: number; avg: number; rank: number }>();
+  const computedStatsByStudent = new Map<number, { total: number; totalMax: number; count: number; avg: number; rank: number }>();
   const rankedList = sheetRows.map(row => {
-    const vals = Object.values(row.scores).filter((v): v is number => v !== null && v !== undefined);
-    const total = vals.reduce((a, b) => a + b, 0);
-    const avg = vals.length > 0 ? total / vals.length : 0;
-    return { studentId: row.studentId, total, count: vals.length, avg };
+    let total = 0;
+    let totalMax = 0;
+    let count = 0;
+    Object.entries(row.scores).forEach(([subIdStr, val]) => {
+      if (val !== null && val !== undefined) {
+        const subId = Number(subIdStr);
+        const subjFallback = sheetSubjects.find(s => s.subjectId === subId)?.maxScore ?? 100;
+        const maxVal = row.maxScores?.[subId] ?? subjFallback;
+        total += val;
+        totalMax += maxVal;
+        count++;
+      }
+    });
+    const avg = totalMax > 0 ? (total / totalMax) * 100 : 0;
+    return { studentId: row.studentId, total, totalMax, count, avg };
   }).sort((a, b) => b.avg - a.avg);
 
   rankedList.forEach((item, idx) => {
@@ -286,8 +295,30 @@ export default function GradesView() {
       )}
 
       {activeTab === 'grading' ? (
-        /* STUDENT NAMES x SUBJECTS SCORE MATRIX (SAVES TO SQLITE) */
-        <div className="space-y-5">
+        /* STUDENT NAMES x SUBJECTS SCORE MATRIX (MOEYS MAX SCORES + SQLITE) */
+        <div className="space-y-4">
+          {/* Official MoEYS Grades 7-12 Scoring Standard Banner */}
+          <div className="rounded-2xl border border-blue-200 bg-gradient-to-r from-blue-50 via-indigo-50/70 to-emerald-50/60 p-4 text-xs shadow-xs">
+            <div className="flex flex-wrap items-center gap-2 font-bold text-slate-900 mb-1.5">
+              <ShieldCheck className="h-4 w-4 text-blue-700 shrink-0" />
+              <span>គោលការណ៍កំណត់ពិន្ទុអតិបរមា និងនិទ្ទេសតាមក្រសួងអប់រំ យុវជន និងកីឡា (ថ្នាក់ទី ៧ ដល់ ទី១២)</span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2 text-[11px] text-slate-700">
+              <div className="rounded-lg bg-white/80 px-2.5 py-1.5 border border-blue-100">
+                <strong className="text-blue-800">ទី៧–ទី៨ (អនុវិទ្យាល័យ):</strong> ខ្មែរ/គណិត <strong>/100</strong> • វិទ្យាសាស្ត្រ/សង្គម/អង់គ្លេស/បំណិន <strong>/50</strong>
+              </div>
+              <div className="rounded-lg bg-white/80 px-2.5 py-1.5 border border-indigo-100">
+                <strong className="text-indigo-800">ទី៩ (ឌីប្លូម):</strong> ខ្មែរ/គណិត <strong>/100</strong> • វិទ្យាសាស្ត្រ/សិក្សាសង្គម <strong>/75</strong> • ជីវ/អង់គ្លេស <strong>/50</strong>
+              </div>
+              <div className="rounded-lg bg-white/80 px-2.5 py-1.5 border border-emerald-100">
+                <strong className="text-emerald-800">ទី១១–១២ វិទ្យាសាស្ត្រ (បាក់ឌុប):</strong> គណិត <strong>/125</strong> • រូប/គីមី/ជីវ/ខ្មែរ <strong>/75</strong> • ប្រវត្តិ/អង់គ្លេស <strong>/50</strong>
+              </div>
+              <div className="rounded-lg bg-white/80 px-2.5 py-1.5 border border-amber-100">
+                <strong className="text-amber-800">ទី១១–១២ សង្គម (បាក់ឌុប):</strong> ខ្មែរ <strong>/125</strong> • ប្រវត្តិ/ភូមិ/ពលរដ្ឋ/គណិត <strong>/75</strong> • ផែនដី/អង់គ្លេស <strong>/50</strong>
+              </div>
+            </div>
+          </div>
+
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
             <div className="flex flex-wrap items-center gap-3">
               <div>
@@ -358,7 +389,6 @@ export default function GradesView() {
             </div>
           </div>
 
-          {/* Student Rows x Subject Columns Score Matrix */}
           <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs text-slate-700 border-collapse">
@@ -380,13 +410,16 @@ export default function GradesView() {
                         <div className="font-bold text-white leading-tight mt-0.5 line-clamp-2">
                           {subj.khmerName.replace(/\s*\([^)]*\)\s*/g, '').trim()}
                         </div>
+                        <div className="mt-1 inline-block rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-black text-amber-300">
+                          /{subj.maxScore}
+                        </div>
                       </th>
                     ))}
                     <th className="px-3 py-3.5 text-center border-r border-slate-700 bg-slate-800 whitespace-nowrap">
-                      {locale === 'km' ? 'សរុប' : 'Total'}
+                      {locale === 'km' ? 'ពិន្ទុសរុប' : 'Total'}
                     </th>
                     <th className="px-3 py-3.5 text-center border-r border-slate-700 bg-slate-800 whitespace-nowrap">
-                      {locale === 'km' ? 'មធ្យម' : 'Avg'}
+                      {locale === 'km' ? 'មធ្យម (%)' : 'Avg (%)'}
                     </th>
                     <th className="px-3 py-3.5 text-center border-r border-slate-700 bg-slate-800 whitespace-nowrap">
                       {locale === 'km' ? 'និទ្ទេស' : 'Grade'}
@@ -410,7 +443,7 @@ export default function GradesView() {
                     </tr>
                   ) : (
                     filteredRows.map((row, idx) => {
-                      const stats = computedStatsByStudent.get(row.studentId) || { total: 0, count: 0, avg: 0, rank: idx + 1 };
+                      const stats = computedStatsByStudent.get(row.studentId) || { total: 0, totalMax: 0, count: 0, avg: 0, rank: idx + 1 };
                       const rowGrade = calculateHighSchoolGrade(stats.avg);
                       return (
                         <tr key={row.studentId} className="hover:bg-blue-50/30 transition-colors">
@@ -429,42 +462,47 @@ export default function GradesView() {
                             </div>
                           </td>
                           {sheetSubjects.map(subj => {
+                            const cellMax = row.maxScores?.[subj.subjectId] ?? subj.maxScore ?? 100;
                             const val = row.scores[subj.subjectId];
                             const hasScore = val !== null && val !== undefined;
                             const isDirty = Object.prototype.hasOwnProperty.call(dirtyCells, `${row.studentId}:${subj.subjectId}`);
-                            const mention = hasScore ? calculateHighSchoolGrade(val) : null;
+                            const pct = hasScore && cellMax > 0 ? (val / cellMax) * 100 : 0;
+                            const mention = hasScore ? calculateHighSchoolGrade(pct) : null;
                             return (
                               <td
                                 key={subj.subjectId}
                                 className={`px-2 py-2.5 text-center border-r border-slate-200 ${isDirty ? 'bg-amber-50/70' : ''}`}
                               >
-                                <input
-                                  type="number"
-                                  min="0"
-                                  max="100"
-                                  step="0.5"
-                                  placeholder="—"
-                                  value={hasScore ? val : ''}
-                                  onChange={e => handleCellChange(row.studentId, subj.subjectId, e.target.value)}
-                                  className={`w-16 rounded-lg border px-2 py-1.5 text-center text-xs font-bold focus:border-blue-500 focus:outline-none ${
-                                    isDirty ? 'border-amber-400 bg-white' : 'border-slate-200 bg-slate-50/50'
-                                  }`}
-                                />
-                                {mention && (
-                                  <div className="mt-1">
-                                    <span className={`inline-block rounded-full border px-1.5 py-0 text-[10px] font-bold ${mention.color}`}>
-                                      {mention.mention}
-                                    </span>
+                                <div className="flex flex-col items-center">
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    max={cellMax}
+                                    step="0.5"
+                                    placeholder={`/${cellMax}`}
+                                    value={hasScore ? val : ''}
+                                    onChange={e => handleCellChange(row.studentId, subj.subjectId, e.target.value, cellMax)}
+                                    className={`w-16 rounded-lg border px-2 py-1.5 text-center text-xs font-bold focus:border-blue-500 focus:outline-none ${
+                                      isDirty ? 'border-amber-400 bg-white' : 'border-slate-200 bg-slate-50/50'
+                                    }`}
+                                  />
+                                  <div className="mt-1 flex items-center gap-1">
+                                    <span className="text-[10px] text-slate-400 font-semibold">/{cellMax}</span>
+                                    {mention && (
+                                      <span className={`inline-block rounded-full border px-1.5 py-0 text-[10px] font-bold ${mention.color}`}>
+                                        {mention.mention}
+                                      </span>
+                                    )}
                                   </div>
-                                )}
+                                </div>
                               </td>
                             );
                           })}
-                          <td className="px-3 py-3 text-center font-black text-slate-900 border-r border-slate-200 bg-slate-50/60">
-                            {stats.count > 0 ? stats.total.toFixed(1).replace(/\.0$/, '') : '—'}
+                          <td className="px-3 py-3 text-center font-black text-slate-900 border-r border-slate-200 bg-slate-50/60 whitespace-nowrap">
+                            {stats.count > 0 ? `${stats.total.toFixed(1).replace(/\.0$/, '')} / ${stats.totalMax}` : '—'}
                           </td>
                           <td className="px-3 py-3 text-center font-black text-blue-700 border-r border-slate-200 bg-slate-50/60">
-                            {stats.count > 0 ? stats.avg.toFixed(2) : '—'}
+                            {stats.count > 0 ? `${stats.avg.toFixed(1)}%` : '—'}
                           </td>
                           <td className="px-3 py-3 text-center border-r border-slate-200 bg-slate-50/60">
                             {stats.count > 0 ? (
@@ -548,10 +586,16 @@ export default function GradesView() {
                 </button>
               </div>
 
-              <div className="mt-4 grid grid-cols-2 gap-3 text-xs">
+              <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                 <div className="rounded-xl bg-slate-50 p-3 border border-slate-100">
                   <span className="text-slate-400 font-medium">ថ្នាក់រៀន (Class):</span>
                   <div className="font-bold text-blue-600 mt-0.5">{reportCard?.className || currentStudent.currentClassName || '—'}</div>
+                </div>
+                <div className="rounded-xl bg-slate-50 p-3 border border-slate-100">
+                  <span className="text-slate-400 font-medium">ពិន្ទុសរុប (MoEYS Scale):</span>
+                  <div className="font-bold text-slate-900 mt-0.5">
+                    {reportCard ? `${reportCard.totalScore} / ${reportCard.totalMaxScore}` : '—'}
+                  </div>
                 </div>
                 <div className="rounded-xl bg-slate-50 p-3 border border-slate-100">
                   <span className="text-slate-400 font-medium">វត្តមានសរុប (Attendance):</span>
@@ -560,6 +604,11 @@ export default function GradesView() {
                   </div>
                 </div>
               </div>
+              {reportCard?.gradingRuleLabel && (
+                <div className="mt-3 rounded-xl bg-blue-50/70 border border-blue-100 px-3 py-2 text-[11px] font-semibold text-blue-800">
+                  📘 {reportCard.gradingRuleLabel}
+                </div>
+              )}
             </div>
 
             <div className="rounded-2xl border border-slate-200/80 bg-gradient-to-br from-white to-blue-50/50 p-6 shadow-sm flex flex-col justify-between">
@@ -582,8 +631,8 @@ export default function GradesView() {
 
               <div className="mt-6 pt-4 border-t border-slate-200/60">
                 <div className="flex items-center justify-between text-xs font-bold mb-1.5">
-                  <span className="text-slate-700">មធ្យមភាគពិន្ទុទូទៅ</span>
-                  <span className="text-blue-600 text-sm font-black">{averageScore.toFixed(2)} / 100</span>
+                  <span className="text-slate-700">ភាគរយមធ្យមភាគ (MoEYS)</span>
+                  <span className="text-blue-600 text-sm font-black">{averageScore.toFixed(2)}%</span>
                 </div>
                 <div className="h-3 w-full rounded-full bg-slate-200 overflow-hidden">
                   <div style={{ width: `${Math.min(100, averageScore)}%` }} className="h-full rounded-full bg-gradient-to-r from-blue-600 to-indigo-600 transition-all duration-500" />
@@ -603,7 +652,7 @@ export default function GradesView() {
                   <tr>
                     <th className="px-6 py-4">កូដ</th>
                     <th className="px-6 py-4">មុខវិជ្ជា</th>
-                    <th className="px-6 py-4 text-center">ពិន្ទុ (/100)</th>
+                    <th className="px-6 py-4 text-center">ពិន្ទុ / អតិបរមា</th>
                     <th className="px-6 py-4 text-center">និទ្ទេស</th>
                     <th className="px-6 py-4 text-right">ការវាយតម្លៃ</th>
                   </tr>
@@ -617,7 +666,8 @@ export default function GradesView() {
                     </tr>
                   ) : (
                     scoresList.map((c) => {
-                      const g = calculateHighSchoolGrade(c.score);
+                      const pct = c.maxScore > 0 ? (c.score / c.maxScore) * 100 : 0;
+                      const g = calculateHighSchoolGrade(pct);
                       return (
                         <tr key={c.subjectId} className="hover:bg-slate-50">
                           <td className="px-6 py-4 font-mono font-bold text-blue-600 text-xs">{c.subjectCode}</td>
@@ -625,7 +675,9 @@ export default function GradesView() {
                             <div className="font-bold text-slate-900">{c.subjectNameKhmer}</div>
                             <div className="text-xs text-slate-400">{c.subjectNameEnglish}</div>
                           </td>
-                          <td className="px-6 py-4 text-center font-bold text-slate-900">{c.score}</td>
+                          <td className="px-6 py-4 text-center font-bold text-slate-900">
+                            {c.score} <span className="text-xs font-semibold text-slate-400">/ {c.maxScore}</span>
+                          </td>
                           <td className="px-6 py-4 text-center">
                             <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-bold ${g.color}`}>{g.mention}</span>
                           </td>
@@ -672,19 +724,20 @@ export default function GradesView() {
                   <tr>
                     <th className="p-3">ល.រ</th>
                     <th className="p-3">មុខវិជ្ជា (Subject)</th>
-                    <th className="p-3 text-center">ពិន្ទុ (/100)</th>
+                    <th className="p-3 text-center">ពិន្ទុ / អតិបរមា</th>
                     <th className="p-3 text-center">និទ្ទេស</th>
                     <th className="p-3">ការវាយតម្លៃ</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
                   {scoresList.map((course, idx) => {
-                    const g = calculateHighSchoolGrade(course.score);
+                    const pct = course.maxScore > 0 ? (course.score / course.maxScore) * 100 : 0;
+                    const g = calculateHighSchoolGrade(pct);
                     return (
                       <tr key={course.subjectId}>
                         <td className="p-3 text-slate-400 font-mono">{idx + 1}</td>
                         <td className="p-3 font-semibold text-slate-900">{course.subjectNameKhmer}</td>
-                        <td className="p-3 text-center font-bold text-slate-900">{course.score}</td>
+                        <td className="p-3 text-center font-bold text-slate-900">{course.score} / {course.maxScore}</td>
                         <td className="p-3 text-center font-bold text-blue-900">{g.mention}</td>
                         <td className="p-3 text-slate-700 font-medium">{g.mentionKhmer}</td>
                       </tr>
@@ -696,8 +749,10 @@ export default function GradesView() {
 
             <div className="mt-5 grid grid-cols-3 gap-3 text-center text-xs">
               <div className="rounded-xl bg-blue-50 p-3.5 border border-blue-200">
-                <span className="text-blue-700 font-bold">មធ្យមភាគ</span>
-                <div className="text-2xl font-black text-blue-950 mt-1">{averageScore.toFixed(2)} / 100</div>
+                <span className="text-blue-700 font-bold">ពិន្ទុសរុប & មធ្យម</span>
+                <div className="text-xl font-black text-blue-950 mt-1">
+                  {reportCard?.totalScore ?? 0}/{reportCard?.totalMaxScore ?? 0} ({averageScore.toFixed(1)}%)
+                </div>
               </div>
               <div className="rounded-xl bg-emerald-50 p-3.5 border border-emerald-200">
                 <span className="text-emerald-700 font-bold">ចំណាត់ថ្នាក់</span>

@@ -835,7 +835,7 @@ public static class DbInitializer
                             AcademicYearId = academicYear.Id,
                             TermId = term1?.Id,
                             ExamDate = DateTime.UtcNow.AddDays(-5),
-                            MaximumScore = 100m,
+                            MaximumScore = School.Application.Services.MoeysGradingRules.GetMaxScore(cls, subj.Code),
                             WeightPercentage = 100m,
                             IsPublished = true
                         };

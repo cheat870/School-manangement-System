@@ -241,6 +241,8 @@ export interface StudentReportCard {
   academicYear: string;
   subjectGrades: SubjectGradeSummary[];
   totalScore: number;
+  totalMaxScore: number;
+  gradingRuleLabel: string;
   averageScore: number;
   overallGrade: string;
   classRank: number;
@@ -254,6 +256,7 @@ export interface ClassSheetSubject {
   code: string;
   khmerName: string;
   englishName?: string;
+  maxScore: number;
 }
 
 export interface ClassSheetStudentRow {
@@ -265,6 +268,7 @@ export interface ClassSheetStudentRow {
   className: string;
   gradeLevel?: string;
   scores: Record<number, number | null>;
+  maxScores: Record<number, number>;
 }
 
 export interface ClassScoreSheet {
