@@ -1,7 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
+import { api } from '@/lib/api';
+import { Student, SchoolClass, Subject, TimetableSlot } from '@/lib/types';
 import {
   CalendarDays,
   Clock,
@@ -112,10 +114,10 @@ const mockBuildings: CampusBuilding[] = [
     locationEnglish: 'Central Campus, Facing Hun Sen Central Library',
     directionsKhmer: 'ចូលតាមច្រកទ្វារធំទី ១ (មហាវិថីសហព័ន្ធរុស្ស៊ី) ដើរត្រង់ ៦០ ម៉ែត្រ អគារ A ស្ថិតនៅខាងស្តាំដៃ',
     directionsEnglish: 'Enter through Main Gate 1 (Russian Blvd), walk straight 60m; Building A is on the right hand side.',
-    descriptionKhmer: 'អគារប្រវត្តិសាស្ត្រស្នូលនៃសាកលវិទ្យាល័យភូមិន្ទភ្នំពេញ បំពាក់ដោយសាលបង្រៀនធំៗ ការិយាល័យព្រឹទ្ធបុរស និងមន្ទីរពិសោធន៍រូបវិទ្យា/គីមីវិទ្យា។',
-    descriptionEnglish: 'Flagship historic academic hall of RUPP, featuring lecture amphitheaters, Dean of Science office, and specialized science laboratories.',
-    amenitiesKhmer: ['ម៉ាស៊ីនត្រជាក់គ្រប់បន្ទប់', 'ម៉ាស៊ីនបញ្ចាំងស្លាយ 4K Laser', 'វ៉ាយហ្វាយ RUPP-Student', 'ជណ្តើរយន្ត & ផ្លូវរទេះជនពិការ', 'ប្រព័ន្ធសំឡេងឥតខ្សែ', 'ចំណតយានយន្តម្លប់'],
-    amenitiesEnglish: ['All Rooms Air-Conditioned', '4K Laser Projectors', 'High-Speed RUPP-Student Wi-Fi', 'Elevator & Wheelchair Access', 'Wireless Microphones', 'Covered Parking Area'],
+    descriptionKhmer: 'អគារប្រវត្តិសាស្ត្រស្នូលនៃវិទ្យាល័យ បំពាក់ដោយសាលបង្រៀន ការិយាល័យនាយក និងមន្ទីរពិសោធន៍រូបវិទ្យា/គីមីវិទ្យា។',
+    descriptionEnglish: 'Flagship historic academic hall of High School, featuring classrooms, Principal office, and science laboratories.',
+    amenitiesKhmer: ['ម៉ាស៊ីនត្រជាក់គ្រប់បន្ទប់', 'ម៉ាស៊ីនបញ្ចាំងស្លាយ Laser', 'វ៉ាយហ្វាយ Student-WiFi', 'ជណ្តើរយន្ត & ផ្លូវរទេះជនពិការ', 'ប្រព័ន្ធសំឡេងឥតខ្សែ', 'ចំណតយានយន្តម្លប់'],
+    amenitiesEnglish: ['All Rooms Air-Conditioned', 'Laser Projectors', 'High-Speed School Wi-Fi', 'Elevator & Wheelchair Access', 'Wireless Microphones', 'Covered Parking Area'],
     officesKhmer: ['ការិយាល័យព្រឹទ្ធបុរសមហាវិទ្យាល័យវិទ្យាសាស្ត្រ (ជាន់ទី ១)', 'ការិយាល័យកិច្ចការនិស្សិត & អន្តរជាតិ (ជាន់ទី ២)', 'ដេប៉ាតឺម៉ង់គណិតវិទ្យា (ជាន់ទី ៣)'],
     officesEnglish: ['Dean of Science Office (1st Floor)', 'Student & International Affairs (2nd Floor)', 'Department of Mathematics (3rd Floor)'],
     rooms: [
@@ -141,7 +143,7 @@ const mockBuildings: CampusBuilding[] = [
     amenitiesKhmer: ['Smart Board អន្តរកម្ម 85 អ៊ីញ', 'ខ្សែកាប្លិ៍អុបទិក Gigabit LAN', 'មន្ទីរពិសោធន៍ Robotics & IoT', 'បន្ទប់ 3D Printing Maker Space', 'ម៉ាស៊ីនត្រជាក់ Inverter Eco', 'ភ្លើងសង្គ្រោះបន្ទាន់ UPS'],
     amenitiesEnglish: ['85-inch Interactive Smartboards', 'Gigabit Fiber LAN to Every Desk', 'Robotics & IoT Laboratory', '3D Printing Maker Space', 'Eco Inverter AC', 'Dedicated UPS Power Backup'],
     officesKhmer: ['ដេប៉ាតឺម៉ង់វិស្វកម្មទូរគមនាគមន៍ & បណ្តាញ (ជាន់ទី ២)', 'មន្ទីរពិសោធន៍ Cloud & Cybersecurity (ជាន់ទី ៣)', 'មជ្ឈមណ្ឌល FabLab / Maker Space (ជាន់ទី ៤)'],
-    officesEnglish: ['Telecom & Network Engineering Dept (2nd Floor)', 'Cloud & Cybersecurity Research Lab (3rd Floor)', 'RUPP FabLab / Maker Space (4th Floor)'],
+    officesEnglish: ['Telecom & Network Engineering Dept (2nd Floor)', 'Cloud & Cybersecurity Research Lab (3rd Floor)', 'High School STEM Maker Space (4th Floor)'],
     rooms: [
       { code: 'STEM-201', floor: 'ជាន់ទី ២ (Floor 2)', floorNum: 2, capacity: 45, type: 'Smart', features: ['Smart Interactive Display', 'AC', 'Optical LAN', 'Collaboration Pods'] },
       { code: 'STEM-305', floor: 'ជាន់ទី ៣ (Floor 3)', floorNum: 3, capacity: 40, type: 'Lab', features: ['IoT Workbench', 'AC', 'Oscilloscopes', 'Soldering Stations'] },
@@ -156,12 +158,12 @@ const mockBuildings: CampusBuilding[] = [
     badge: 'អគារ Lab',
     floorsCount: 3,
     totalRooms: 8,
-    locationKhmer: 'ស្លាបខាងជើងបរិវេណសាលា ជិតអាហារដ្ឋាននិស្សិត',
-    locationEnglish: 'North Wing Campus, Adjacent to University Cafeteria',
+    locationKhmer: 'ស្លាបខាងជើងបរិវេណសាលា ជិតអាហារដ្ឋានសិស្ស',
+    locationEnglish: 'North Wing Campus, Adjacent to School Cafeteria',
     directionsKhmer: 'ចូលតាមច្រកទ្វារទី ១ ដើរកាត់ខាងស្តាំបណ្ណាល័យ អគារព័ណ៌សខៀវ ២ ជាន់កន្លះ',
     directionsEnglish: 'Enter Gate 1, walk past the library on the right; white & cyan 3-storey building.',
-    descriptionKhmer: 'មជ្ឈមណ្ឌលកុំព្យូទ័រធំបំផុតរបស់ RUPP មានកុំព្យូទ័រ Workstation ជាង 280 គ្រឿង បំពាក់ Dual GPU សម្រាប់ AI, Data Science និង Mobile Development។',
-    descriptionEnglish: 'RUPP premier computing facility with 280+ high-end workstations equipped with dedicated GPUs for AI, Data Science, and Mobile Engineering.',
+    descriptionKhmer: 'មជ្ឈមណ្ឌលកុំព្យូទ័រធំបំផុតរបស់វិទ្យាល័យ មានកុំព្យូទ័រ Workstation ជាង 120 គ្រឿង បំពាក់សម្រាប់ពិសោធន៍ ICT, Data Science និង Programming។',
+    descriptionEnglish: 'High school computing facility with 120+ modern workstations equipped for ICT, Robotics, and Programming.',
     amenitiesKhmer: ['Workstation Core i9 / RTX 4070 (Dual Boot)', 'បន្ទប់កុំព្យូទ័រ Apple M3 Mac Studio', 'ម៉ាស៊ីនត្រជាក់ឧស្សាហកម្ម ២៤/៧', 'ព្រីន & ស្កេនឯកសារឥតគិតថ្លៃសម្រាប់និស្សិត', 'ម៉ាស៊ីនមេ Server NOC ក្នុងអគារ', 'ប្រព័ន្ធការពារមេរោគ Enterprise'],
     amenitiesEnglish: ['Core i9 Workstations with Dedicated GPUs', 'Apple Silicon M3 Mac Studio Lab', 'Industrial 24/7 Climate Control', 'Free Student Print & Scan Station', 'Campus NOC & Server Room', 'Enterprise Network Firewall'],
     officesKhmer: ['ការិយាល័យដេប៉ាតឺម៉ង់វិទ្យាសាស្ត្រកុំព្យូទ័រ (ជាន់ទី ១)', 'មជ្ឈមណ្ឌលព័ត៌មានវិទ្យា & IT Helpdesk (ជាន់ទី ១)', 'មន្ទីរពិសោធន៍ AI & Big Data (ជាន់ទី ២)'],
@@ -649,13 +651,38 @@ const mockStudentsList: StudentScheduleProfile[] = [
   }
 ];
 
+const DAY_NUM_MAP: Record<number, 'Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri' | 'Sat'> = {
+  1: 'Mon',
+  2: 'Tue',
+  3: 'Wed',
+  4: 'Thu',
+  5: 'Fri',
+  6: 'Sat'
+};
+
+const SLOT_COLORS = [
+  'from-blue-600 to-indigo-600',
+  'from-emerald-600 to-teal-600',
+  'from-purple-600 to-pink-600',
+  'from-amber-600 to-orange-600',
+  'from-cyan-600 to-blue-600',
+  'from-rose-600 to-red-600'
+];
+
 export default function StudentScheduleView() {
   const { t, locale } = useLanguage();
 
+  // Live database state
+  const [dbStudents, setDbStudents] = useState<Student[]>([]);
+  const [dbClasses, setDbClasses] = useState<SchoolClass[]>([]);
+  const [dbSubjects, setDbSubjects] = useState<Subject[]>([]);
+  const [dbSlots, setDbSlots] = useState<TimetableSlot[]>([]);
+  const [loadingDb, setLoadingDb] = useState<boolean>(true);
+
   // Active student state
-  const [selectedStudentId, setSelectedStudentId] = useState<string>('1');
+  const [selectedStudentId, setSelectedStudentId] = useState<string>('');
   const [viewMode, setViewMode] = useState<'weekly' | 'daily' | 'buildings' | 'map'>('weekly');
-  const [selectedDay, setSelectedDay] = useState<'Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri'>('Mon');
+  const [selectedDay, setSelectedDay] = useState<'Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri' | 'Sat'>('Mon');
 
   // Search & Filter in buildings directory
   const [buildingSearch, setBuildingSearch] = useState<string>('');
@@ -677,35 +704,170 @@ export default function StudentScheduleView() {
   const [selectedBuildingDetail, setSelectedBuildingDetail] = useState<CampusBuilding | null>(null);
   const [isPrintSlipOpen, setIsPrintSlipOpen] = useState<boolean>(false);
 
-  // Active student object
-  const currentStudent = mockStudentsList.find(s => s.studentId === selectedStudentId) || mockStudentsList[0];
-  
-  // Resolve schedule (if empty, fallback to CS-Y3-M1)
-  const activeSchedule: LectureSession[] = currentStudent.schedule.length > 0 
-    ? currentStudent.schedule 
-    : mockStudentsList[0].schedule;
+  useEffect(() => {
+    async function loadInitial() {
+      setLoadingDb(true);
+      const [stuRes, clsRes, subRes] = await Promise.all([
+        api.getStudents(),
+        api.getClasses(),
+        api.getSubjects()
+      ]);
+      if (stuRes.success && stuRes.data) {
+        setDbStudents(stuRes.data.items);
+        if (stuRes.data.items.length > 0) {
+          setSelectedStudentId(String(stuRes.data.items[0].id));
+        }
+      }
+      if (clsRes.success && clsRes.data) setDbClasses(clsRes.data);
+      if (subRes.success && subRes.data) setDbSubjects(subRes.data);
+      setLoadingDb(false);
+    }
+    loadInitial();
+  }, []);
+
+  const activeDbStudent =
+    dbStudents.find(s => String(s.id) === selectedStudentId) || dbStudents[0];
+
+  const activeDbClass =
+    dbClasses.find(c => c.id === activeDbStudent?.currentClassId) ||
+    dbClasses.find(c => c.name === activeDbStudent?.currentClassName) ||
+    dbClasses[0];
+
+  useEffect(() => {
+    async function loadSlots() {
+      if (!activeDbClass?.id) {
+        setDbSlots([]);
+        return;
+      }
+      const res = await api.getTimetable(activeDbClass.id);
+      if (res.success && res.data) {
+        setDbSlots(res.data);
+      } else {
+        setDbSlots([]);
+      }
+    }
+    loadSlots();
+  }, [activeDbClass?.id]);
+
+  // Build LectureSession list strictly from DB TimetableSlots
+  const activeSchedule: LectureSession[] = dbSlots.map((slot, idx) => {
+    const matchedSubject = dbSubjects.find(
+      sub =>
+        sub.khmerName === slot.subjectName ||
+        sub.englishName === slot.subjectName ||
+        slot.subjectName.includes(sub.khmerName)
+    );
+    const roomStr = slot.room || activeDbClass?.roomNumber || 'Hall-101';
+    let bldCode = 'BLD-A';
+    if (roomStr.toLowerCase().includes('lab')) bldCode = 'BLD-LAB';
+    else if (roomStr.toLowerCase().includes('stem')) bldCode = 'BLD-STEM';
+    else if (roomStr.toLowerCase().includes('ifl')) bldCode = 'BLD-IFL';
+    else if (roomStr.toLowerCase().includes('biz')) bldCode = 'BLD-BIZ';
+    const bld = mockBuildings.find(b => b.code === bldCode) || mockBuildings[0];
+    const dayKey = DAY_NUM_MAP[Number(slot.dayOfWeek)] || 'Mon';
+
+    return {
+      id: String(slot.id),
+      dayOfWeek: dayKey,
+      startTime: slot.startTime,
+      endTime: slot.endTime,
+      courseCode: matchedSubject?.code || `SUB-${idx + 1}`,
+      courseKhmer: matchedSubject?.khmerName || slot.subjectName,
+      courseEnglish: matchedSubject?.englishName || slot.subjectName,
+      credits: matchedSubject?.creditHours ?? 2,
+      lecturerKhmer: slot.teacherName || 'គ្រូបង្រៀនប្រចាំមុខវិជ្ជា',
+      lecturerEnglish: slot.teacherName || 'Subject Teacher',
+      roomCode: roomStr,
+      buildingCode: bld.code,
+      buildingNameKhmer: bld.nameKhmer,
+      buildingNameEnglish: bld.nameEnglish,
+      floorKhmer: 'ជាន់ផ្ទាល់ដី / ជាន់ទី១',
+      floorEnglish: 'Ground / 1st Floor',
+      color: SLOT_COLORS[idx % SLOT_COLORS.length],
+      isLab: roomStr.toLowerCase().includes('lab')
+    };
+  });
+
+  const isLowerSec =
+    (activeDbClass?.gradeLevel || activeDbStudent?.currentGradeLevel || '').includes('អនុវិទ្យាល័យ') ||
+    /^[789]/.test(activeDbClass?.name || activeDbStudent?.currentClassName || '');
+
+  const currentStudent: StudentScheduleProfile = {
+    studentId: activeDbStudent ? String(activeDbStudent.id) : '0',
+    admissionNo: activeDbStudent?.admissionNumber || '—',
+    nameKhmer: activeDbStudent?.khmerName || (loadingDb ? 'កំពុងទាញយក...' : 'មិនទាន់មានសិស្ស'),
+    nameEnglish: activeDbStudent?.englishName || 'Secondary Student',
+    avatarUrl: activeDbStudent?.photoUrl || '',
+    cohort: activeDbClass?.name || activeDbStudent?.currentClassName || '—',
+    majorKhmer: activeDbClass?.gradeLevel || activeDbStudent?.currentGradeLevel || 'មធ្យមសិក្សាទុតិយភូមិ (Grades 7-12)',
+    majorEnglish: isLowerSec ? 'Lower Secondary (Grades 7-9)' : 'Upper Secondary (Grades 10-12)',
+    facultyKhmer: isLowerSec ? 'អនុវិទ្យាល័យ (ថ្នាក់ទី ៧-៩)' : 'វិទ្យាល័យ (ថ្នាក់ទី ១០-១២)',
+    facultyEnglish: isLowerSec ? 'Lower Secondary Education' : 'Upper Secondary Education',
+    academicYear: activeDbClass?.academicYearName || '2025-2026',
+    termKhmer: 'កម្មវិធីសិក្សារដ្ឋ (MoEYS)',
+    termEnglish: 'Public Secondary Curriculum',
+    advisorKhmer: activeDbClass?.homeroomTeacherName || 'គ្រូបន្ទុកថ្នាក់',
+    advisorEnglish: activeDbClass?.homeroomTeacherName || 'Homeroom Teacher',
+    totalCredits: activeSchedule.reduce((sum, s) => sum + s.credits, 0),
+    schedule: activeSchedule
+  };
 
   // Filter lectures for selected day in Daily Agenda
   const dailyLectures = activeSchedule
     .filter(s => s.dayOfWeek === selectedDay)
     .sort((a, b) => a.startTime.localeCompare(b.startTime));
 
-  // Time slots for weekly timetable
-  const timeSlots = [
-    { start: '07:30', end: '09:00', label: '07:30 - 09:00', session: 'Morning 1' },
-    { start: '09:15', end: '10:45', label: '09:15 - 10:45', session: 'Morning 2' },
-    { start: '10:45', end: '13:30', label: '10:45 - 13:30', session: 'Lunch Break', isBreak: true },
-    { start: '13:30', end: '15:00', label: '13:30 - 15:00', session: 'Afternoon 1' },
-    { start: '15:15', end: '16:45', label: '15:15 - 16:45', session: 'Afternoon 2' }
-  ];
+  // Build time slots dynamically from DB timetable entries
+  const distinctSlotPairs = Array.from(
+    new Map(
+      activeSchedule.map(s => [
+        `${s.startTime}|${s.endTime}`,
+        { start: s.startTime, end: s.endTime }
+      ])
+    ).values()
+  ).sort((a, b) => a.start.localeCompare(b.start));
 
-  const daysList: { key: 'Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri'; km: string; en: string }[] = [
+  const timeSlots: { start: string; end: string; label: string; session: string; isBreak?: boolean }[] = [];
+  if (distinctSlotPairs.length === 0) {
+    timeSlots.push(
+      { start: '07:00', end: '08:40', label: '07:00 - 08:40', session: 'Morning 1' },
+      { start: '08:50', end: '10:30', label: '08:50 - 10:30', session: 'Morning 2' },
+      { start: '11:30', end: '13:30', label: '11:30 - 13:30', session: 'Lunch Break', isBreak: true },
+      { start: '14:00', end: '15:40', label: '14:00 - 15:40', session: 'Afternoon 1' }
+    );
+  } else {
+    let insertedBreak = false;
+    distinctSlotPairs.forEach((pair, index) => {
+      if (!insertedBreak && pair.start >= '12:00' && index > 0) {
+        timeSlots.push({
+          start: '11:30',
+          end: '13:30',
+          label: '11:30 - 13:30',
+          session: 'Lunch Break',
+          isBreak: true
+        });
+        insertedBreak = true;
+      }
+      timeSlots.push({
+        start: pair.start,
+        end: pair.end,
+        label: `${pair.start} - ${pair.end}`,
+        session: pair.start < '12:00' ? 'ព្រឹក (AM)' : 'រសៀល (PM)'
+      });
+    });
+  }
+
+  const baseDays: { key: 'Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri' | 'Sat'; km: string; en: string }[] = [
     { key: 'Mon', km: 'ថ្ងៃច័ន្ទ', en: 'Monday' },
     { key: 'Tue', km: 'ថ្ងៃអង្គារ', en: 'Tuesday' },
     { key: 'Wed', km: 'ថ្ងៃពុធ', en: 'Wednesday' },
     { key: 'Thu', km: 'ថ្ងៃព្រហស្បតិ៍', en: 'Thursday' },
     { key: 'Fri', km: 'ថ្ងៃសុក្រ', en: 'Friday' }
   ];
+  const hasSaturday = activeSchedule.some(s => s.dayOfWeek === 'Sat');
+  const daysList = hasSaturday
+    ? [...baseDays, { key: 'Sat' as const, km: 'ថ្ងៃសៅរ៍', en: 'Saturday' }]
+    : baseDays;
 
   // Helper to open room modal
   const handleOpenRoomModal = (roomCode: string, buildingCode: string) => {
@@ -728,6 +890,14 @@ export default function StudentScheduleView() {
     return matchesFilter && matchesSearch;
   });
 
+  const avatarInitials =
+    currentStudent.nameEnglish
+      .split(' ')
+      .filter(Boolean)
+      .map(n => n[0])
+      .join('')
+      .slice(0, 2) || currentStudent.nameKhmer.charAt(0);
+
   return (
     <div className="space-y-6">
       {/* HEADER & STUDENT PROFILE HERO */}
@@ -739,9 +909,17 @@ export default function StudentScheduleView() {
           <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5">
             {/* Student Avatar / Badge */}
             <div className="relative flex h-18 w-18 sm:h-20 sm:w-20 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-500 p-1 shadow-lg shadow-blue-500/30">
-              <div className="flex h-full w-full items-center justify-center rounded-xl bg-slate-900/40 text-xl sm:text-2xl font-black text-white backdrop-blur-sm">
-                {currentStudent.nameEnglish.split(' ').map(n => n[0]).join('')}
-              </div>
+              {currentStudent.avatarUrl ? (
+                <img
+                  src={currentStudent.avatarUrl}
+                  alt={currentStudent.nameEnglish}
+                  className="h-full w-full rounded-xl object-cover"
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center rounded-xl bg-slate-900/40 text-xl sm:text-2xl font-black text-white backdrop-blur-sm">
+                  {avatarInitials}
+                </div>
+              )}
               <div className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500 ring-2 ring-slate-900">
                 <ShieldCheck className="h-3.5 w-3.5 text-white" />
               </div>
@@ -757,7 +935,7 @@ export default function StudentScheduleView() {
                   {currentStudent.cohort}
                 </span>
                 <span className="rounded-md bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300 border border-emerald-500/30">
-                  {locale === 'km' ? 'កំពុងសិក្សា (Active)' : 'Active Enrolled'}
+                  {locale === 'km' ? 'កំពុងសិក្សា (DB Live)' : 'Active Enrolled (DB Live)'}
                 </span>
               </div>
               <h1 className="mt-1.5 text-2xl sm:text-3xl font-black tracking-tight text-white">
@@ -772,7 +950,7 @@ export default function StudentScheduleView() {
                 <span className="text-slate-600">•</span>
                 <span>{locale === 'km' ? currentStudent.termKhmer : currentStudent.termEnglish}</span>
                 <span className="text-slate-600">•</span>
-                <span className="text-amber-400 font-semibold">{currentStudent.totalCredits} {locale === 'km' ? 'ក្រេឌីតសរុប' : 'Total Credits'}</span>
+                <span className="text-amber-400 font-semibold">{currentStudent.totalCredits} {locale === 'km' ? 'ម៉ោង/សប្តាហ៍' : 'Hours/Week'}</span>
               </p>
             </div>
           </div>
@@ -781,18 +959,22 @@ export default function StudentScheduleView() {
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex flex-col">
               <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
-                {locale === 'km' ? 'ប្តូរព័ត៌មាននិស្សិត / ជំនាញ' : 'Switch Student / Major'}
+                {locale === 'km' ? 'ប្តូរសិស្ស / ថ្នាក់រៀន (ពីមូលដ្ឋានទិន្នន័យ)' : 'Select Student (Database)'}
               </label>
               <select
                 value={selectedStudentId}
                 onChange={(e) => setSelectedStudentId(e.target.value)}
                 className="rounded-xl border border-slate-700 bg-slate-800/90 px-3.5 py-2 text-xs font-semibold text-white shadow-inner focus:border-blue-500 focus:outline-none"
               >
-                {mockStudentsList.map((stu) => (
-                  <option key={stu.studentId} value={stu.studentId}>
-                    {stu.admissionNo} - {stu.nameKhmer} ({stu.cohort})
-                  </option>
-                ))}
+                {dbStudents.length === 0 ? (
+                  <option value="">{loadingDb ? 'Loading...' : 'No students in DB'}</option>
+                ) : (
+                  dbStudents.map((stu) => (
+                    <option key={stu.id} value={String(stu.id)}>
+                      {stu.admissionNumber} - {stu.khmerName} ({stu.currentClassName || '—'})
+                    </option>
+                  ))
+                )}
               </select>
             </div>
 
@@ -841,7 +1023,7 @@ export default function StudentScheduleView() {
             }`}
           >
             <Building2 className="h-4 w-4" />
-            <span>{locale === 'km' ? 'អគារ និងបន្ទប់សិក្សា RUPP' : 'Campus Buildings & Rooms'}</span>
+            <span>{locale === 'km' ? 'អគារ និងបន្ទប់សិក្សាវិទ្យាល័យ' : 'High School Buildings & Rooms'}</span>
           </button>
 
           <button
@@ -853,7 +1035,7 @@ export default function StudentScheduleView() {
             }`}
           >
             <MapPin className="h-4 w-4" />
-            <span>{locale === 'km' ? 'ផែនទីទីតាំងអគារសាកលវិទ្យាល័យ' : 'Campus Map Locator'}</span>
+            <span>{locale === 'km' ? 'ផែនទីទីតាំងអគារវិទ្យាល័យ' : 'High School Campus Map'}</span>
           </button>
         </div>
       </div>
@@ -888,7 +1070,7 @@ export default function StudentScheduleView() {
           <div className="overflow-x-auto rounded-3xl border border-slate-200/80 bg-white shadow-sm">
             <div className="min-w-[900px]">
               {/* Header Days */}
-              <div className="grid grid-cols-6 border-b border-slate-200 bg-slate-50/80 text-center text-xs font-bold text-slate-700">
+              <div className={`grid ${daysList.length === 6 ? 'grid-cols-7' : 'grid-cols-6'} border-b border-slate-200 bg-slate-50/80 text-center text-xs font-bold text-slate-700`}>
                 <div className="py-3.5 px-3 border-r border-slate-200 text-slate-400 uppercase tracking-wider text-[11px]">
                   {locale === 'km' ? 'ម៉ោងសិក្សា' : 'Time Slot'}
                 </div>
@@ -905,12 +1087,12 @@ export default function StudentScheduleView() {
                 {timeSlots.map(slot => {
                   if (slot.isBreak) {
                     return (
-                      <div key={slot.start} className="grid grid-cols-6 bg-amber-50/40 border-y border-amber-100">
+                      <div key={slot.start} className={`grid ${daysList.length === 6 ? 'grid-cols-7' : 'grid-cols-6'} bg-amber-50/40 border-y border-amber-100`}>
                         <div className="py-3 px-3 text-center border-r border-amber-100 flex flex-col justify-center">
                           <span className="text-[11px] font-bold text-amber-700">{slot.label}</span>
                           <span className="text-[9px] text-amber-600/80 uppercase">{slot.session}</span>
                         </div>
-                        <div className="col-span-5 py-2.5 px-6 flex items-center justify-center gap-2 text-xs font-semibold text-amber-700">
+                        <div className={`${daysList.length === 6 ? 'col-span-6' : 'col-span-5'} py-2.5 px-6 flex items-center justify-center gap-2 text-xs font-semibold text-amber-700`}>
                           <Clock className="h-4 w-4 text-amber-600" />
                           <span>{locale === 'km' ? 'សម្រាកថ្ងៃត្រង់ & បរិភោគអាហារ (Campus Lunch Break)' : 'Campus Lunch & Refreshment Break'}</span>
                         </div>
@@ -919,7 +1101,7 @@ export default function StudentScheduleView() {
                   }
 
                   return (
-                    <div key={slot.start} className="grid grid-cols-6 hover:bg-slate-50/40 transition-colors">
+                    <div key={slot.start} className={`grid ${daysList.length === 6 ? 'grid-cols-7' : 'grid-cols-6'} hover:bg-slate-50/40 transition-colors`}>
                       {/* Time Slot Label */}
                       <div className="py-4 px-3 text-center border-r border-slate-200 bg-slate-50/30 flex flex-col justify-center">
                         <span className="text-xs font-black text-slate-800">{slot.start}</span>
@@ -1271,7 +1453,7 @@ export default function StudentScheduleView() {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
               <div>
                 <h3 className="text-lg font-black text-slate-900">
-                  {locale === 'km' ? 'ផែនទីទីតាំងអគារសិក្សា សាកលវិទ្យាល័យភូមិន្ទភ្នំពេញ' : 'RUPP Interactive Campus Map & Building Locator'}
+                  {locale === 'km' ? 'ផែនទីទីតាំងអគារសិក្សា វិទ្យាល័យ' : 'High School Campus Map & Building Locator'}
                 </h3>
                 <p className="text-xs text-slate-500">
                   {locale === 'km'
@@ -1664,11 +1846,11 @@ export default function StudentScheduleView() {
               </div>
               <div className="my-2 flex justify-center">
                 <div className="h-12 w-12 rounded-full border-2 border-blue-600 flex items-center justify-center text-blue-700 font-black text-xl">
-                  RUPP
+                  🏫
                 </div>
               </div>
               <h2 className="text-lg font-black text-slate-900">
-                សាកលវិទ្យាល័យភូមិន្ទភ្នំពេញ (ROYAL UNIVERSITY OF PHNOM PENH)
+                វិទ្យាល័យ (HIGH SCHOOL)
               </h2>
               <div className="text-xs font-bold text-blue-700">
                 {currentStudent.facultyKhmer} — {currentStudent.facultyEnglish}
@@ -1766,14 +1948,14 @@ export default function StudentScheduleView() {
               </div>
 
               <div>
-                <p className="font-bold text-slate-700">ការិយាល័យសិក្សា និងកិច្ចការនិស្សិត</p>
-                <p className="text-[10px] text-slate-400 mt-0.5">Office of Academic & Student Affairs</p>
+                <p className="font-bold text-slate-700">ការិយាល័យសិក្សា វិទ្យាល័យ</p>
+                <p className="text-[10px] text-slate-400 mt-0.5">Office of Academic Affairs</p>
                 <div className="h-16 flex items-center justify-center">
                   <div className="rounded-full border-2 border-dashed border-red-500/50 px-3 py-1 text-[10px] font-bold text-red-600">
-                    RUPP REGISTRAR OFFICIAL SEAL
+                    HIGH SCHOOL OFFICIAL SEAL
                   </div>
                 </div>
-                <p className="font-bold text-slate-900">សាកលវិទ្យាល័យភូមិន្ទភ្នំពេញ</p>
+                <p className="font-bold text-slate-900">វិទ្យាល័យ</p>
               </div>
             </div>
           </div>

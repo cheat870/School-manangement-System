@@ -3,7 +3,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
 import { api } from '@/lib/api';
-import { Student } from '@/lib/types';
+import { Student, SchoolClass } from '@/lib/types';
 import {
   Search,
   Plus,
@@ -19,21 +19,28 @@ import {
   Upload,
   Image as ImageIcon,
   CheckCircle2,
-  Trash2
+  Trash2,
+  Edit2,
+  AlertCircle
 } from 'lucide-react';
 
 export default function StudentsView() {
   const { t, locale } = useLanguage();
   const [students, setStudents] = useState<Student[]>([]);
+  const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [editingStudent, setEditingStudent] = useState<Student | null>(null);
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
+  const [levelFilter, setLevelFilter] = useState<'ALL' | 'LOWER_SEC' | 'UPPER_SEC' | 'GRADE_12_SC' | 'GRADE_12_SOC'>('ALL');
 
   // File upload refs
   const addFileInputRef = useRef<HTMLInputElement>(null);
   const editFileInputRef = useRef<HTMLInputElement>(null);
   const [uploadSuccessToast, setUploadSuccessToast] = useState('');
+  const [errorToast, setErrorToast] = useState('');
 
   // Sample avatar presets
   const avatarPresets = [
@@ -43,36 +50,137 @@ export default function StudentsView() {
     { label: 'Female 2', url: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&q=80&w=256' }
   ];
 
-  // New Student Form State
+  const defaultAddressDetails = {
+    province: 'រាជធានីភ្នំពេញ',
+    district: 'ខណ្ឌដូនពេញ',
+    commune: 'សង្កាត់ជ័យជំនះ',
+    village: 'ភូមិ១',
+    houseStreet: ''
+  };
+
+  // New / Edit Student Form State
   const [formData, setFormData] = useState({
     khmerName: '',
     englishName: '',
     gender: 'Male' as 'Male' | 'Female',
-    dateOfBirth: '2003-01-01',
+    dateOfBirth: '2008-01-01',
     phone: '',
-    address: 'រាជធានីភ្នំពេញ (Phnom Penh)',
+    address: 'ភូមិ១ សង្កាត់ជ័យជំនះ ខណ្ឌដូនពេញ រាជធានីភ្នំពេញ',
     guardianName: '',
     guardianPhone: '',
     guardianRelationship: 'ឪពុក (Father)',
-    cohortName: 'CS-Y3-M1',
+    cohortName: '12Sc-A',
     photoUrl: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?auto=format&fit=crop&q=80&w=256',
     classId: 1
   });
+
+  // Cambodian administrative address components: ភូមិ, ឃុំ/សង្កាត់, ស្រុក/ខណ្ឌ, រាជធានី/ខេត្ត
+  const [addressDetails, setAddressDetails] = useState(defaultAddressDetails);
+
+  const showError = (msg: string) => {
+    setErrorToast(msg);
+    setTimeout(() => setErrorToast(''), 5000);
+  };
+
+  const handleAddressChange = (field: 'province' | 'district' | 'commune' | 'village' | 'houseStreet', value: string) => {
+    const next = { ...addressDetails, [field]: value };
+    setAddressDetails(next);
+
+    // Auto-compose complete Cambodian address
+    const parts = [
+      next.houseStreet.trim(),
+      next.village.trim() ? (next.village.startsWith('ភូមិ') ? next.village.trim() : `ភូមិ${next.village.trim()}`) : '',
+      next.commune.trim() ? (next.commune.startsWith('សង្កាត់') || next.commune.startsWith('ឃុំ') ? next.commune.trim() : `សង្កាត់${next.commune.trim()}`) : '',
+      next.district.trim() ? (next.district.startsWith('ខណ្ឌ') || next.district.startsWith('ស្រុក') ? next.district.trim() : `ខណ្ឌ${next.district.trim()}`) : '',
+      next.province.trim()
+    ].filter(Boolean);
+
+    setFormData(prev => ({
+      ...prev,
+      address: parts.join(' ')
+    }));
+  };
+
+  const loadClasses = async () => {
+    const res = await api.getClasses();
+    if (res.success && res.data && res.data.length > 0) {
+      const classList = res.data;
+      setClasses(classList);
+      setFormData(prev => {
+        if (classList.some(c => c.id === prev.classId)) return prev;
+        return { ...prev, classId: classList[0].id, cohortName: classList[0].name };
+      });
+    }
+  };
 
   const loadStudents = async () => {
     setLoading(true);
     const res = await api.getStudents(search);
     if (res.success && res.data) {
       setStudents(res.data.items);
+    } else {
+      showError(res.message || 'មិនអាចទាញយកបញ្ជីសិស្សពីមូលដ្ឋានទិន្នន័យ (Failed to load students from DB)');
     }
     setLoading(false);
   };
 
   useEffect(() => {
+    loadClasses();
+  }, []);
+
+  useEffect(() => {
     loadStudents();
   }, [search]);
 
-  // Handle local image file upload in Add Modal
+  const resetForm = () => {
+    const defaultClass = classes[0];
+    setEditingStudent(null);
+    setAddressDetails(defaultAddressDetails);
+    setFormData({
+      khmerName: '',
+      englishName: '',
+      gender: 'Male',
+      dateOfBirth: '2008-01-01',
+      phone: '',
+      address: 'ភូមិ១ សង្កាត់ជ័យជំនះ ខណ្ឌដូនពេញ រាជធានីភ្នំពេញ',
+      guardianName: '',
+      guardianPhone: '',
+      guardianRelationship: 'ឪពុក (Father)',
+      cohortName: defaultClass?.name || '12Sc-A',
+      photoUrl: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?auto=format&fit=crop&q=80&w=256',
+      classId: defaultClass?.id || 1
+    });
+  };
+
+  const openAddModal = () => {
+    resetForm();
+    setIsAddModalOpen(true);
+  };
+
+  const openEditModal = (student: Student) => {
+    const matchedClass =
+      classes.find(c => c.id === student.currentClassId) ||
+      classes.find(c => c.name === student.currentClassName) ||
+      classes[0];
+    setEditingStudent(student);
+    setFormData({
+      khmerName: student.khmerName,
+      englishName: student.englishName || '',
+      gender: (student.gender === 'Female' ? 'Female' : 'Male'),
+      dateOfBirth: student.dateOfBirth ? student.dateOfBirth.slice(0, 10) : '2008-01-01',
+      phone: student.phone || '',
+      address: student.address || 'ភូមិ១ សង្កាត់ជ័យជំនះ ខណ្ឌដូនពេញ រាជធានីភ្នំពេញ',
+      guardianName: student.guardianName || '',
+      guardianPhone: student.guardianPhone || '',
+      guardianRelationship: student.guardianRelationship || 'ឪពុក (Father)',
+      cohortName: matchedClass?.name || student.currentClassName || '12Sc-A',
+      photoUrl: student.photoUrl || 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?auto=format&fit=crop&q=80&w=256',
+      classId: matchedClass?.id || student.currentClassId || 1
+    });
+    setIsAddModalOpen(true);
+  };
+
+  // Handle local image file upload in Add/Edit Modal
   const handleAddPhotoFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -95,48 +203,107 @@ export default function StudentsView() {
     reader.onload = async () => {
       if (typeof reader.result === 'string') {
         const newPhotoUrl = reader.result;
-        // Call API
-        await api.uploadStudentPhoto(selectedStudent.id, newPhotoUrl);
-
-        // Update selected student
-        const updated = { ...selectedStudent, photoUrl: newPhotoUrl };
-        setSelectedStudent(updated);
-
-        // Update students table list
-        setStudents(prev => prev.map(s => s.id === selectedStudent.id ? updated : s));
-
-        setUploadSuccessToast('រូបថតនិស្សិតត្រូវបានផ្លាស់ប្តូរដោយជោគជ័យ! (Photo updated successfully)');
-        setTimeout(() => setUploadSuccessToast(''), 3500);
+        const res = await api.uploadStudentPhoto(selectedStudent.id, newPhotoUrl);
+        if (res.success) {
+          const updated = { ...selectedStudent, photoUrl: newPhotoUrl };
+          setSelectedStudent(updated);
+          setStudents(prev => prev.map(s => s.id === selectedStudent.id ? updated : s));
+          setUploadSuccessToast('រូបថតសិស្សត្រូវបានរក្សាទុកក្នុងមូលដ្ឋានទិន្នន័យដោយជោគជ័យ! (Photo saved to DB)');
+          setTimeout(() => setUploadSuccessToast(''), 3500);
+        } else {
+          showError(res.message || 'មិនអាចរក្សាទុករូបថតសិស្សទៅក្នុងមូលដ្ឋានទិន្នន័យ (Failed to save photo)');
+        }
       }
     };
     reader.readAsDataURL(file);
   };
 
-  const handleCreateStudent = async (e: React.FormEvent) => {
+  const handleSaveStudent = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.khmerName.trim()) return;
 
-    await api.createStudent({
+    setSaving(true);
+    const chosenClass = classes.find(c => c.id === Number(formData.classId));
+    const payload = {
       ...formData,
-      currentClassName: formData.cohortName
-    });
+      classId: chosenClass ? chosenClass.id : (formData.classId || null),
+      currentClassName: chosenClass?.name || formData.cohortName
+    };
+
+    const res = editingStudent
+      ? await api.updateStudent(editingStudent.id, payload)
+      : await api.createStudent(payload);
+
+    setSaving(false);
+
+    if (!res.success) {
+      showError(res.message || 'មិនអាចរក្សាទុកទិន្នន័យសិស្សទៅក្នុងមូលដ្ឋានទិន្នន័យ (Failed to save student to DB)');
+      return;
+    }
+
     setIsAddModalOpen(false);
-    setFormData({
-      khmerName: '',
-      englishName: '',
-      gender: 'Male',
-      dateOfBirth: '2003-01-01',
-      phone: '',
-      address: 'រាជធានីភ្នំពេញ (Phnom Penh)',
-      guardianName: '',
-      guardianPhone: '',
-      guardianRelationship: 'ឪពុក (Father)',
-      cohortName: 'CS-Y3-M1',
-      photoUrl: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?auto=format&fit=crop&q=80&w=256',
-      classId: 1
-    });
-    loadStudents();
+    setUploadSuccessToast(
+      editingStudent
+        ? (locale === 'km' ? 'បានកែប្រែ និងរក្សាទុកទិន្នន័យសិស្សក្នុងមូលដ្ឋានទិន្នន័យ! (Updated in DB)' : 'Student updated in database!')
+        : (locale === 'km' ? 'បានចុះឈ្មោះ និងរក្សាទុកសិស្សថ្មីក្នុងមូលដ្ឋានទិន្នន័យ! (Saved to DB)' : 'Student enrolled & saved to database!')
+    );
+    setTimeout(() => setUploadSuccessToast(''), 3500);
+    resetForm();
+    await loadStudents();
   };
+
+  const handleDeleteStudent = async (student: Student) => {
+    const confirmMsg = locale === 'km'
+      ? `តើអ្នកពិតជាចង់ដកឈ្មោះសិស្ស ${student.khmerName} (${student.admissionNumber}) ចេញមែនទេ?`
+      : `Remove student ${student.englishName || student.khmerName} (${student.admissionNumber})?`;
+    if (!window.confirm(confirmMsg)) return;
+
+    const res = await api.deleteStudent(student.id);
+    if (res.success) {
+      setUploadSuccessToast(locale === 'km' ? 'បានលុបទិន្នន័យសិស្សចេញពីបញ្ជីសកម្ម!' : 'Student deactivated in database!');
+      setTimeout(() => setUploadSuccessToast(''), 3500);
+      await loadStudents();
+    } else {
+      showError(res.message || 'Failed to delete student');
+    }
+  };
+
+  const filteredStudents = students.filter(student => {
+    const label = `${student.currentClassName || ''} ${student.currentGradeLevel || ''}`;
+    if (levelFilter === 'LOWER_SEC') {
+      return (
+        label.includes('អនុវិទ្យាល័យ') ||
+        label.includes('Lower Secondary') ||
+        label.includes('ថ្នាក់ទី៧') ||
+        label.includes('ថ្នាក់ទី៨') ||
+        label.includes('ថ្នាក់ទី៩') ||
+        /\b[789][A-Z]?/i.test(label)
+      );
+    }
+    if (levelFilter === 'UPPER_SEC') {
+      return (
+        label.includes('Upper Secondary') ||
+        label.includes('ថ្នាក់ទី១០') ||
+        label.includes('ថ្នាក់ទី១១') ||
+        label.includes('ថ្នាក់ទី១២') ||
+        /\b1[012](Sc|Soc)?/i.test(label)
+      );
+    }
+    if (levelFilter === 'GRADE_12_SC') {
+      return label.includes('12Sc') || (label.includes('១២') && (label.includes('វិទ្យាសាស្ត្រ') || label.includes('Science')));
+    }
+    if (levelFilter === 'GRADE_12_SOC') {
+      return label.includes('12Soc') || (label.includes('១២') && (label.includes('សង្គម') || label.includes('Social')));
+    }
+    return true;
+  });
+
+  const lowerSecondaryClasses = classes.filter(c =>
+    c.gradeLevel.includes('៧') || c.gradeLevel.includes('៨') || c.gradeLevel.includes('៩') ||
+    c.gradeLevel.includes('7') || c.gradeLevel.includes('8') || c.gradeLevel.includes('9') ||
+    /^[789]/i.test(c.name)
+  );
+  const upperSecondaryClasses = classes.filter(c => !lowerSecondaryClasses.some(l => l.id === c.id));
 
   return (
     <div className="space-y-6">
@@ -146,7 +313,7 @@ export default function StudentsView() {
           <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
-            placeholder={locale === 'km' ? 'ស្វែងរកតាមឈ្មោះ ឬអត្តលេខនិស្សិត...' : 'Search student by name or ID...'}
+            placeholder={locale === 'km' ? 'ស្វែងរកតាមឈ្មោះ ឬអត្តលេខសិស្ស...' : 'Search student by name or ID...'}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-4 text-sm text-slate-800 placeholder-slate-400 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
@@ -154,11 +321,65 @@ export default function StudentsView() {
         </div>
 
         <button
-          onClick={() => setIsAddModalOpen(true)}
+          onClick={openAddModal}
           className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-600/20 hover:bg-blue-700 transition-all active:scale-95"
         >
           <Plus className="h-4 w-4" />
-          <span>{locale === 'km' ? 'ចុះឈ្មោះនិស្សិតថ្មី' : 'Enroll Undergrad Student'}</span>
+          <span>{locale === 'km' ? 'ចុះឈ្មោះសិស្សថ្មី' : 'Enroll New Student'}</span>
+        </button>
+      </div>
+
+      {/* Secondary Level Filter Tabs: អនុវិទ្យាល័យ (៧-៩) & វិទ្យាល័យ (១០-១២) ជាមួយទី១២ វិទ្យាសាស្ត្រ / សង្គម */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2">
+        <button
+          onClick={() => setLevelFilter('ALL')}
+          className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all ${
+            levelFilter === 'ALL'
+              ? 'bg-blue-600 text-white shadow-sm'
+              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+          }`}
+        >
+          {locale === 'km' ? 'ទាំងអស់ (ថ្នាក់ទី ៧-១២)' : 'All (Grades 7-12)'}
+        </button>
+        <button
+          onClick={() => setLevelFilter('LOWER_SEC')}
+          className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all ${
+            levelFilter === 'LOWER_SEC'
+              ? 'bg-blue-600 text-white shadow-sm'
+              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+          }`}
+        >
+          {locale === 'km' ? '🏫 អនុវិទ្យាល័យ (ថ្នាក់ទី ៧-៩)' : '🏫 Lower Secondary (7-9)'}
+        </button>
+        <button
+          onClick={() => setLevelFilter('UPPER_SEC')}
+          className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all ${
+            levelFilter === 'UPPER_SEC'
+              ? 'bg-blue-600 text-white shadow-sm'
+              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+          }`}
+        >
+          {locale === 'km' ? '🎓 វិទ្យាល័យ (ថ្នាក់ទី ១០-១២)' : '🎓 Upper Secondary (10-12)'}
+        </button>
+        <button
+          onClick={() => setLevelFilter('GRADE_12_SC')}
+          className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all ${
+            levelFilter === 'GRADE_12_SC'
+              ? 'bg-emerald-600 text-white shadow-sm'
+              : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+          }`}
+        >
+          {locale === 'km' ? '🔬 ថ្នាក់ទី១២ វិទ្យាសាស្ត្រ (បាក់ឌុប)' : '🔬 Grade 12 Science (BACII)'}
+        </button>
+        <button
+          onClick={() => setLevelFilter('GRADE_12_SOC')}
+          className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all ${
+            levelFilter === 'GRADE_12_SOC'
+              ? 'bg-amber-600 text-white shadow-sm'
+              : 'bg-amber-50 text-amber-800 hover:bg-amber-100'
+          }`}
+        >
+          {locale === 'km' ? '📚 ថ្នាក់ទី១២ សង្គម (បាក់ឌុប)' : '📚 Grade 12 Social (BACII)'}
         </button>
       </div>
 
@@ -169,6 +390,13 @@ export default function StudentsView() {
         </div>
       )}
 
+      {errorToast && (
+        <div className="flex items-center gap-2 rounded-2xl bg-rose-50 border border-rose-200 p-4 text-sm font-bold text-rose-800 animate-fade-in">
+          <AlertCircle className="h-5 w-5 text-rose-600" />
+          <span>{errorToast}</span>
+        </div>
+      )}
+
       {/* Students Data Table with Student Photos */}
       <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
         <div className="overflow-x-auto">
@@ -176,9 +404,9 @@ export default function StudentsView() {
             <thead className="border-b border-slate-100 bg-slate-50/75 text-xs font-semibold text-slate-500 uppercase tracking-wider">
               <tr>
                 <th className="px-6 py-4">{t.admissionNumber}</th>
-                <th className="px-6 py-4">{locale === 'km' ? 'រូបថត & ឈ្មោះនិស្សិត' : 'Student Photo & Name'}</th>
+                <th className="px-6 py-4">{locale === 'km' ? 'រូបថត & ឈ្មោះសិស្ស' : 'Student Photo & Name'}</th>
                 <th className="px-6 py-4">{t.gender}</th>
-                <th className="px-6 py-4">{locale === 'km' ? 'ជំនាន់ / ក្រុម' : 'Cohort / Major'}</th>
+                <th className="px-6 py-4">{locale === 'km' ? 'ថ្នាក់ & កម្រិត' : 'Class & Level'}</th>
                 <th className="px-6 py-4">{t.phone}</th>
                 <th className="px-6 py-4">{t.status}</th>
                 <th className="px-6 py-4 text-right">Actions</th>
@@ -191,14 +419,14 @@ export default function StudentsView() {
                     Loading student records...
                   </td>
                 </tr>
-              ) : students.length === 0 ? (
+              ) : filteredStudents.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-slate-400">
-                    No students found.
+                    {locale === 'km' ? 'មិនមានសិស្សក្នុងកម្រិតនេះទេ។' : 'No students found in this level.'}
                   </td>
                 </tr>
               ) : (
-                students.map((student) => (
+                filteredStudents.map((student) => (
                   <tr key={student.id} className="hover:bg-slate-50/80 transition-colors">
                     <td className="px-6 py-4 font-mono font-bold text-blue-600 text-xs">
                       {student.admissionNumber}
@@ -230,9 +458,16 @@ export default function StudentsView() {
                       </span>
                     </td>
                     <td className="px-6 py-4 font-bold text-slate-800">
-                      <span className="rounded-lg bg-slate-100 px-2 py-1 text-xs">
-                        {student.currentClassName || 'CS-Y3-M1'}
-                      </span>
+                      <div className="flex flex-col gap-0.5">
+                        <span className="inline-block w-fit rounded-lg bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-800">
+                          {student.currentClassName || '—'}
+                        </span>
+                        {student.currentGradeLevel && (
+                          <span className="text-[11px] font-medium text-slate-500">
+                            {student.currentGradeLevel}
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="px-6 py-4 text-slate-500 font-mono text-xs">
                       {student.phone || '—'}
@@ -244,13 +479,30 @@ export default function StudentsView() {
                       </span>
                     </td>
                     <td className="px-6 py-4 text-right">
-                      <button
-                        onClick={() => setSelectedStudent(student)}
-                        className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 shadow-sm hover:bg-slate-50 transition-all"
-                      >
-                        <Eye className="h-3.5 w-3.5 text-blue-600" />
-                        <span>{t.view}</span>
-                      </button>
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          onClick={() => setSelectedStudent(student)}
+                          className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 shadow-sm hover:bg-slate-50 transition-all"
+                          title={t.view}
+                        >
+                          <Eye className="h-3.5 w-3.5 text-blue-600" />
+                          <span>{t.view}</span>
+                        </button>
+                        <button
+                          onClick={() => openEditModal(student)}
+                          className="inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-blue-50/70 px-2.5 py-1.5 text-xs font-bold text-blue-700 shadow-sm hover:bg-blue-100 transition-all"
+                          title={locale === 'km' ? 'កែប្រែ' : 'Edit'}
+                        >
+                          <Edit2 className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          onClick={() => handleDeleteStudent(student)}
+                          className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50/70 px-2.5 py-1.5 text-xs font-bold text-rose-700 shadow-sm hover:bg-rose-100 transition-all"
+                          title={locale === 'km' ? 'លុប' : 'Delete'}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -260,24 +512,32 @@ export default function StudentsView() {
         </div>
       </div>
 
-      {/* ADD STUDENT MODAL (WITH PHOTO UPLOAD) */}
+      {/* ADD / EDIT STUDENT MODAL (WITH PHOTO UPLOAD) */}
       {isAddModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm overflow-y-auto">
           <div className="relative w-full max-w-xl rounded-3xl bg-white p-6 sm:p-8 shadow-2xl my-8">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <h3 className="text-lg font-bold text-slate-900">
-                {locale === 'km' ? 'ចុះឈ្មោះនិស្សិតថ្មី (New Undergraduate Admission)' : 'Undergraduate Student Admission'}
+                {editingStudent
+                  ? (locale === 'km' ? 'កែប្រែព័ត៌មានសិស្ស (Edit Student Record)' : 'Edit Student Record')
+                  : (locale === 'km' ? 'ចុះឈ្មោះសិស្សថ្មី (Enroll Secondary Student)' : 'Enroll New Secondary Student')}
               </h3>
-              <button onClick={() => setIsAddModalOpen(false)} className="rounded-xl p-1 text-slate-400 hover:bg-slate-100">
+              <button
+                onClick={() => {
+                  setIsAddModalOpen(false);
+                  setEditingStudent(null);
+                }}
+                className="rounded-xl p-1 text-slate-400 hover:bg-slate-100"
+              >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateStudent} className="mt-4 space-y-4">
+            <form onSubmit={handleSaveStudent} className="mt-4 space-y-4">
               {/* Photo Upload Area */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-2">
-                  {locale === 'km' ? 'រូបថតនិស្សិត (Student Photo)' : 'Student Portrait Photo'}
+                  {locale === 'km' ? 'រូបថតសិស្ស (Student Photo)' : 'Student Portrait Photo'}
                 </label>
                 <div className="flex items-center gap-4 rounded-2xl border border-dashed border-slate-300 p-4 bg-slate-50">
                   <div className="relative">
@@ -408,31 +668,166 @@ export default function StudentsView() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    {locale === 'km' ? 'ជំនាន់ / ក្រុមសិក្សា (Cohort & Major)' : 'Cohort & Major'}
-                  </label>
-                  <select
-                    value={formData.cohortName}
-                    onChange={(e) => setFormData({ ...formData, cohortName: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
-                  >
-                    <option value="CS-Y3-M1">CS-Y3-M1 (B.Sc. Computer Science Year 3)</option>
-                    <option value="CS-Y3-M2">CS-Y3-M2 (B.Sc. Computer Science Year 3)</option>
-                    <option value="IT-Y2-A">IT-Y2-A (B.Sc. Information Tech Year 2)</option>
-                    <option value="BA-Y4-Grad">BA-Y4-Grad (B.B.A. Business Year 4)</option>
-                  </select>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  {locale === 'km' ? 'ថ្នាក់ និងកម្រិតសិក្សា (Class & Grade)' : 'Class & Grade Level'}
+                </label>
+                <select
+                  value={formData.classId}
+                  onChange={(e) => {
+                    const selectedId = Number(e.target.value);
+                    const matched = classes.find(c => c.id === selectedId);
+                    setFormData({
+                      ...formData,
+                      classId: selectedId,
+                      cohortName: matched?.name || formData.cohortName
+                    });
+                  }}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                >
+                  {classes.length > 0 ? (
+                    <>
+                      {lowerSecondaryClasses.length > 0 && (
+                        <optgroup label={locale === 'km' ? 'អនុវិទ្យាល័យ (ថ្នាក់ទី ៧-៩)' : 'Lower Secondary (Grades 7-9)'}>
+                          {lowerSecondaryClasses.map(c => (
+                            <option key={c.id} value={c.id}>
+                              {c.name} — {c.gradeLevel}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {upperSecondaryClasses.length > 0 && (
+                        <optgroup label={locale === 'km' ? 'វិទ្យាល័យ (ថ្នាក់ទី ១០-១២)' : 'Upper Secondary (Grades 10-12)'}>
+                          {upperSecondaryClasses.map(c => (
+                            <option key={c.id} value={c.id}>
+                              {c.name} — {c.gradeLevel}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                    </>
+                  ) : (
+                    <option value={formData.classId}>
+                      {formData.cohortName || (locale === 'km' ? 'កំពុងទាញយកថ្នាក់រៀន...' : 'Loading classes...')}
+                    </option>
+                  )}
+                </select>
+              </div>
+
+              {/* Cambodian Administrative Address Block: ភូមិ ឃុំ/សង្កាត់ ស្រុក/ខណ្ឌ រាជធានី/ខេត្ត */}
+              <div className="rounded-2xl border border-blue-100 bg-slate-50/70 p-4 space-y-3">
+                <div className="flex items-center justify-between pb-1 border-b border-slate-200/60">
+                  <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                    <MapPin className="h-3.5 w-3.5 text-blue-600" />
+                    <span>{locale === 'km' ? 'អាសយដ្ឋានបច្ចុប្បន្ន (ភូមិ ឃុំ/សង្កាត់ ស្រុក/ខណ្ឌ រាជធានី/ខេត្ត)' : 'Residential Address (Village, Commune, District, Province)'}</span>
+                  </span>
+                  <span className="text-[10px] font-bold text-blue-700 bg-blue-100/70 px-2 py-0.5 rounded-full">
+                    រដ្ឋបាលកម្ពុជា
+                  </span>
                 </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {/* រាជធានី / ខេត្ត (Province / Capital) */}
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      {locale === 'km' ? 'រាជធានី / ខេត្ត' : 'Capital / Province'} <span className="text-red-500">*</span>
+                    </label>
+                    <select
+                      value={addressDetails.province}
+                      onChange={(e) => handleAddressChange('province', e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold focus:border-blue-500 focus:outline-none"
+                    >
+                      <option value="រាជធានីភ្នំពេញ">រាជធានីភ្នំពេញ (Phnom Penh)</option>
+                      <option value="ខេត្តកណ្តាល">ខេត្តកណ្តាល (Kandal)</option>
+                      <option value="ខេត្តកំពង់ចាម">ខេត្តកំពង់ចាម (Kampong Cham)</option>
+                      <option value="ខេត្តសៀមរាប">ខេត្តសៀមរាប (Siem Reap)</option>
+                      <option value="ខេត្តបាត់ដំបង">ខេត្តបាត់ដំបង (Battambang)</option>
+                      <option value="ខេត្តតាកែវ">ខេត្តតាកែវ (Takeo)</option>
+                      <option value="ខេត្តកំពត">ខេត្តកំពត (Kampot)</option>
+                      <option value="ខេត្តព្រៃវែង">ខេត្តព្រៃវែង (Prey Veng)</option>
+                      <option value="ខេត្តកំពង់ធំ">ខេត្តកំពង់ធំ (Kampong Thom)</option>
+                      <option value="ខេត្តកំពង់ស្ពឺ">ខេត្តកំពង់ស្ពឺ (Kampong Speu)</option>
+                      <option value="ខេត្តស្វាយរៀង">ខេត្តស្វាយរៀង (Svay Rieng)</option>
+                      <option value="ខេត្តពោធិ៍សាត់">ខេត្តពោធិ៍សាត់ (Pursat)</option>
+                      <option value="ខេត្តបន្ទាយមានជ័យ">ខេត្តបន្ទាយមានជ័យ (Banteay Meanchey)</option>
+                      <option value="ខេត្តព្រះសីហនុ">ខេត្តព្រះសីហនុ (Preah Sihanouk)</option>
+                      <option value="ខេត្តកែប">ខេត្តកែប (Kep)</option>
+                      <option value="ខេត្តក្រចេះ">ខេត្តក្រចេះ (Kratie)</option>
+                      <option value="ខេត្តស្ទឹងត្រែង">ខេត្តស្ទឹងត្រែង (Stung Treng)</option>
+                      <option value="ខេត្តរតនគិរី">ខេត្តរតនគិរី (Ratanakiri)</option>
+                      <option value="ខេត្តមណ្ឌលគិរី">ខេត្តមណ្ឌលគិរី (Mondulkiri)</option>
+                      <option value="ខេត្តឧត្តរមានជ័យ">ខេត្តឧត្តរមានជ័យ (Oddar Meanchey)</option>
+                      <option value="ខេត្តប៉ៃលិន">ខេត្តប៉ៃលិន (Pailin)</option>
+                      <option value="ខេត្តកោះកុង">ខេត្តកោះកុង (Koh Kong)</option>
+                      <option value="ខេត្តព្រះវិហារ">ខេត្តព្រះវិហារ (Preah Vihear)</option>
+                      <option value="ខេត្តកំពង់ឆ្នាំង">ខេត្តកំពង់ឆ្នាំង (Kampong Chhnang)</option>
+                      <option value="ខេត្តត្បូងឃ្មុំ">ខេត្តត្បូងឃ្មុំ (Tboung Khmum)</option>
+                    </select>
+                  </div>
+
+                  {/* ខណ្ឌ / ស្រុក (District / Khan) */}
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      {locale === 'km' ? 'ខណ្ឌ / ស្រុក' : 'District / Khan'} <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="ឧ. ខណ្ឌដូនពេញ, ស្រុកកៀនស្វាយ..."
+                      value={addressDetails.district}
+                      onChange={(e) => handleAddressChange('district', e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+
+                  {/* សង្កាត់ / ឃុំ (Commune / Sangkat) */}
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      {locale === 'km' ? 'សង្កាត់ / ឃុំ' : 'Commune / Sangkat'} <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="ឧ. សង្កាត់ជ័យជំនះ, ឃុំគគីរ..."
+                      value={addressDetails.commune}
+                      onChange={(e) => handleAddressChange('commune', e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+
+                  {/* ភូមិ (Village / Phum) */}
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      {locale === 'km' ? 'ភូមិ' : 'Village (Phum)'} <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="ឧ. ភូមិ១, ភូមិព្រែក..."
+                      value={addressDetails.village}
+                      onChange={(e) => handleAddressChange('village', e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                {/* ផ្ទះលេខ និងផ្លូវ (House No. & Street - Optional) */}
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">{t.address}</label>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    {locale === 'km' ? 'ផ្ទះលេខ និងផ្លូវ (ប្រសិនបើមាន)' : 'House No. & Street (Optional)'}
+                  </label>
                   <input
                     type="text"
-                    placeholder="រាជធានីភ្នំពេញ (Phnom Penh)"
-                    value={formData.address}
-                    onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                    placeholder="ឧ. ផ្ទះលេខ 12A ផ្លូវ 184"
+                    value={addressDetails.houseStreet}
+                    onChange={(e) => handleAddressChange('houseStreet', e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-500 focus:outline-none"
                   />
+                </div>
+
+                {/* Live Compiled Address Display */}
+                <div className="rounded-xl bg-blue-50/80 p-3 border border-blue-200/80 text-xs">
+                  <div className="text-[11px] font-semibold text-blue-700 mb-0.5">អាសយដ្ឋានពេញលេញដែលត្រូវបានចងក្រង៖</div>
+                  <div className="font-bold text-blue-950">
+                    📍 {formData.address || 'សូមបញ្ចូលព័ត៌មានភូមិ ឃុំ ស្រុក ខេត្ត'}
+                  </div>
                 </div>
               </div>
 
@@ -464,16 +859,20 @@ export default function StudentsView() {
               <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => setIsAddModalOpen(false)}
+                  onClick={() => {
+                    setIsAddModalOpen(false);
+                    setEditingStudent(null);
+                  }}
                   className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50"
                 >
                   {t.cancel}
                 </button>
                 <button
                   type="submit"
-                  className="rounded-xl bg-blue-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700"
+                  disabled={saving}
+                  className="rounded-xl bg-blue-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50"
                 >
-                  {t.save}
+                  {saving ? (locale === 'km' ? 'កំពុងរក្សាទុក...' : 'Saving...') : t.save}
                 </button>
               </div>
             </form>
@@ -487,7 +886,7 @@ export default function StudentsView() {
           <div className="relative w-full max-w-lg rounded-3xl bg-white p-6 sm:p-8 shadow-2xl my-8">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <h3 className="text-lg font-bold text-slate-900">
-                {locale === 'km' ? 'ព័ត៌មានលម្អិតនិស្សិត (Undergraduate Profile)' : 'Student Profile'}
+                {locale === 'km' ? 'ព័ត៌មានលម្អិតសិស្ស (Student Profile)' : 'Student Profile'}
               </h3>
               <button onClick={() => setSelectedStudent(null)} className="rounded-xl p-1 text-slate-400 hover:bg-slate-100">
                 <X className="h-5 w-5" />
@@ -553,8 +952,8 @@ export default function StudentsView() {
                   <div className="mt-1 font-bold text-slate-800">{selectedStudent.gender}</div>
                 </div>
                 <div className="rounded-xl border border-slate-100 p-3 bg-slate-50">
-                  <span className="text-slate-400 font-medium">{locale === 'km' ? 'ជំនាន់ / ក្រុម' : 'Cohort'}</span>
-                  <div className="mt-1 font-bold text-blue-700">{selectedStudent.currentClassName || 'CS-Y3-M1'}</div>
+                  <span className="text-slate-400 font-medium">{locale === 'km' ? 'ថ្នាក់ / បន្ទប់រៀន' : 'Class'}</span>
+                  <div className="mt-1 font-bold text-blue-700">{selectedStudent.currentClassName || '12Sc-A'}</div>
                 </div>
                 <div className="rounded-xl border border-slate-100 p-3 bg-slate-50">
                   <span className="text-slate-400 font-medium">{t.phone}</span>
@@ -566,10 +965,18 @@ export default function StudentsView() {
                 </div>
               </div>
 
-              <div className="rounded-xl border border-slate-100 p-3 text-xs bg-slate-50">
-                <span className="text-slate-400 font-medium">{locale === 'km' ? 'អាសយដ្ឋានបច្ចុប្បន្ន' : 'Residential Address'}</span>
-                <div className="mt-1 font-bold text-slate-800">
-                  {selectedStudent.address || 'រាជធានីភ្នំពេញ (Phnom Penh)'}
+              <div className="rounded-2xl border border-blue-100 p-4 text-xs bg-slate-50 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 font-bold flex items-center gap-1.5">
+                    <MapPin className="h-3.5 w-3.5 text-blue-600" />
+                    <span>{locale === 'km' ? 'អាសយដ្ឋានបច្ចុប្បន្ន (ភូមិ ឃុំ/សង្កាត់ ស្រុក/ខណ្ឌ រាជធានី/ខេត្ត)' : 'Residential Address (Village, Commune, District, Province)'}</span>
+                  </span>
+                  <span className="text-[10px] font-bold text-blue-700 bg-white px-2 py-0.5 rounded-full border border-blue-200 shadow-xs">
+                    រដ្ឋបាលកម្ពុជា
+                  </span>
+                </div>
+                <div className="text-sm font-bold text-slate-900 leading-snug">
+                  {selectedStudent.address || 'ភូមិ១ សង្កាត់ជ័យជំនះ ខណ្ឌដូនពេញ រាជធានីភ្នំពេញ'}
                 </div>
               </div>
 

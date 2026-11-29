@@ -110,3 +110,15 @@ public class Timetable : BaseEntity
     public string EndTime { get; set; } = "09:30";   // "09:30"
     public string? Room { get; set; }
 }
+
+public class StudentSubjectEnrollment : BaseEntity
+{
+    public long StudentId { get; set; }
+    public Student Student { get; set; } = null!;
+    public long SubjectId { get; set; }
+    public Subject Subject { get; set; } = null!;
+    public long AcademicYearId { get; set; }
+    public AcademicYear AcademicYear { get; set; } = null!;
+    public DateTime EnrolledAtUtc { get; set; } = DateTime.UtcNow;
+    public bool IsActive { get; set; } = true;
+}

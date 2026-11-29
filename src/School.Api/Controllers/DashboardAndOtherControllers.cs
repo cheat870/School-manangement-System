@@ -56,6 +56,15 @@ public class AnnouncementsController : ControllerBase
         var result = await _announcementService.CreateAnnouncementAsync(request, cancellationToken);
         return Ok(result);
     }
+
+    [HttpDelete("{id:long}")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal")]
+    public async Task<ActionResult<ApiResponse<bool>>> DeleteAnnouncement(long id, CancellationToken cancellationToken)
+    {
+        var result = await _announcementService.DeleteAnnouncementAsync(id, cancellationToken);
+        if (!result.Success) return NotFound(result);
+        return Ok(result);
+    }
 }
 
 [ApiController]
@@ -85,6 +94,14 @@ public class ReportsController : ControllerBase
         var csv = await _reportService.GenerateFinancialCsvAsync(cancellationToken);
         var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv)).ToArray();
         return File(bytes, "text/csv", $"finance_export_{DateTime.UtcNow:yyyyMMdd}.csv");
+    }
+
+    [HttpGet("attendance/csv")]
+    public async Task<IActionResult> DownloadAttendanceCsv(CancellationToken cancellationToken)
+    {
+        var csv = await _reportService.GenerateAttendanceCsvAsync(cancellationToken);
+        var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv)).ToArray();
+        return File(bytes, "text/csv", $"attendance_export_{DateTime.UtcNow:yyyyMMdd}.csv");
     }
 }
 

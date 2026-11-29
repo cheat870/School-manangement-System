@@ -53,6 +53,8 @@ public class SubjectDto
     public string? EnglishName { get; set; }
     public int CreditHours { get; set; }
     public bool IsActive { get; set; }
+    public string? TeacherName { get; set; }
+    public int EnrolledCount { get; set; }
 }
 
 public class CreateSubjectDto
@@ -62,6 +64,24 @@ public class CreateSubjectDto
     public string? EnglishName { get; set; }
     public int CreditHours { get; set; } = 3;
     public bool IsActive { get; set; } = true;
+}
+
+public class StudentSubjectEnrollmentDto
+{
+    public long Id { get; set; }
+    public long StudentId { get; set; }
+    public long SubjectId { get; set; }
+    public string Code { get; set; } = string.Empty;
+    public string KhmerName { get; set; } = string.Empty;
+    public string? EnglishName { get; set; }
+    public int CreditHours { get; set; }
+    public string? TeacherName { get; set; }
+    public DateTime EnrolledAtUtc { get; set; }
+}
+
+public class EnrollSubjectDto
+{
+    public long SubjectId { get; set; }
 }
 
 public class EnrollmentDto

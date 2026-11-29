@@ -3,456 +3,312 @@
 import React, { useEffect, useState } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
 import { api } from '@/lib/api';
-import { StudentInvoice, Payment } from '@/lib/types';
+import { Student, FeeCategory } from '@/lib/types';
 import {
-  CircleDollarSign,
-  Plus,
+  ShieldCheck,
   CheckCircle2,
   Printer,
+  Landmark,
+  Users,
+  Search,
+  Plus,
   X,
-  CreditCard,
-  ShieldCheck,
-  QrCode,
-  Smartphone,
-  Building,
-  Sparkles,
-  ArrowRight
+  AlertCircle
 } from 'lucide-react';
 
 export default function FinanceView() {
-  const { t, locale } = useLanguage();
-  const [invoices, setInvoices] = useState<StudentInvoice[]>([]);
-  const [selectedInvoice, setSelectedInvoice] = useState<StudentInvoice | null>(null);
-  const [paymentAmount, setPaymentAmount] = useState<number>(0);
-  const [paymentMethod, setPaymentMethod] = useState<'ABA' | 'Cash' | 'BankTransfer'>('ABA');
-  const [receiptData, setReceiptData] = useState<Payment | null>(null);
+  const { locale } = useLanguage();
+  const [activeSubTab, setActiveSubTab] = useState<'students' | 'grants'>('students');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [students, setStudents] = useState<Student[]>([]);
+  const [grants, setGrants] = useState<FeeCategory[]>([]);
   const [loading, setLoading] = useState(true);
-  const [isProcessingQr, setIsProcessingQr] = useState(false);
 
-  const loadInvoices = async () => {
+  const [showAddGrant, setShowAddGrant] = useState(false);
+  const [grantForm, setGrantForm] = useState({ name: '', description: '', defaultAmount: 5000 });
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const loadFinanceData = async () => {
     setLoading(true);
-    const res = await api.getInvoices();
-    if (res.success && res.data) {
-      setInvoices(res.data);
-    }
+    const [stRes, catRes] = await Promise.all([api.getStudents(), api.getFeeCategories()]);
+    if (stRes.success && stRes.data) setStudents(stRes.data.items);
+    if (catRes.success && catRes.data) setGrants(catRes.data);
     setLoading(false);
   };
 
   useEffect(() => {
-    loadInvoices();
+    loadFinanceData();
   }, []);
 
-  const handleOpenPayment = (inv: StudentInvoice) => {
-    setSelectedInvoice(inv);
-    setPaymentAmount(inv.remainingAmount);
-  };
-
-  const handleRecordPayment = async (methodOverride?: 'ABA' | 'Cash' | 'BankTransfer') => {
-    if (!selectedInvoice || paymentAmount <= 0) return;
-    const method = methodOverride || paymentMethod;
-
-    setIsProcessingQr(true);
-    const refCode = `${method}-KHQR-${Date.now().toString().slice(-6)}`;
-    const res = await api.recordPayment(selectedInvoice.id, paymentAmount, method, refCode);
-    setIsProcessingQr(false);
-
-    if (res.success && res.data) {
-      setReceiptData(res.data);
-      setSelectedInvoice(null);
-      loadInvoices();
+  const handleCreateGrant = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!grantForm.name.trim()) return;
+    const res = await api.createFeeCategory(grantForm);
+    if (res.success) {
+      setShowAddGrant(false);
+      setGrantForm({ name: '', description: '', defaultAmount: 5000 });
+      await loadFinanceData();
+      setFeedback({
+        type: 'success',
+        text: locale === 'km' ? 'បានរក្សាទុកកញ្ចប់ថវិការដ្ឋថ្មីចូល Database!' : 'Grant saved to database!'
+      });
+      setTimeout(() => setFeedback(null), 3500);
+    } else {
+      setFeedback({ type: 'error', text: res.error?.message || 'Failed to save grant' });
     }
   };
 
+  const totalAllocatedBudget = grants.reduce((s, g) => s + Number(g.defaultAmount || 0), 0);
+
+  const filteredStudents = students.filter(
+    (s) =>
+      s.khmerName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (s.englishName || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+      s.admissionNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (s.currentClassName || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (s.currentGradeLevel || '').toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
   return (
     <div className="space-y-6">
-      {/* Financial KPI Summary Cards */}
+      {/* Free Public Education Declaration Banner */}
+      <div className="rounded-3xl border-2 border-emerald-300 bg-gradient-to-r from-emerald-50 via-teal-50 to-blue-50 p-6 shadow-sm">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white font-black text-2xl shadow-lg shadow-emerald-600/30">
+              🏛️
+            </div>
+            <div>
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 text-white px-3 py-0.5 text-xs font-black uppercase tracking-wider mb-1">
+                <ShieldCheck className="h-4 w-4" /> សាលារដ្ឋ • រៀនដោយឥតគិតថ្លៃ ១០០% (Database Live)
+              </div>
+              <h2 className="text-xl sm:text-2xl font-black text-slate-900">
+                {locale === 'km'
+                  ? 'សាលារដ្ឋ មិនបង់ថ្លៃសិក្សាឡើយ (Free Public Education)'
+                  : 'Public State School — 100% Free of Tuition Fees'}
+              </h2>
+              <p className="mt-1 text-xs sm:text-sm text-slate-600 max-w-2xl leading-relaxed">
+                {locale === 'km'
+                  ? 'សិស្សានុសិស្សចាប់ពីថ្នាក់ទី៧ ដល់ ទី១២ ទាំងអស់ត្រូវបានរៀនសូត្រដោយឥតគិតថ្លៃ ព្រមទាំងទទួលបានសៀវភៅពុម្ពពីរដ្ឋ។ ទិន្នន័យថវិកា និងសិស្សផ្ទុកក្នុង Database អចិន្ត្រៃយ៍។'
+                  : 'All Grades 7-12 students receive free public education. All records are stored persistently in SQLite.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:items-end gap-2 text-right">
+            <span className="rounded-2xl bg-emerald-600 px-4 py-2 text-sm font-black text-white shadow-sm inline-block">
+              ថ្លៃសិក្សាសិស្ស៖ $0.00
+            </span>
+            <span className="text-xs text-slate-500 font-semibold">ឆ្នាំសិក្សា ២០២៥-២០២៦</span>
+          </div>
+        </div>
+      </div>
+
+      {feedback && (
+        <div className={`flex items-center gap-2 rounded-xl border p-4 text-sm font-semibold ${
+          feedback.type === 'success' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-red-50 border-red-200 text-red-800'
+        }`}>
+          {feedback.type === 'success' ? <CheckCircle2 className="h-5 w-5" /> : <AlertCircle className="h-5 w-5" />}
+          <span>{feedback.text}</span>
+        </div>
+      )}
+
+      {/* Key Public Finance Metrics */}
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
         <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
-          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">{t.totalRevenue}</span>
-          <div className="mt-2 text-2xl font-black text-slate-900">
-            ${invoices.reduce((sum, i) => sum + i.paidAmount, 0).toLocaleString()}
-          </div>
-          <span className="text-xs text-emerald-600 font-semibold mt-1 inline-flex items-center gap-1">
-            <ShieldCheck className="h-3.5 w-3.5" /> 100% Bursar Verified
+          <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">ស្ថានភាពថ្លៃសិក្សាសិស្ស</span>
+          <div className="mt-2 text-2xl font-black text-emerald-600">ឥតគិតថ្លៃ ១០០%</div>
+          <span className="text-xs text-emerald-700 font-bold mt-1 inline-flex items-center gap-1">
+            <CheckCircle2 className="h-3.5 w-3.5" /> សិស្សសរុបក្នុង DB: {students.length} នាក់
           </span>
         </div>
 
         <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
-          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">{t.outstandingBalance}</span>
-          <div className="mt-2 text-2xl font-black text-amber-600">
-            ${invoices.reduce((sum, i) => sum + i.remainingAmount, 0).toLocaleString()}
+          <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">ថវិកាកម្មវិធីរដ្ឋ (MoEYS PB)</span>
+          <div className="mt-2 text-2xl font-black text-blue-900">
+            ${totalAllocatedBudget.toLocaleString()} USD
           </div>
-          <span className="text-xs text-slate-400 font-medium mt-1 inline-block">Credit Tuition Receivable</span>
+          <span className="text-xs text-blue-600 font-medium mt-1 inline-block">
+            កញ្ចប់ថវិកាសរុបក្នុង Database ({grants.length} គម្រោង)
+          </span>
         </div>
 
         <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
-          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Semester Invoices</span>
-          <div className="mt-2 text-2xl font-black text-blue-600">
-            {invoices.length} Issued
-          </div>
-          <span className="text-xs text-blue-500 font-medium mt-1 inline-block">RUPP Academic Year 2025-2026</span>
+          <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">សៀវភៅពុម្ព & អាហារូបករណ៍</span>
+          <div className="mt-2 text-2xl font-black text-indigo-600">ចែកជូនឥតគិតថ្លៃ</div>
+          <span className="text-xs text-slate-500 font-medium mt-1 inline-block">
+            ឧបត្ថម្ភដោយក្រសួងអប់រំ យុវជន និងកីឡា
+          </span>
         </div>
       </div>
 
-      {/* Invoices Data Table */}
-      <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
-        <div className="p-5 border-b border-slate-100 flex items-center justify-between">
-          <div>
-            <h3 className="text-base font-bold text-slate-900">{t.financialManagement}</h3>
-            <p className="text-xs text-slate-400">RUPP Student Bursar Invoices & Credit Fees</p>
-          </div>
-          <span className="text-xs font-semibold text-slate-500 bg-slate-100 px-3 py-1 rounded-xl">
-            Rate: 1 USD = 4,100 KHR
-          </span>
-        </div>
+      {/* Sub-Navigation Switcher */}
+      <div className="flex border-b border-slate-200">
+        <button
+          onClick={() => setActiveSubTab('students')}
+          className={`flex items-center gap-2 border-b-2 px-6 py-3 text-sm font-bold transition-all ${
+            activeSubTab === 'students' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Users className="h-4 w-4" />
+          <span>បញ្ជីសិស្សានុសិស្ស (ឥតគិតថ្លៃ ១០០%)</span>
+        </button>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm text-slate-600">
-            <thead className="border-b border-slate-100 bg-slate-50 text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              <tr>
-                <th className="px-6 py-4">{t.invoiceNumber}</th>
-                <th className="px-6 py-4">{t.khmerName}</th>
-                <th className="px-6 py-4">{t.feeCategory}</th>
-                <th className="px-6 py-4">{t.totalAmount}</th>
-                <th className="px-6 py-4">{t.paidAmount}</th>
-                <th className="px-6 py-4">{t.remainingAmount}</th>
-                <th className="px-6 py-4">{t.status}</th>
-                <th className="px-6 py-4 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {invoices.map((inv) => (
-                <tr key={inv.id} className="hover:bg-slate-50">
-                  <td className="px-6 py-4 font-mono font-bold text-blue-600 text-xs">
-                    {inv.invoiceNumber}
-                  </td>
-                  <td className="px-6 py-4">
-                    <div className="font-bold text-slate-900">{inv.studentNameKhmer}</div>
-                    <div className="text-xs text-slate-400 font-mono">{inv.admissionNumber}</div>
-                  </td>
-                  <td className="px-6 py-4 text-slate-700 text-xs font-medium">
-                    {inv.feeCategoryName}
-                  </td>
-                  <td className="px-6 py-4 font-bold text-slate-900">
-                    ${inv.totalAmount.toFixed(2)}
-                  </td>
-                  <td className="px-6 py-4 font-semibold text-emerald-600">
-                    ${inv.paidAmount.toFixed(2)}
-                  </td>
-                  <td className="px-6 py-4 font-bold text-amber-600">
-                    ${inv.remainingAmount.toFixed(2)}
-                  </td>
-                  <td className="px-6 py-4">
-                    <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                      inv.status === 'Paid'
-                        ? 'bg-emerald-50 text-emerald-700'
-                        : inv.status === 'PartiallyPaid'
-                        ? 'bg-amber-50 text-amber-700'
-                        : 'bg-red-50 text-red-700'
-                    }`}>
-                      {inv.status === 'Paid' ? t.paidStatus : inv.status === 'PartiallyPaid' ? t.partialStatus : t.unpaidStatus}
-                    </span>
-                  </td>
-                  <td className="px-6 py-4 text-right">
-                    {inv.status !== 'Paid' ? (
-                      <button
-                        onClick={() => handleOpenPayment(inv)}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-blue-700 active:scale-95 transition-all"
-                      >
-                        <CreditCard className="h-3.5 w-3.5" />
-                        <span>{locale === 'km' ? 'បង់ប្រាក់ KHQR' : 'Pay KHQR'}</span>
-                      </button>
-                    ) : (
-                      <span className="text-xs text-emerald-600 font-bold inline-flex items-center gap-1">
-                        <CheckCircle2 className="h-3.5 w-3.5" /> Settled
-                      </span>
-                    )}
-                  </td>
+        <button
+          onClick={() => setActiveSubTab('grants')}
+          className={`flex items-center gap-2 border-b-2 px-6 py-3 text-sm font-bold transition-all ${
+            activeSubTab === 'grants' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Landmark className="h-4 w-4" />
+          <span>ថវិកាកម្មវិធីដំណើរការសាលា (MoEYS PB Grants)</span>
+        </button>
+      </div>
+
+      {loading ? (
+        <div className="py-12 text-center text-sm text-slate-400">Loading financial data from database...</div>
+      ) : activeSubTab === 'students' ? (
+        <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+          <div className="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h3 className="text-base font-bold text-slate-900">ស្ថានភាពថ្លៃសិក្សាសិស្សានុសិស្ស (Live Database)</h3>
+              <p className="text-xs text-slate-400">សិស្សទាំងអស់ក្នុងមូលដ្ឋានទិន្នន័យត្រូវបានរៀនដោយឥតគិតថ្លៃ</p>
+            </div>
+            <div className="relative max-w-xs w-full">
+              <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+              <input
+                type="text"
+                placeholder="ស្វែងរកតាមឈ្មោះ ឬអត្តលេខ..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-4 text-xs focus:border-blue-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm text-slate-600">
+              <thead className="border-b border-slate-100 bg-slate-50 text-xs font-bold text-slate-500 uppercase tracking-wider">
+                <tr>
+                  <th className="px-6 py-4">អត្តលេខ</th>
+                  <th className="px-6 py-4">គោត្តនាម-នាម</th>
+                  <th className="px-6 py-4">ថ្នាក់រៀន</th>
+                  <th className="px-6 py-4">ថ្លៃសិក្សា</th>
+                  <th className="px-6 py-4">សៀវភៅពុម្ពរដ្ឋ</th>
+                  <th className="px-6 py-4 text-right">ស្ថានភាព</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredStudents.map((st) => (
+                  <tr key={st.id} className="hover:bg-slate-50">
+                    <td className="px-6 py-4 font-mono font-bold text-blue-600 text-xs">{st.admissionNumber}</td>
+                    <td className="px-6 py-4">
+                      <div className="font-bold text-slate-900">{st.khmerName}</div>
+                      <div className="text-xs text-slate-400">{st.englishName}</div>
+                    </td>
+                    <td className="px-6 py-4 text-slate-700 text-xs font-semibold">
+                      {st.currentGradeLevel || st.currentClassName || '—'}
+                    </td>
+                    <td className="px-6 py-4 font-black text-emerald-600">$0.00 (ឥតគិតថ្លៃ)</td>
+                    <td className="px-6 py-4">
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-full">
+                        <CheckCircle2 className="h-3 w-3" /> បានបើកជូនគ្រប់មុខ
+                      </span>
+                    </td>
+                    <td className="px-6 py-4 text-right">
+                      <span className="inline-flex rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-3 py-1 text-xs font-black">
+                        រៀនឥតគិតថ្លៃ ✓
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
-
-      {/* INTERACTIVE ABA KHQR PAYMENT MODAL */}
-      {selectedInvoice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="relative w-full max-w-lg rounded-3xl bg-white p-6 sm:p-8 shadow-2xl overflow-hidden">
-            <button
-              onClick={() => setSelectedInvoice(null)}
-              className="absolute right-4 top-4 rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 transition-colors"
-            >
-              <X className="h-5 w-5" />
-            </button>
-
-            {/* Modal Header */}
-            <div className="flex items-center gap-3 pb-4 border-b border-slate-100">
-              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-tr from-cyan-600 to-blue-600 text-white font-black text-lg shadow-md">
-                🇰🇭
-              </div>
-              <div>
-                <h3 className="text-lg font-black text-slate-900">
-                  {locale === 'km' ? 'ទូទាត់ថ្លៃសិក្សាជាមួយ KHQR' : 'Bursar Payment with KHQR'}
-                </h3>
-                <p className="text-xs text-slate-500">Royal University of Phnom Penh (RUPP)</p>
-              </div>
+      ) : (
+        <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+          <div className="p-5 border-b border-slate-100 flex items-center justify-between">
+            <div>
+              <h3 className="text-base font-bold text-slate-900">ថវិកាកម្មវិធីរដ្ឋសម្រាប់ដំណើរការសាលា (Live Database)</h3>
+              <p className="text-xs text-slate-400">កញ្ចប់ថវិកាពីរាជរដ្ឋាភិបាល និងក្រសួងអប់រំ ផ្ទុកក្នុង SQLite</p>
             </div>
-
-            {/* Payment Method Selector */}
-            <div className="mt-4 grid grid-cols-3 gap-2">
+            <div className="flex gap-2">
               <button
-                type="button"
-                onClick={() => setPaymentMethod('ABA')}
-                className={`flex flex-col items-center justify-center rounded-2xl border p-3 text-xs font-bold transition-all ${
-                  paymentMethod === 'ABA'
-                    ? 'border-blue-600 bg-blue-50 text-blue-700 ring-2 ring-blue-600/20 shadow-sm'
-                    : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                }`}
+                onClick={() => setShowAddGrant(true)}
+                className="flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700"
               >
-                <div className="text-base mb-1 font-black text-red-600">ABA / KHQR</div>
-                <span>Bakong Pay</span>
+                <Plus className="h-4 w-4" />
+                <span>បន្ថែមកញ្ចប់ថវិកា</span>
               </button>
               <button
-                type="button"
-                onClick={() => setPaymentMethod('Cash')}
-                className={`flex flex-col items-center justify-center rounded-2xl border p-3 text-xs font-bold transition-all ${
-                  paymentMethod === 'Cash'
-                    ? 'border-blue-600 bg-blue-50 text-blue-700 ring-2 ring-blue-600/20 shadow-sm'
-                    : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                }`}
+                onClick={() => window.print()}
+                className="flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
               >
-                <div className="text-base mb-1 font-black text-emerald-600">💵 {t.cash}</div>
-                <span>Bursar Counter</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('BankTransfer')}
-                className={`flex flex-col items-center justify-center rounded-2xl border p-3 text-xs font-bold transition-all ${
-                  paymentMethod === 'BankTransfer'
-                    ? 'border-blue-600 bg-blue-50 text-blue-700 ring-2 ring-blue-600/20 shadow-sm'
-                    : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                }`}
-              >
-                <div className="text-base mb-1 font-black text-indigo-600">🏦 {t.bankTransfer}</div>
-                <span>Wire Transfer</span>
+                <Printer className="h-4 w-4" />
+                <span>បោះពុម្ព</span>
               </button>
             </div>
+          </div>
 
-            {/* If ABA KHQR is selected -> Display Authentic Bakong / ABA Card */}
-            {paymentMethod === 'ABA' ? (
-              <div className="mt-5 rounded-3xl bg-gradient-to-b from-[#003B5C] to-[#012235] p-6 text-white shadow-xl relative overflow-hidden">
-                {/* Bakong & ABA header bar */}
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="rounded-lg bg-red-600 px-2 py-0.5 text-[10px] font-black tracking-wider text-white">
-                      KHQR
-                    </span>
-                    <span className="text-xs font-black tracking-widest text-slate-200">BAKONG</span>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-xs font-bold text-sky-400">ABA Bank Merchant</span>
-                  </div>
-                </div>
-
-                {/* Amount Display in USD & KHR */}
-                <div className="mt-4 text-center">
-                  <div className="text-[11px] font-semibold text-slate-300 uppercase tracking-wider">
-                    RUPP Credit Tuition Fee
-                  </div>
-                  <div className="mt-1 text-3xl font-black text-white">
-                    ${paymentAmount.toFixed(2)} USD
-                  </div>
-                  <div className="text-xs font-semibold text-sky-300 mt-0.5">
-                    ≈ {(paymentAmount * 4100).toLocaleString()} KHR
-                  </div>
-                </div>
-
-                {/* Simulated KHQR Visual Display */}
-                <div className="mt-5 flex flex-col items-center justify-center">
-                  <div className="rounded-2xl bg-white p-4 shadow-lg flex flex-col items-center border-4 border-red-600">
-                    <div className="relative flex items-center justify-center">
-                      <QrCode className="h-44 w-44 text-slate-900" />
-                      <div className="absolute flex h-9 w-9 items-center justify-center rounded-xl bg-red-600 text-white font-black text-xs shadow-md">
-                        🇰🇭
-                      </div>
-                    </div>
-                    <span className="mt-2 text-[10px] font-mono font-bold text-slate-600 tracking-wider">
-                      RUPP-BURSAR-KHQR-{selectedInvoice.admissionNumber}
-                    </span>
-                  </div>
-                  <p className="mt-3 text-xs text-slate-300 font-medium text-center">
-                    {locale === 'km' ? 'ស្កេនជាមួយ ABA Mobile ឬកម្មវិធីធនាគារណាមួយដែលមាន KHQR' : 'Scan with ABA Mobile or any Bakong banking app'}
-                  </p>
-                </div>
-
-                {/* Simulate Instant Payment Button */}
-                <button
-                  type="button"
-                  disabled={isProcessingQr}
-                  onClick={() => handleRecordPayment('ABA')}
-                  className="mt-5 w-full flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 py-3 text-xs font-black text-white shadow-lg shadow-red-600/30 hover:brightness-110 active:scale-98 transition-all"
-                >
-                  <Sparkles className="h-4 w-4" />
-                  <span>
-                    {isProcessingQr
-                      ? 'កំពុងបញ្ជាក់ការទូទាត់...'
-                      : locale === 'km'
-                      ? 'ក្លែងធ្វើការស្កេន & ទូទាត់ភ្លាមៗ (Simulate Scan & Pay)'
-                      : 'Simulate KHQR Instant Scan & Pay'}
-                  </span>
-                </button>
-              </div>
-            ) : (
-              /* Cash / Bank Transfer Form */
-              <div className="mt-5 space-y-4">
-                <div className="rounded-2xl bg-slate-50 p-4 border border-slate-100 text-xs space-y-2">
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">{t.invoiceNumber}:</span>
-                    <span className="font-mono font-bold text-blue-600">{selectedInvoice.invoiceNumber}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">{t.khmerName}:</span>
-                    <span className="font-bold text-slate-900">{selectedInvoice.studentNameKhmer} ({selectedInvoice.admissionNumber})</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">{t.remainingAmount}:</span>
-                    <span className="font-black text-amber-600 text-base">${selectedInvoice.remainingAmount.toFixed(2)}</span>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    {locale === 'km' ? 'ចំនួនទឹកប្រាក់បង់ (USD)' : 'Payment Amount (USD)'}
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="1"
-                    max={selectedInvoice.remainingAmount}
-                    value={paymentAmount}
-                    onChange={(e) => setPaymentAmount(parseFloat(e.target.value))}
-                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xl font-black text-slate-900 focus:border-blue-500 focus:outline-none"
-                  />
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => handleRecordPayment()}
-                  className="w-full flex items-center justify-center gap-2 rounded-2xl bg-blue-600 py-3 text-xs font-bold text-white shadow-md shadow-blue-600/20 hover:bg-blue-700 transition-all active:scale-98"
-                >
-                  <ShieldCheck className="h-4 w-4" />
-                  <span>{locale === 'km' ? 'បញ្ជាក់ការបង់ប្រាក់ & ចេញបង្កាន់ដៃ' : 'Confirm & Generate Receipt'}</span>
-                </button>
-              </div>
-            )}
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm text-slate-600">
+              <thead className="border-b border-slate-100 bg-slate-50 text-xs font-bold text-slate-500 uppercase tracking-wider">
+                <tr>
+                  <th className="px-6 py-4">កូដ</th>
+                  <th className="px-6 py-4">ឈ្មោះកញ្ចប់ថវិកា & ការពិពណ៌នា</th>
+                  <th className="px-6 py-4 text-right">ទំហំថវិកា (USD)</th>
+                  <th className="px-6 py-4 text-right">ស្ថានភាព</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {grants.map((g) => (
+                  <tr key={g.id} className="hover:bg-slate-50">
+                    <td className="px-6 py-4 font-mono font-bold text-blue-600 text-xs">PB-{String(g.id).padStart(3, '0')}</td>
+                    <td className="px-6 py-4">
+                      <div className="font-bold text-slate-900">{g.name}</div>
+                      <div className="text-xs text-slate-400">{g.description || 'MoEYS State Program Budget'}</div>
+                    </td>
+                    <td className="px-6 py-4 text-right font-black text-slate-900">${Number(g.defaultAmount).toLocaleString()}</td>
+                    <td className="px-6 py-4 text-right">
+                      <span className="inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold bg-emerald-50 text-emerald-700">
+                        {g.isActive ? 'សកម្ម (Database)' : 'Inactive'}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       )}
 
-      {/* PRINTABLE OFFICIAL RUPP BURSAR RECEIPT MODAL */}
-      {receiptData && (
+      {/* ADD GRANT MODAL */}
+      {showAddGrant && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="relative w-full max-w-xl rounded-2xl bg-white p-8 shadow-2xl border-4 border-double border-slate-300">
-            <button
-              onClick={() => setReceiptData(null)}
-              className="absolute right-4 top-4 rounded-lg p-1 text-slate-400 hover:bg-slate-100"
-            >
-              <X className="h-5 w-5" />
-            </button>
-
-            {/* Official National & University Header */}
-            <div className="text-center pb-4 border-b border-slate-200">
-              <div className="font-bold text-slate-900 text-sm">ព្រះរាជាណាចក្រកម្ពុជា</div>
-              <div className="font-medium text-slate-700 text-xs">ជាតិ សាសនា ព្រះមហាក្សត្រ</div>
-              <div className="mt-2 text-xl font-black text-blue-950 tracking-wide uppercase">
-                សាកលវិទ្យាល័យភូមិន្ទភ្នំពេញ
-              </div>
-              <div className="text-xs text-slate-500">
-                Royal University of Phnom Penh (RUPP) • មហាវិថីសហព័ន្ធរុស្ស៊ី រាជធានីភ្នំពេញ
-              </div>
-              <div className="mt-3 inline-block rounded-md bg-blue-950 px-4 py-1 text-xs font-bold text-white tracking-widest uppercase">
-                {t.officialReceipt} • BURSAR PAYMENT RECEIPT
-              </div>
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <h3 className="font-bold text-slate-900">បន្ថែមកញ្ចប់ថវិកាកម្មវិធីរដ្ឋ (Save to DB)</h3>
+              <button onClick={() => setShowAddGrant(false)} className="text-slate-400 hover:text-slate-600"><X className="h-5 w-5" /></button>
             </div>
-
-            {/* Receipt Meta */}
-            <div className="mt-4 flex justify-between text-xs text-slate-600">
+            <form onSubmit={handleCreateGrant} className="mt-4 space-y-3 text-xs">
               <div>
-                <span className="text-slate-400">លេខបង្កាន់ដៃ (Receipt No): </span>
-                <span className="font-mono font-bold text-blue-700">{receiptData.receiptNumber}</span>
+                <label className="font-bold text-slate-600 block mb-1">ឈ្មោះកញ្ចប់ថវិកា *</label>
+                <input required placeholder="ឧ. ថវិកាទិញសម្ភារកីឡា" value={grantForm.name} onChange={e => setGrantForm({ ...grantForm, name: e.target.value })} className="w-full rounded-lg border border-slate-200 px-3 py-2" />
               </div>
               <div>
-                <span className="text-slate-400">កាលបរិច្ឆេទ (Date): </span>
-                <span className="font-semibold text-slate-900">{new Date(receiptData.paidAtUtc).toLocaleDateString()}</span>
-              </div>
-            </div>
-
-            {/* Student & Invoice details */}
-            <div className="mt-4 rounded-xl bg-slate-50 p-4 border border-slate-200/80 space-y-2 text-xs">
-              <div className="flex justify-between">
-                <span className="text-slate-500">ឈ្មោះនិស្សិត (Student Name):</span>
-                <span className="font-bold text-slate-900 text-sm">{receiptData.studentNameKhmer} ({receiptData.studentNameEnglish || ''})</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">អត្តលេខនិស្សិត (Student ID):</span>
-                <span className="font-mono font-bold text-blue-600">{receiptData.admissionNumber}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">វិក្កយបត្រយោង (Invoice Ref):</span>
-                <span className="font-mono font-semibold text-slate-800">{receiptData.invoiceNumber}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">វិធីសាស្ត្រទូទាត់ (Payment Method):</span>
-                <span className="font-bold text-slate-800">{receiptData.paymentMethod} ({receiptData.referenceCode || 'KHQR-VERIFIED'})</span>
-              </div>
-            </div>
-
-            {/* Total Paid Amount Highlight */}
-            <div className="mt-4 rounded-xl bg-emerald-50 p-4 border border-emerald-200 text-center">
-              <span className="text-xs font-semibold text-emerald-800 uppercase tracking-wider">
-                ទឹកប្រាក់បានទូទាត់សរុប (Amount Received)
-              </span>
-              <div className="text-3xl font-black text-emerald-900 mt-1">
-                ${receiptData.amount.toFixed(2)} USD
-              </div>
-              <div className="text-xs font-semibold text-emerald-700 mt-0.5">
-                ≈ {(receiptData.amount * 4100).toLocaleString()} រៀល (KHR)
-              </div>
-            </div>
-
-            {/* Signatures & University Stamp Area */}
-            <div className="mt-8 grid grid-cols-2 text-center text-xs pt-4">
-              <div>
-                <div className="font-bold text-slate-800">ហត្ថលេខាអ្នកបង់ប្រាក់</div>
-                <div className="text-slate-400 mt-0.5">Student / Payer Signature</div>
-                <div className="h-16" />
-                <div className="text-slate-500">............................................</div>
+                <label className="font-bold text-slate-600 block mb-1">ការពិពណ៌នា (Description)</label>
+                <input placeholder="ព័ត៌មានលម្អិត..." value={grantForm.description} onChange={e => setGrantForm({ ...grantForm, description: e.target.value })} className="w-full rounded-lg border border-slate-200 px-3 py-2" />
               </div>
               <div>
-                <div className="font-bold text-slate-800">ការិយាល័យគណនេយ្យ និងបេឡា</div>
-                <div className="text-slate-400 mt-0.5">RUPP Bursar & Cashier Stamp</div>
-                <div className="h-16 flex items-center justify-center">
-                  <div className="h-14 w-14 rounded-full border-2 border-red-500 text-red-500 flex flex-col items-center justify-center font-bold text-[8px] rotate-[-12deg] opacity-80">
-                    <span>RUPP BURSAR</span>
-                    <span className="font-black text-[9px]">PAID</span>
-                    <span>បានបង់</span>
-                  </div>
-                </div>
-                <div className="text-slate-900 font-bold">{receiptData.recordedByName || 'Finance Dept'}</div>
+                <label className="font-bold text-slate-600 block mb-1">ទំហំទឹកប្រាក់អនុម័ត (USD)</label>
+                <input type="number" min={0} step="100" value={grantForm.defaultAmount} onChange={e => setGrantForm({ ...grantForm, defaultAmount: Number(e.target.value) })} className="w-full rounded-lg border border-slate-200 px-3 py-2" />
               </div>
-            </div>
-
-            {/* Print Action */}
-            <div className="mt-6 flex justify-end gap-3 pt-4 border-t border-slate-100">
-              <button
-                onClick={() => window.print()}
-                className="flex items-center gap-2 rounded-xl bg-blue-600 px-6 py-2.5 text-xs font-bold text-white shadow-md hover:bg-blue-700 active:scale-95 transition-all"
-              >
-                <Printer className="h-4 w-4" />
-                <span>{locale === 'km' ? 'បោះពុម្ពបង្កាន់ដៃ (Print Receipt)' : 'Print Receipt'}</span>
-              </button>
-            </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                <button type="button" onClick={() => setShowAddGrant(false)} className="px-4 py-2 rounded-lg border border-slate-200 font-semibold">Cancel</button>
+                <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 text-white font-bold">Save to DB</button>
+              </div>
+            </form>
           </div>
         </div>
       )}

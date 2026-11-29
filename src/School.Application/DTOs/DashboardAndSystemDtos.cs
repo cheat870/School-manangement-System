@@ -43,10 +43,20 @@ public class DashboardStatsDto
     public decimal TodayAttendanceRate { get; set; }
     public decimal TotalRevenue { get; set; }
     public decimal OutstandingTuition { get; set; }
+    public decimal SchoolBudgetTotal { get; set; }
     public int ActiveAnnouncementsCount { get; set; }
     public List<MonthlyFinancialChartDto> RevenueChart { get; set; } = new();
     public List<AttendanceChartDto> AttendanceWeeklyChart { get; set; } = new();
+    public List<GradeDistributionDto> GradeDistribution { get; set; } = new();
     public List<RecentActivityDto> RecentActivities { get; set; } = new();
+}
+
+public class GradeDistributionDto
+{
+    public string ClassName { get; set; } = string.Empty;
+    public string GradeLevel { get; set; } = string.Empty;
+    public int StudentCount { get; set; }
+    public int Percent { get; set; }
 }
 
 public class MonthlyFinancialChartDto

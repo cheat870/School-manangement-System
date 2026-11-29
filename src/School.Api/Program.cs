@@ -19,8 +19,19 @@ builder.Services.AddHttpContextAccessor();
 // 2. Database Configuration
 var defaultConn = builder.Configuration.GetConnectionString("DefaultConnection") 
     ?? "Server=localhost;Port=3306;Database=SchoolManagementSystem;User=root;Password=root;CharSet=utf8mb4;";
-var sqliteConn = builder.Configuration.GetConnectionString("SqliteConnection") 
+var sqliteConnRaw = builder.Configuration.GetConnectionString("SqliteConnection") 
     ?? "Data Source=school_dev.db";
+var sqliteBuilder = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder(sqliteConnRaw);
+if (!Path.IsPathRooted(sqliteBuilder.DataSource))
+{
+    sqliteBuilder.DataSource = Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath, sqliteBuilder.DataSource));
+}
+var sqliteDir = Path.GetDirectoryName(sqliteBuilder.DataSource);
+if (!string.IsNullOrEmpty(sqliteDir))
+{
+    Directory.CreateDirectory(sqliteDir);
+}
+var sqliteConn = sqliteBuilder.ToString();
 var dbProvider = builder.Configuration["DatabaseProvider"] ?? "Auto";
 
 var isMySqlAvailable = dbProvider.Equals("MySql", StringComparison.OrdinalIgnoreCase) 
@@ -174,6 +185,30 @@ using (var scope = app.Services.CreateScope())
     {
         logger.LogInformation("Ensuring database is created and up to date...");
         await context.Database.EnsureCreatedAsync();
+
+        if (context.Database.IsSqlite())
+        {
+            await context.Database.ExecuteSqlRawAsync(@"
+                PRAGMA journal_mode=WAL;
+                PRAGMA synchronous=NORMAL;
+                PRAGMA foreign_keys=ON;
+                CREATE TABLE IF NOT EXISTS ""StudentSubjectEnrollments"" (
+                    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_StudentSubjectEnrollments"" PRIMARY KEY AUTOINCREMENT,
+                    ""StudentId"" INTEGER NOT NULL,
+                    ""SubjectId"" INTEGER NOT NULL,
+                    ""AcademicYearId"" INTEGER NOT NULL,
+                    ""EnrolledAtUtc"" TEXT NOT NULL,
+                    ""IsActive"" INTEGER NOT NULL,
+                    ""CreatedAtUtc"" TEXT NOT NULL,
+                    ""UpdatedAtUtc"" TEXT NULL,
+                    CONSTRAINT ""FK_StudentSubjectEnrollments_Students_StudentId"" FOREIGN KEY (""StudentId"") REFERENCES ""Students"" (""Id"") ON DELETE CASCADE,
+                    CONSTRAINT ""FK_StudentSubjectEnrollments_Subjects_SubjectId"" FOREIGN KEY (""SubjectId"") REFERENCES ""Subjects"" (""Id"") ON DELETE CASCADE,
+                    CONSTRAINT ""FK_StudentSubjectEnrollments_AcademicYears_AcademicYearId"" FOREIGN KEY (""AcademicYearId"") REFERENCES ""AcademicYears"" (""Id"") ON DELETE CASCADE
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_StudentSubjectEnrollments_StudentId_SubjectId"" ON ""StudentSubjectEnrollments"" (""StudentId"", ""SubjectId"");
+            ");
+        }
+
         logger.LogInformation("Seeding initial data...");
         await DbInitializer.SeedAsync(context, passwordHasher);
         logger.LogInformation("Database initialized and seeded successfully.");

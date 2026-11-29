@@ -1,0 +1,11 @@
+**/bin
+**/obj
+**/node_modules
+**/.next
+**/out
+**/*.db
+**/*.db-shm
+**/*.db-wal
+**/*.db-journal
+.git
+logs

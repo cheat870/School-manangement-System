@@ -4,64 +4,105 @@ import React, { useEffect, useState } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
 import { api } from '@/lib/api';
 import { Teacher } from '@/lib/types';
-import { GraduationCap, BookOpen, Clock, Plus, X, Mail, Phone } from 'lucide-react';
+import { Clock, Plus, X, Trash2, Edit2, CheckCircle2, AlertCircle } from 'lucide-react';
 
 export default function TeachersView() {
   const { t, locale } = useLanguage();
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [loading, setLoading] = useState(true);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [editingTeacher, setEditingTeacher] = useState<Teacher | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const [formData, setFormData] = useState({
     khmerName: '',
     englishName: '',
     email: '',
     phone: '',
-    department: 'គណិតវិទ្យា (Mathematics)',
-    specialization: 'Mathematics'
+    department: 'ក្រុមបច្ចេកទេសគណិតវិទ្យា',
+    specialization: 'គណិតវិទ្យាថ្នាក់ទី៧-១២'
   });
 
-  useEffect(() => {
-    async function load() {
-      const res = await api.getTeachers();
-      if (res.success && res.data) {
-        setTeachers(res.data);
-      }
-      setLoading(false);
+  const loadTeachers = async () => {
+    setLoading(true);
+    const res = await api.getTeachers();
+    if (res.success && res.data) {
+      setTeachers(res.data);
+    } else if (!res.success) {
+      setFeedback({ type: 'error', text: res.error?.message || 'Failed to load teachers' });
     }
-    load();
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    loadTeachers();
   }, []);
 
-  const handleAddTeacher = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formData.khmerName.trim()) return;
+  const showNotice = (type: 'success' | 'error', text: string) => {
+    setFeedback({ type, text });
+    setTimeout(() => setFeedback(null), 4000);
+  };
 
-    const newTeacher: Teacher = {
-      id: teachers.length + 1,
-      employeeNumber: `PROF-2025-000${teachers.length + 1}`,
-      khmerName: formData.khmerName,
-      englishName: formData.englishName,
-      email: formData.email,
-      phone: formData.phone,
-      department: formData.department,
-      specialization: formData.specialization,
-      status: 'Active',
-      statusName: 'Active',
-      assignedClasses: ['CS-Y3-M1', 'CS-Y3-M2'],
-      assignedSubjects: [formData.department],
-      activeWorkloadHours: 16
-    };
-
-    setTeachers([...teachers, newTeacher]);
-    setIsAddModalOpen(false);
+  const openAddModal = () => {
+    setEditingTeacher(null);
     setFormData({
       khmerName: '',
       englishName: '',
       email: '',
       phone: '',
-      department: 'មហាវិទ្យាល័យវិទ្យាសាស្ត្រ (Computer Science)',
-      specialization: 'Artificial Intelligence'
+      department: 'ក្រុមបច្ចេកទេសគណិតវិទ្យា',
+      specialization: 'គណិតវិទ្យាថ្នាក់ទី៧-១២'
     });
+    setIsAddModalOpen(true);
+  };
+
+  const openEditModal = (teacher: Teacher) => {
+    setEditingTeacher(teacher);
+    setFormData({
+      khmerName: teacher.khmerName,
+      englishName: teacher.englishName || '',
+      email: teacher.email || '',
+      phone: teacher.phone || '',
+      department: teacher.department || '',
+      specialization: teacher.specialization || ''
+    });
+    setIsAddModalOpen(true);
+  };
+
+  const handleSaveTeacher = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formData.khmerName.trim()) return;
+    setSaving(true);
+
+    const res = editingTeacher
+      ? await api.updateTeacher(editingTeacher.id, { ...formData, status: editingTeacher.status, hireDate: editingTeacher.hireDate })
+      : await api.createTeacher(formData);
+
+    setSaving(false);
+
+    if (res.success) {
+      setIsAddModalOpen(false);
+      await loadTeachers();
+      showNotice(
+        'success',
+        editingTeacher
+          ? (locale === 'km' ? 'បានកែប្រែព័ត៌មានគ្រូបង្រៀនក្នុងមូលដ្ឋានទិន្នន័យ!' : 'Teacher updated in database!')
+          : (locale === 'km' ? 'បានរក្សាទុកគ្រូបង្រៀនថ្មីចូលមូលដ្ឋានទិន្នន័យ!' : 'Teacher saved to database!')
+      );
+    } else {
+      showNotice('error', res.error?.message || 'Failed to save teacher to database');
+    }
+  };
+
+  const handleDeleteTeacher = async (teacher: Teacher) => {
+    const res = await api.deleteTeacher(teacher.id);
+    if (res.success) {
+      await loadTeachers();
+      showNotice('success', locale === 'km' ? `បានលុបឈ្មោះ ${teacher.khmerName} ចេញពីបញ្ជីសកម្ម` : `Removed ${teacher.englishName || teacher.khmerName}`);
+    } else {
+      showNotice('error', res.error?.message || 'Failed to delete teacher');
+    }
   };
 
   return (
@@ -71,12 +112,12 @@ export default function TeachersView() {
         <div>
           <h2 className="text-lg font-bold text-slate-900">{t.teacherDirectory}</h2>
           <p className="text-xs text-slate-500">
-            {locale === 'km' ? 'បញ្ជីឈ្មោះសាស្ត្រាចារ្យ និងបន្ទុកបង្រៀន' : 'Faculty members and workload distribution'}
+            {locale === 'km' ? 'បញ្ជីឈ្មោះលោកគ្រូ-អ្នកគ្រូ និងបន្ទុកម៉ោងបង្រៀន (ផ្ទុកក្នុង Database)' : 'Teachers directory and workload distribution (Database synced)'}
           </p>
         </div>
 
         <button
-          onClick={() => setIsAddModalOpen(true)}
+          onClick={openAddModal}
           className="flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-600/20 hover:bg-blue-700 transition-all active:scale-95"
         >
           <Plus className="h-4 w-4" />
@@ -84,7 +125,19 @@ export default function TeachersView() {
         </button>
       </div>
 
+      {feedback && (
+        <div className={`flex items-center gap-2 rounded-xl border p-4 text-sm font-semibold ${
+          feedback.type === 'success' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-red-50 border-red-200 text-red-800'
+        }`}>
+          {feedback.type === 'success' ? <CheckCircle2 className="h-5 w-5" /> : <AlertCircle className="h-5 w-5" />}
+          <span>{feedback.text}</span>
+        </div>
+      )}
+
       {/* Teacher Cards Grid */}
+      {loading ? (
+        <div className="py-12 text-center text-sm text-slate-400">Loading teachers from database...</div>
+      ) : (
       <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
         {teachers.map((teacher) => (
           <div
@@ -105,9 +158,25 @@ export default function TeachersView() {
                 </div>
               </div>
 
-              <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
-                {teacher.status}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
+                  {teacher.status}
+                </span>
+                <button
+                  onClick={() => openEditModal(teacher)}
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-blue-50 hover:text-blue-600"
+                  title="Edit"
+                >
+                  <Edit2 className="h-4 w-4" />
+                </button>
+                <button
+                  onClick={() => handleDeleteTeacher(teacher)}
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                  title="Delete"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
             </div>
 
             <div className="mt-5 space-y-2 border-t border-slate-100 pt-4 text-xs text-slate-600">
@@ -116,9 +185,13 @@ export default function TeachersView() {
                 <span className="font-semibold text-slate-800">{teacher.department || '—'}</span>
               </div>
               <div className="flex items-center justify-between">
+                <span className="text-slate-400 font-medium">{t.phone}:</span>
+                <span className="font-mono font-semibold text-slate-700">{teacher.phone || '—'}</span>
+              </div>
+              <div className="flex items-center justify-between">
                 <span className="text-slate-400 font-medium">{t.workloadHours}:</span>
                 <span className="inline-flex items-center gap-1 font-bold text-blue-600">
-                  <Clock className="h-3.5 w-3.5" /> {teacher.activeWorkloadHours}h / week
+                  <Clock className="h-3.5 w-3.5" /> {teacher.activeWorkloadHours || 16}h / week
                 </span>
               </div>
             </div>
@@ -127,32 +200,37 @@ export default function TeachersView() {
             <div className="mt-4 pt-3 border-t border-slate-100">
               <span className="text-xs font-semibold text-slate-500 block mb-2">{t.classesAndSections}:</span>
               <div className="flex flex-wrap gap-1.5">
-                {teacher.assignedClasses.map((cls, idx) => (
+                {teacher.assignedClasses.length > 0 ? teacher.assignedClasses.map((cls, idx) => (
                   <span
                     key={idx}
                     className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700"
                   >
                     {cls}
                   </span>
-                ))}
+                )) : (
+                  <span className="text-xs text-slate-400">{teacher.specialization || 'General Teaching'}</span>
+                )}
               </div>
             </div>
           </div>
         ))}
       </div>
+      )}
 
-      {/* ADD TEACHER MODAL */}
+      {/* ADD / EDIT TEACHER MODAL */}
       {isAddModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
           <div className="relative w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-              <h3 className="text-lg font-bold text-slate-900">{t.addTeacher}</h3>
+              <h3 className="text-lg font-bold text-slate-900">
+                {editingTeacher ? (locale === 'km' ? 'កែប្រែព័ត៌មានគ្រូបង្រៀន' : 'Edit Teacher') : t.addTeacher}
+              </h3>
               <button onClick={() => setIsAddModalOpen(false)} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100">
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <form onSubmit={handleAddTeacher} className="mt-4 space-y-4">
+            <form onSubmit={handleSaveTeacher} className="mt-4 space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">{t.khmerName} *</label>
                 <input
@@ -198,6 +276,28 @@ export default function TeachersView() {
                 </div>
               </div>
 
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Email</label>
+                  <input
+                    type="email"
+                    placeholder="teacher@school.gov.kh"
+                    value={formData.email}
+                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">{t.specialization}</label>
+                  <input
+                    type="text"
+                    value={formData.specialization}
+                    onChange={(e) => setFormData({ ...formData, specialization: e.target.value })}
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
               <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
                 <button
                   type="button"
@@ -208,9 +308,10 @@ export default function TeachersView() {
                 </button>
                 <button
                   type="submit"
-                  className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700"
+                  disabled={saving}
+                  className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50"
                 >
-                  {t.save}
+                  {saving ? '...' : t.save}
                 </button>
               </div>
             </form>

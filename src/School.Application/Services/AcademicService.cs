@@ -170,6 +170,16 @@ public class AcademicService
             .OrderBy(s => s.Code)
             .ToListAsync(cancellationToken);
 
+        var assignments = await _context.TeacherAssignments
+            .Include(ta => ta.Teacher)
+            .ToListAsync(cancellationToken);
+
+        var enrollmentCounts = await _context.StudentSubjectEnrollments
+            .Where(sse => sse.IsActive)
+            .GroupBy(sse => sse.SubjectId)
+            .Select(g => new { SubjectId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.SubjectId, x => x.Count, cancellationToken);
+
         var dtos = subjects.Select(s => new SubjectDto
         {
             Id = s.Id,
@@ -177,10 +187,121 @@ public class AcademicService
             KhmerName = s.KhmerName,
             EnglishName = s.EnglishName,
             CreditHours = s.CreditHours,
-            IsActive = s.IsActive
+            IsActive = s.IsActive,
+            TeacherName = assignments.FirstOrDefault(a => a.SubjectId == s.Id)?.Teacher?.KhmerName,
+            EnrolledCount = enrollmentCounts.TryGetValue(s.Id, out var c) ? c : 0
         }).ToList();
 
         return ApiResponse<List<SubjectDto>>.Ok(dtos);
+    }
+
+    // --- Student Subject Enrollments (Track & Elective Selection) ---
+    public async Task<ApiResponse<List<StudentSubjectEnrollmentDto>>> GetStudentSubjectsAsync(long studentId, CancellationToken cancellationToken = default)
+    {
+        var studentExists = await _context.Students.AnyAsync(s => s.Id == studentId, cancellationToken);
+        if (!studentExists)
+        {
+            return ApiResponse<List<StudentSubjectEnrollmentDto>>.Fail("NOT_FOUND", "Student not found.");
+        }
+
+        var items = await _context.StudentSubjectEnrollments
+            .Include(sse => sse.Subject)
+            .Where(sse => sse.StudentId == studentId && sse.IsActive)
+            .OrderBy(sse => sse.Subject.Code)
+            .ToListAsync(cancellationToken);
+
+        var assignments = await _context.TeacherAssignments
+            .Include(ta => ta.Teacher)
+            .ToListAsync(cancellationToken);
+
+        var dtos = items.Select(sse => new StudentSubjectEnrollmentDto
+        {
+            Id = sse.Id,
+            StudentId = sse.StudentId,
+            SubjectId = sse.SubjectId,
+            Code = sse.Subject.Code,
+            KhmerName = sse.Subject.KhmerName,
+            EnglishName = sse.Subject.EnglishName,
+            CreditHours = sse.Subject.CreditHours,
+            TeacherName = assignments.FirstOrDefault(a => a.SubjectId == sse.SubjectId)?.Teacher?.KhmerName,
+            EnrolledAtUtc = sse.EnrolledAtUtc
+        }).ToList();
+
+        return ApiResponse<List<StudentSubjectEnrollmentDto>>.Ok(dtos);
+    }
+
+    public async Task<ApiResponse<StudentSubjectEnrollmentDto>> EnrollStudentSubjectAsync(long studentId, long subjectId, CancellationToken cancellationToken = default)
+    {
+        var student = await _context.Students.FindAsync(new object[] { studentId }, cancellationToken);
+        if (student == null) return ApiResponse<StudentSubjectEnrollmentDto>.Fail("NOT_FOUND", "Student not found.");
+
+        var subject = await _context.Subjects.FindAsync(new object[] { subjectId }, cancellationToken);
+        if (subject == null) return ApiResponse<StudentSubjectEnrollmentDto>.Fail("NOT_FOUND", "Subject not found.");
+
+        var activeYear = await _context.AcademicYears.FirstOrDefaultAsync(y => y.IsActive, cancellationToken)
+            ?? await _context.AcademicYears.FirstOrDefaultAsync(cancellationToken);
+        if (activeYear == null) return ApiResponse<StudentSubjectEnrollmentDto>.Fail("VALIDATION_ERROR", "No academic year found.");
+
+        var existing = await _context.StudentSubjectEnrollments
+            .FirstOrDefaultAsync(sse => sse.StudentId == studentId && sse.SubjectId == subjectId, cancellationToken);
+
+        if (existing != null)
+        {
+            if (existing.IsActive)
+            {
+                return ApiResponse<StudentSubjectEnrollmentDto>.Fail("DUPLICATE", "មុខវិជ្ជានេះត្រូវបានជ្រើសរើសរួចរាល់ហើយ!");
+            }
+            existing.IsActive = true;
+            existing.EnrolledAtUtc = DateTime.UtcNow;
+            existing.UpdatedAtUtc = DateTime.UtcNow;
+        }
+        else
+        {
+            existing = new StudentSubjectEnrollment
+            {
+                StudentId = studentId,
+                SubjectId = subjectId,
+                AcademicYearId = activeYear.Id,
+                EnrolledAtUtc = DateTime.UtcNow,
+                IsActive = true
+            };
+            _context.StudentSubjectEnrollments.Add(existing);
+        }
+
+        await _context.SaveChangesAsync(cancellationToken);
+        await _auditService.LogAsync("EnrollSubject", "StudentSubjectEnrollment", existing.Id.ToString(), $"Enrolled {student.KhmerName} in subject {subject.KhmerName}.", cancellationToken);
+
+        return ApiResponse<StudentSubjectEnrollmentDto>.Ok(new StudentSubjectEnrollmentDto
+        {
+            Id = existing.Id,
+            StudentId = studentId,
+            SubjectId = subjectId,
+            Code = subject.Code,
+            KhmerName = subject.KhmerName,
+            EnglishName = subject.EnglishName,
+            CreditHours = subject.CreditHours,
+            EnrolledAtUtc = existing.EnrolledAtUtc
+        });
+    }
+
+    public async Task<ApiResponse<bool>> DropStudentSubjectAsync(long studentId, long subjectId, CancellationToken cancellationToken = default)
+    {
+        var existing = await _context.StudentSubjectEnrollments
+            .Include(sse => sse.Student)
+            .Include(sse => sse.Subject)
+            .FirstOrDefaultAsync(sse => sse.StudentId == studentId && sse.SubjectId == subjectId && sse.IsActive, cancellationToken);
+
+        if (existing == null)
+        {
+            return ApiResponse<bool>.Fail("NOT_FOUND", "Subject enrollment not found.");
+        }
+
+        existing.IsActive = false;
+        existing.UpdatedAtUtc = DateTime.UtcNow;
+        await _context.SaveChangesAsync(cancellationToken);
+
+        await _auditService.LogAsync("DropSubject", "StudentSubjectEnrollment", existing.Id.ToString(), $"Dropped subject {existing.Subject.KhmerName} for {existing.Student.KhmerName}.", cancellationToken);
+        return ApiResponse<bool>.Ok(true, "Subject dropped successfully.");
     }
 
     public async Task<ApiResponse<SubjectDto>> CreateSubjectAsync(CreateSubjectDto request, CancellationToken cancellationToken = default)

@@ -26,6 +26,7 @@ public interface IApplicationDbContext
     DbSet<TeacherAssignment> TeacherAssignments { get; }
     DbSet<Enrollment> Enrollments { get; }
     DbSet<Timetable> Timetables { get; }
+    DbSet<StudentSubjectEnrollment> StudentSubjectEnrollments { get; }
 
     DbSet<AttendanceRecord> AttendanceRecords { get; }
     DbSet<Exam> Exams { get; }

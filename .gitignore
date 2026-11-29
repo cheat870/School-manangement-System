@@ -5,8 +5,12 @@ obj/
 *.suo
 *.userosscache
 *.sln.docstates
-school_dev.db
-school_dev.db-journal
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+school_dev.db*
+logs/
 
 # Node
 node_modules/

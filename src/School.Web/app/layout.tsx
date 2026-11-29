@@ -17,9 +17,9 @@ const khmerFont = Kantumruy_Pro({
 });
 
 export const metadata: Metadata = {
-  title: 'University Management System | សាកលវិទ្យាល័យភូមិន្ទភ្នំពេញ (RUPP)',
-  description: 'Enterprise Grade University Management System for Higher Education in Cambodia. Supporting Admissions, Courses, Credits, GPA, Transcripts, and Bursar Finance.',
-  keywords: 'University Management System, RUPP, Cambodia, Higher Education, Higher Ed SIS, GPA, Credits',
+  title: 'Secondary School Management System | ប្រព័ន្ធគ្រប់គ្រងអនុវិទ្យាល័យ និងវិទ្យាល័យ',
+  description: 'ប្រព័ន្ធគ្រប់គ្រងសាលាចំណេះទូទៅ (ថ្នាក់ទី៧ ដល់ ទី១២) - អនុវិទ្យាល័យ (ឌីប្លូម) និងវិទ្យាល័យ (បាក់ឌុប ផ្នែកវិទ្យាសាស្ត្រ និងសង្គម)',
+  keywords: 'Secondary School System, អនុវិទ្យាល័យ, វិទ្យាល័យ, ថ្នាក់ទី៧, ថ្នាក់ទី៨, ថ្នាក់ទី៩, ថ្នាក់ទី១០, ថ្នាក់ទី១១, ថ្នាក់ទី១២, ឌីប្លូម, បាក់ឌុប, BACII, MoEYS',
 };
 
 export default function RootLayout({

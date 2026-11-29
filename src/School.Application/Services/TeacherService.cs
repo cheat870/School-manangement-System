@@ -126,6 +126,22 @@ public class TeacherService
         return await GetTeacherByIdAsync(teacher.Id, cancellationToken);
     }
 
+    public async Task<ApiResponse<bool>> DeleteTeacherAsync(long id, CancellationToken cancellationToken = default)
+    {
+        var teacher = await _context.Teachers.FindAsync(new object[] { id }, cancellationToken);
+        if (teacher == null)
+        {
+            return ApiResponse<bool>.Fail("NOT_FOUND", "Teacher not found.");
+        }
+
+        teacher.Status = TeacherStatus.Terminated;
+        teacher.UpdatedAtUtc = DateTime.UtcNow;
+        await _context.SaveChangesAsync(cancellationToken);
+
+        await _auditService.LogAsync("Deactivate", "Teacher", teacher.Id.ToString(), $"Removed teacher {teacher.KhmerName}.", cancellationToken);
+        return ApiResponse<bool>.Ok(true, "Teacher removed successfully.");
+    }
+
     private static TeacherDto MapToTeacherDto(Teacher teacher)
     {
         var classes = teacher.HomeroomClasses.Select(c => $"{c.Name} (Homeroom)")

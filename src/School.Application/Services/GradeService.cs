@@ -209,6 +209,8 @@ public class GradeService
 
         var activeEnrollment = student.Enrollments.FirstOrDefault(e => e.Status == EnrollmentStatus.Active);
         var className = activeEnrollment?.Class?.Name ?? "Unassigned";
+        var gradeLevel = activeEnrollment?.Class?.GradeLevel;
+        var classId = activeEnrollment?.ClassId;
 
         // Group grades by subject
         var subjectGrades = student.GradeRecords
@@ -220,6 +222,8 @@ public class GradeService
                 var avgMax = group.Average(x => x.Exam.MaximumScore);
                 return new SubjectGradeSummaryDto
                 {
+                    ExamId = first.ExamId,
+                    SubjectId = first.Exam.SubjectId,
                     SubjectCode = first.Exam.Subject.Code,
                     SubjectNameKhmer = first.Exam.Subject.KhmerName,
                     SubjectNameEnglish = first.Exam.Subject.EnglishName,
@@ -234,6 +238,37 @@ public class GradeService
         var totalMax = subjectGrades.Sum(s => s.MaxScore);
         var averagePercentage = totalMax > 0 ? (totalScore / totalMax) * 100 : 0;
 
+        // Compute real ClassRank among active classmates
+        int classRank = 1;
+        int totalStudentsInClass = 1;
+        if (classId.HasValue)
+        {
+            var classmateScores = await _context.Enrollments
+                .Where(e => e.ClassId == classId.Value && e.Status == EnrollmentStatus.Active)
+                .Select(e => new
+                {
+                    e.StudentId,
+                    Records = e.Student.GradeRecords.Select(gr => new
+                    {
+                        gr.Score,
+                        gr.Exam.MaximumScore
+                    }).ToList()
+                })
+                .ToListAsync(cancellationToken);
+
+            totalStudentsInClass = Math.Max(1, classmateScores.Count);
+            var averages = classmateScores.Select(c =>
+            {
+                var sTotal = c.Records.Sum(g => g.Score);
+                var sMax = c.Records.Sum(g => g.MaximumScore);
+                var avg = sMax > 0 ? (sTotal / sMax) * 100 : 0;
+                return new { c.StudentId, Avg = avg };
+            }).OrderByDescending(x => x.Avg).ToList();
+
+            var rankIdx = averages.FindIndex(x => x.StudentId == student.Id);
+            if (rankIdx >= 0) classRank = rankIdx + 1;
+        }
+
         var reportCard = new StudentReportCardDto
         {
             StudentId = student.Id,
@@ -241,17 +276,104 @@ public class GradeService
             StudentNameKhmer = student.KhmerName,
             StudentNameEnglish = student.EnglishName,
             ClassName = className,
+            GradeLevel = gradeLevel,
             AcademicYear = "2025-2026",
             SubjectGrades = subjectGrades,
             TotalScore = totalScore,
             AverageScore = Math.Round(averagePercentage, 2),
             OverallGrade = CalculateGradeLetter(averagePercentage, 100m),
-            ClassRank = 1, // calculated dynamically in full list
+            ClassRank = classRank,
+            TotalStudentsInClass = totalStudentsInClass,
             AttendancePresentDays = student.AttendanceRecords.Count(a => a.Status == AttendanceStatus.Present),
             AttendanceAbsentDays = student.AttendanceRecords.Count(a => a.Status == AttendanceStatus.Absent)
         };
 
         return ApiResponse<StudentReportCardDto>.Ok(reportCard);
+    }
+
+    public async Task<ApiResponse<StudentReportCardDto>> UpsertStudentScoresAsync(UpsertStudentScoresDto request, CancellationToken cancellationToken = default)
+    {
+        var student = await _context.Students
+            .Include(s => s.Enrollments)
+                .ThenInclude(e => e.Class)
+            .FirstOrDefaultAsync(s => s.Id == request.StudentId, cancellationToken);
+
+        if (student == null)
+        {
+            return ApiResponse<StudentReportCardDto>.Fail("NOT_FOUND", "Student not found.");
+        }
+
+        var activeEnrollment = student.Enrollments.FirstOrDefault(e => e.Status == EnrollmentStatus.Active);
+        var schoolClass = activeEnrollment?.Class ?? await _context.SchoolClasses.FirstOrDefaultAsync(cancellationToken);
+        if (schoolClass == null)
+        {
+            return ApiResponse<StudentReportCardDto>.Fail("VALIDATION_ERROR", "No active class found for student.");
+        }
+
+        var term = await _context.Terms.FirstOrDefaultAsync(t => t.IsCurrent, cancellationToken)
+            ?? await _context.Terms.FirstOrDefaultAsync(cancellationToken);
+
+        int updated = 0;
+        foreach (var item in request.Scores)
+        {
+            if (item.Score < 0 || item.Score > 100)
+            {
+                return ApiResponse<StudentReportCardDto>.Fail("VALIDATION_ERROR", $"Score {item.Score} must be between 0 and 100.");
+            }
+
+            var exam = await _context.Exams.FirstOrDefaultAsync(
+                e => e.ClassId == schoolClass.Id && e.SubjectId == item.SubjectId,
+                cancellationToken);
+
+            if (exam == null)
+            {
+                var subject = await _context.Subjects.FindAsync(new object[] { item.SubjectId }, cancellationToken);
+                if (subject == null) continue;
+
+                exam = new Exam
+                {
+                    Name = $"ប្រឡងឆមាសទី១: {subject.KhmerName} ({schoolClass.Name})",
+                    ClassId = schoolClass.Id,
+                    SubjectId = item.SubjectId,
+                    AcademicYearId = schoolClass.AcademicYearId,
+                    TermId = term?.Id,
+                    ExamDate = DateTime.UtcNow,
+                    MaximumScore = 100m,
+                    WeightPercentage = 100m,
+                    IsPublished = true
+                };
+                _context.Exams.Add(exam);
+                await _context.SaveChangesAsync(cancellationToken);
+            }
+
+            var grade = await _context.GradeRecords
+                .FirstOrDefaultAsync(g => g.ExamId == exam.Id && g.StudentId == student.Id, cancellationToken);
+
+            if (grade != null)
+            {
+                grade.Score = item.Score;
+                grade.Remarks = item.Remarks ?? grade.Remarks;
+                grade.GradedByUserId = _currentUserService.UserId;
+                grade.UpdatedAtUtc = DateTime.UtcNow;
+            }
+            else
+            {
+                _context.GradeRecords.Add(new GradeRecord
+                {
+                    ExamId = exam.Id,
+                    StudentId = student.Id,
+                    Score = item.Score,
+                    Remarks = item.Remarks ?? $"និទ្ទេស {CalculateGradeLetter(item.Score, 100m)}",
+                    GradedByUserId = _currentUserService.UserId
+                });
+            }
+            updated++;
+        }
+
+        await _context.SaveChangesAsync(cancellationToken);
+        await _auditService.LogAsync("UpsertScores", "GradeRecord", student.Id.ToString(), $"Saved {updated} subject score(s) for {student.KhmerName}.", cancellationToken);
+
+        return await GetStudentReportCardAsync(student.Id, cancellationToken);
     }
 
     public static string CalculateGradeLetter(decimal score, decimal maxScore)

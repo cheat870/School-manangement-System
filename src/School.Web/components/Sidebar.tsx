@@ -11,7 +11,7 @@ import {
   CalendarCheck,
   CalendarDays,
   Award,
-  CircleDollarSign,
+  Landmark,
   Megaphone,
   FileSpreadsheet,
   LogOut,
@@ -39,7 +39,7 @@ export default function Sidebar({ currentTab, onSelectTab, isMobileOpen, onClose
     { id: 'registration', label: t.courseRegistration, icon: ClipboardList },
     { id: 'attendance', label: t.attendance, icon: CalendarCheck },
     { id: 'grades', label: t.grades, icon: Award },
-    { id: 'finance', label: t.finance, icon: CircleDollarSign },
+    { id: 'finance', label: t.finance, icon: Landmark },
     { id: 'announcements', label: t.announcements, icon: Megaphone },
     { id: 'reports', label: t.reports, icon: FileSpreadsheet },
   ];
@@ -66,10 +66,10 @@ export default function Sidebar({ currentTab, onSelectTab, isMobileOpen, onClose
           </div>
           <div>
             <div className="font-bold text-white text-base tracking-tight leading-tight">
-              UniversityMS
+              SchoolMS
             </div>
             <div className="text-xs text-blue-400 font-medium truncate">
-              {locale === 'km' ? 'សាកលវិទ្យាល័យភូមិន្ទភ្នំពេញ (RUPP)' : 'Royal Univ. of Phnom Penh'}
+              {locale === 'km' ? 'អនុវិទ្យាល័យ & វិទ្យាល័យ' : 'Secondary (Grades 7-12)'}
             </div>
           </div>
         </div>

@@ -60,6 +60,8 @@ public class BulkSaveGradesDto
 
 public class SubjectGradeSummaryDto
 {
+    public long ExamId { get; set; }
+    public long SubjectId { get; set; }
     public string SubjectCode { get; set; } = string.Empty;
     public string SubjectNameKhmer { get; set; } = string.Empty;
     public string? SubjectNameEnglish { get; set; }
@@ -76,12 +78,27 @@ public class StudentReportCardDto
     public string StudentNameKhmer { get; set; } = string.Empty;
     public string? StudentNameEnglish { get; set; }
     public string ClassName { get; set; } = string.Empty;
+    public string? GradeLevel { get; set; }
     public string AcademicYear { get; set; } = string.Empty;
     public List<SubjectGradeSummaryDto> SubjectGrades { get; set; } = new();
     public decimal TotalScore { get; set; }
     public decimal AverageScore { get; set; }
     public string OverallGrade { get; set; } = string.Empty;
     public int ClassRank { get; set; }
+    public int TotalStudentsInClass { get; set; }
     public int AttendancePresentDays { get; set; }
     public int AttendanceAbsentDays { get; set; }
+}
+
+public class UpsertStudentScoresDto
+{
+    public long StudentId { get; set; }
+    public List<SubjectScoreInputDto> Scores { get; set; } = new();
+}
+
+public class SubjectScoreInputDto
+{
+    public long SubjectId { get; set; }
+    public decimal Score { get; set; }
+    public string? Remarks { get; set; }
 }

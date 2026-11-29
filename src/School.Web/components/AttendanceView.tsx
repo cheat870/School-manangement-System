@@ -1,54 +1,123 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
-import { CalendarCheck, Check, Clock, X, HelpCircle, Save, CheckCircle2 } from 'lucide-react';
+import { api } from '@/lib/api';
+import { AttendanceRecord, SchoolClass } from '@/lib/types';
+import { Save, CheckCircle2, AlertCircle } from 'lucide-react';
 
 interface AttendanceRow {
   studentId: number;
   admissionNo: string;
   nameKhmer: string;
   nameEnglish: string;
-  status: 'Present' | 'Absent' | 'Late' | 'Excused';
+  status: AttendanceRecord['status'];
   remarks: string;
 }
 
-const initialRows: AttendanceRow[] = [
-  { studentId: 1, admissionNo: 'STU-2025-0001', nameKhmer: 'សេង តារា', nameEnglish: 'Seng Dara', status: 'Present', remarks: '' },
-  { studentId: 2, admissionNo: 'STU-2025-0002', nameKhmer: 'រ័ត្ន ធីតា', nameEnglish: 'Roth Thida', status: 'Present', remarks: '' },
-  { studentId: 3, admissionNo: 'STU-2025-0003', nameKhmer: 'ម៉ៅ វីរៈ', nameEnglish: 'Mao Virak', status: 'Late', remarks: 'Traffic delay' },
-  { studentId: 4, admissionNo: 'STU-2025-0004', nameKhmer: 'ហេង ចិន្តា', nameEnglish: 'Heng Chenda', status: 'Present', remarks: '' },
-  { studentId: 5, admissionNo: 'STU-2025-0005', nameKhmer: 'ស៊ុន សុភា', nameEnglish: 'Sun Sophear', status: 'Present', remarks: '' },
-  { studentId: 6, admissionNo: 'STU-2025-0006', nameKhmer: 'ជា សុភ័ក្ត្រ', nameEnglish: 'Chea Sopheak', status: 'Excused', remarks: 'Medical leave' },
-];
-
 export default function AttendanceView() {
   const { t, locale } = useLanguage();
-  const [selectedClass, setSelectedClass] = useState('10A');
+  const [classes, setClasses] = useState<SchoolClass[]>([]);
+  const [selectedClassId, setSelectedClassId] = useState<number>(0);
   const [attendanceDate, setAttendanceDate] = useState(new Date().toISOString().split('T')[0]);
-  const [rows, setRows] = useState<AttendanceRow[]>(initialRows);
-  const [isSaved, setIsSaved] = useState(false);
+  const [rows, setRows] = useState<AttendanceRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  useEffect(() => {
+    async function loadClasses() {
+      const res = await api.getClasses();
+      if (res.success && res.data && res.data.length > 0) {
+        setClasses(res.data);
+        setSelectedClassId(res.data[0].id);
+      } else {
+        setLoading(false);
+      }
+    }
+    loadClasses();
+  }, []);
+
+  const loadAttendanceSheet = async (classId: number, date: string) => {
+    if (!classId) return;
+    setLoading(true);
+    const [studentsRes, attendanceRes] = await Promise.all([
+      api.getStudents('', classId),
+      api.getAttendance(classId, date)
+    ]);
+
+    const students = studentsRes.success && studentsRes.data ? studentsRes.data.items : [];
+    const existing = attendanceRes.success && attendanceRes.data ? attendanceRes.data : [];
+    const existingMap = new Map(existing.map(rec => [rec.studentId, rec]));
+
+    setRows(
+      students.map(st => {
+        const saved = existingMap.get(st.id);
+        return {
+          studentId: st.id,
+          admissionNo: st.admissionNumber,
+          nameKhmer: st.khmerName,
+          nameEnglish: st.englishName || '',
+          status: saved ? saved.status : 'Present',
+          remarks: saved?.remarks || ''
+        };
+      })
+    );
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    if (selectedClassId) {
+      loadAttendanceSheet(selectedClassId, attendanceDate);
+    }
+  }, [selectedClassId, attendanceDate]);
 
   const setStatus = (studentId: number, status: AttendanceRow['status']) => {
-    setRows(rows.map(r => r.studentId === studentId ? { ...r, status } : r));
-    setIsSaved(false);
+    setRows(prev => prev.map(r => (r.studentId === studentId ? { ...r, status } : r)));
+    setFeedback(null);
   };
 
   const markAllPresent = () => {
-    setRows(rows.map(r => ({ ...r, status: 'Present' })));
-    setIsSaved(false);
+    setRows(prev => prev.map(r => ({ ...r, status: 'Present' })));
+    setFeedback(null);
   };
 
-  const handleSave = () => {
-    setIsSaved(true);
-    setTimeout(() => setIsSaved(false), 3000);
+  const handleSave = async () => {
+    if (!selectedClassId || rows.length === 0) return;
+    setSaving(true);
+    const res = await api.saveBulkAttendance({
+      classId: selectedClassId,
+      attendanceDate,
+      records: rows.map(r => ({
+        studentId: r.studentId,
+        status: r.status,
+        remarks: r.remarks
+      }))
+    });
+    setSaving(false);
+
+    if (res.success) {
+      setFeedback({
+        type: 'success',
+        text: locale === 'km'
+          ? `វត្តមានសិស្ស ${rows.length} នាក់ ត្រូវបានរក្សាទុកក្នុង Database ដោយជោគជ័យ!`
+          : `Saved attendance for ${rows.length} student(s) to database!`
+      });
+      await loadAttendanceSheet(selectedClassId, attendanceDate);
+      setTimeout(() => setFeedback(null), 4000);
+    } else {
+      setFeedback({
+        type: 'error',
+        text: res.error?.message || 'Failed to save attendance to database'
+      });
+    }
   };
 
   const presentCount = rows.filter(r => r.status === 'Present').length;
   const absentCount = rows.filter(r => r.status === 'Absent').length;
   const lateCount = rows.filter(r => r.status === 'Late').length;
   const excusedCount = rows.filter(r => r.status === 'Excused').length;
-  const rate = Math.round((presentCount / rows.length) * 100);
+  const rate = rows.length > 0 ? Math.round((presentCount / rows.length) * 100) : 0;
 
   return (
     <div className="space-y-6">
@@ -58,14 +127,15 @@ export default function AttendanceView() {
           <div>
             <label className="block text-xs font-semibold text-slate-500 mb-1">{t.selectClass}</label>
             <select
-              value={selectedClass}
-              onChange={(e) => setSelectedClass(e.target.value)}
+              value={selectedClassId}
+              onChange={(e) => setSelectedClassId(Number(e.target.value))}
               className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-bold text-slate-800 shadow-sm focus:border-blue-500 focus:outline-none"
             >
-              <option value="10A">ថ្នាក់ទី ១០A (Room A-201)</option>
-              <option value="10B">ថ្នាក់ទី ១០B (Room A-202)</option>
-              <option value="11A">ថ្នាក់ទី ១១A (Room B-101)</option>
-              <option value="12A">ថ្នាក់ទី ១២A (Room C-301)</option>
+              {classes.map(cls => (
+                <option key={cls.id} value={cls.id}>
+                  {cls.name} — {cls.gradeLevel} ({cls.roomNumber || 'Room'})
+                </option>
+              ))}
             </select>
           </div>
 
@@ -76,24 +146,25 @@ export default function AttendanceView() {
               value={attendanceDate}
               onChange={(e) => setAttendanceDate(e.target.value)}
               className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 shadow-sm focus:border-blue-500 focus:outline-none"
-            >
-            </input>
+            />
           </div>
         </div>
 
         <div className="flex items-center gap-3">
           <button
             onClick={markAllPresent}
-            className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
+            disabled={rows.length === 0}
+            className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-50"
           >
             ✓ Mark All Present
           </button>
           <button
             onClick={handleSave}
-            className="flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-bold text-white shadow-md shadow-blue-600/20 hover:bg-blue-700 transition-all active:scale-95"
+            disabled={saving || rows.length === 0}
+            className="flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-bold text-white shadow-md shadow-blue-600/20 hover:bg-blue-700 transition-all active:scale-95 disabled:opacity-50"
           >
             <Save className="h-4 w-4" />
-            <span>{t.saveAttendance}</span>
+            <span>{saving ? '...' : t.saveAttendance}</span>
           </button>
         </div>
       </div>
@@ -122,10 +193,12 @@ export default function AttendanceView() {
         </div>
       </div>
 
-      {isSaved && (
-        <div className="flex items-center gap-2 rounded-xl bg-emerald-50 border border-emerald-200 p-4 text-sm font-semibold text-emerald-800 animate-fade-in">
-          <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-          <span>{locale === 'km' ? 'វត្តមានសម្រាប់ថ្ងៃនេះត្រូវបានរក្សាទុកដោយជោគជ័យ!' : 'Daily attendance saved successfully to database!'}</span>
+      {feedback && (
+        <div className={`flex items-center gap-2 rounded-xl border p-4 text-sm font-semibold animate-fade-in ${
+          feedback.type === 'success' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-red-50 border-red-200 text-red-800'
+        }`}>
+          {feedback.type === 'success' ? <CheckCircle2 className="h-5 w-5 text-emerald-600" /> : <AlertCircle className="h-5 w-5 text-red-600" />}
+          <span>{feedback.text}</span>
         </div>
       )}
 
@@ -142,73 +215,85 @@ export default function AttendanceView() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {rows.map((row) => (
-                <tr key={row.studentId} className="hover:bg-slate-50">
-                  <td className="px-6 py-4 font-mono font-bold text-blue-600 text-xs">
-                    {row.admissionNo}
-                  </td>
-                  <td className="px-6 py-4">
-                    <div className="font-bold text-slate-900">{row.nameKhmer}</div>
-                    <div className="text-xs text-slate-400">{row.nameEnglish}</div>
-                  </td>
-                  <td className="px-6 py-4">
-                    <div className="flex items-center justify-center gap-2">
-                      <button
-                        onClick={() => setStatus(row.studentId, 'Present')}
-                        className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
-                          row.status === 'Present'
-                            ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30 ring-2 ring-emerald-600 ring-offset-1'
-                            : 'bg-slate-100 text-slate-600 hover:bg-emerald-100 hover:text-emerald-700'
-                        }`}
-                      >
-                        ✓ {t.present}
-                      </button>
-                      <button
-                        onClick={() => setStatus(row.studentId, 'Late')}
-                        className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
-                          row.status === 'Late'
-                            ? 'bg-amber-500 text-white shadow-md shadow-amber-500/30 ring-2 ring-amber-500 ring-offset-1'
-                            : 'bg-slate-100 text-slate-600 hover:bg-amber-100 hover:text-amber-700'
-                        }`}
-                      >
-                        ⏱ {t.late}
-                      </button>
-                      <button
-                        onClick={() => setStatus(row.studentId, 'Absent')}
-                        className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
-                          row.status === 'Absent'
-                            ? 'bg-red-600 text-white shadow-md shadow-red-600/30 ring-2 ring-red-600 ring-offset-1'
-                            : 'bg-slate-100 text-slate-600 hover:bg-red-100 hover:text-red-700'
-                        }`}
-                      >
-                        ✕ {t.absent}
-                      </button>
-                      <button
-                        onClick={() => setStatus(row.studentId, 'Excused')}
-                        className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
-                          row.status === 'Excused'
-                            ? 'bg-sky-600 text-white shadow-md shadow-sky-600/30 ring-2 ring-sky-600 ring-offset-1'
-                            : 'bg-slate-100 text-slate-600 hover:bg-sky-100 hover:text-sky-700'
-                        }`}
-                      >
-                        ℹ {t.excused}
-                      </button>
-                    </div>
-                  </td>
-                  <td className="px-6 py-4">
-                    <input
-                      type="text"
-                      placeholder="Note..."
-                      value={row.remarks}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setRows(rows.map(r => r.studentId === row.studentId ? { ...r, remarks: val } : r));
-                      }}
-                      className="w-full rounded-lg border border-slate-200 px-3 py-1 text-xs focus:border-blue-500 focus:outline-none"
-                    />
+              {loading ? (
+                <tr>
+                  <td colSpan={4} className="py-12 text-center text-slate-400">Loading class roster & saved attendance...</td>
+                </tr>
+              ) : rows.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className="py-12 text-center text-slate-400">
+                    {locale === 'km' ? 'មិនទាន់មានសិស្សចុះឈ្មោះក្នុងថ្នាក់នេះទេ។' : 'No enrolled students in this class yet.'}
                   </td>
                 </tr>
-              ))}
+              ) : (
+                rows.map((row) => (
+                  <tr key={row.studentId} className="hover:bg-slate-50">
+                    <td className="px-6 py-4 font-mono font-bold text-blue-600 text-xs">
+                      {row.admissionNo}
+                    </td>
+                    <td className="px-6 py-4">
+                      <div className="font-bold text-slate-900">{row.nameKhmer}</div>
+                      <div className="text-xs text-slate-400">{row.nameEnglish}</div>
+                    </td>
+                    <td className="px-6 py-4">
+                      <div className="flex items-center justify-center gap-2">
+                        <button
+                          onClick={() => setStatus(row.studentId, 'Present')}
+                          className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
+                            row.status === 'Present'
+                              ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30 ring-2 ring-emerald-600 ring-offset-1'
+                              : 'bg-slate-100 text-slate-600 hover:bg-emerald-100 hover:text-emerald-700'
+                          }`}
+                        >
+                          ✓ {t.present}
+                        </button>
+                        <button
+                          onClick={() => setStatus(row.studentId, 'Late')}
+                          className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
+                            row.status === 'Late'
+                              ? 'bg-amber-500 text-white shadow-md shadow-amber-500/30 ring-2 ring-amber-500 ring-offset-1'
+                              : 'bg-slate-100 text-slate-600 hover:bg-amber-100 hover:text-amber-700'
+                          }`}
+                        >
+                          ⏱ {t.late}
+                        </button>
+                        <button
+                          onClick={() => setStatus(row.studentId, 'Absent')}
+                          className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
+                            row.status === 'Absent'
+                              ? 'bg-red-600 text-white shadow-md shadow-red-600/30 ring-2 ring-red-600 ring-offset-1'
+                              : 'bg-slate-100 text-slate-600 hover:bg-red-100 hover:text-red-700'
+                          }`}
+                        >
+                          ✕ {t.absent}
+                        </button>
+                        <button
+                          onClick={() => setStatus(row.studentId, 'Excused')}
+                          className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
+                            row.status === 'Excused'
+                              ? 'bg-sky-600 text-white shadow-md shadow-sky-600/30 ring-2 ring-sky-600 ring-offset-1'
+                              : 'bg-slate-100 text-slate-600 hover:bg-sky-100 hover:text-sky-700'
+                          }`}
+                        >
+                          ℹ {t.excused}
+                        </button>
+                      </div>
+                    </td>
+                    <td className="px-6 py-4">
+                      <input
+                        type="text"
+                        placeholder="Note..."
+                        value={row.remarks}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setRows(prev => prev.map(r => (r.studentId === row.studentId ? { ...r, remarks: val } : r)));
+                        }}
+                        className="w-full rounded-lg border border-slate-200 px-3 py-1 text-xs focus:border-blue-500 focus:outline-none"
+                      />
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

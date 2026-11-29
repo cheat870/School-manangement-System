@@ -90,4 +90,30 @@ public class AcademicsController : ControllerBase
         if (!result.Success) return BadRequest(result);
         return Ok(result);
     }
+
+    [HttpGet("students/{studentId:long}/subjects")]
+    public async Task<ActionResult<ApiResponse<List<StudentSubjectEnrollmentDto>>>> GetStudentSubjects(long studentId, CancellationToken cancellationToken)
+    {
+        var result = await _academicService.GetStudentSubjectsAsync(studentId, cancellationToken);
+        if (!result.Success) return NotFound(result);
+        return Ok(result);
+    }
+
+    [HttpPost("students/{studentId:long}/subjects")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Registrar,Student")]
+    public async Task<ActionResult<ApiResponse<StudentSubjectEnrollmentDto>>> EnrollStudentSubject(long studentId, [FromBody] EnrollSubjectDto request, CancellationToken cancellationToken)
+    {
+        var result = await _academicService.EnrollStudentSubjectAsync(studentId, request.SubjectId, cancellationToken);
+        if (!result.Success) return BadRequest(result);
+        return Ok(result);
+    }
+
+    [HttpDelete("students/{studentId:long}/subjects/{subjectId:long}")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Registrar,Student")]
+    public async Task<ActionResult<ApiResponse<bool>>> DropStudentSubject(long studentId, long subjectId, CancellationToken cancellationToken)
+    {
+        var result = await _academicService.DropStudentSubjectAsync(studentId, subjectId, cancellationToken);
+        if (!result.Success) return NotFound(result);
+        return Ok(result);
+    }
 }

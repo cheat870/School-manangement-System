@@ -19,7 +19,7 @@ import ReportsView from '@/components/ReportsView';
 import { Sparkles, Globe, Lock, User as UserIcon, ArrowRight, ShieldCheck } from 'lucide-react';
 
 export default function Home() {
-  const { user, login, isLoading } = useAuth();
+  const { user, login, isLoading, isInitializing } = useAuth();
   const { t, locale, toggleLocale } = useLanguage();
   const [currentTab, setCurrentTab] = useState('dashboard');
   const [isMobileOpen, setIsMobileOpen] = useState(false);
@@ -42,6 +42,19 @@ export default function Home() {
     setUsername(u);
     setPassword(p);
   };
+
+  if (isInitializing) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-950 text-white">
+        <div className="flex flex-col items-center gap-3">
+          <div className="h-10 w-10 animate-spin rounded-full border-4 border-blue-500 border-t-transparent" />
+          <p className="text-sm font-semibold text-blue-300">
+            {locale === 'km' ? 'កំពុងភ្ជាប់ទៅមូលដ្ឋានទិន្នន័យ...' : 'Connecting to database...'}
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   // If NOT logged in, show Login Screen
   if (!user) {
@@ -75,6 +88,10 @@ export default function Home() {
               <p className="mt-1 text-xs text-blue-400 font-medium">
                 {t.schoolName}
               </p>
+              <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 px-3 py-1 text-[11px] text-emerald-400 font-semibold">
+                <ShieldCheck className="h-3.5 w-3.5" />
+                <span>{locale === 'km' ? 'វិទ្យាល័យរដ្ឋ • សិក្សាដោយឥតគិតថ្លៃ ១០០%' : 'Public High School • 100% Free Tuition'}</span>
+              </div>
             </div>
 
             {loginError && (

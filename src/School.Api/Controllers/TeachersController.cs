@@ -60,4 +60,16 @@ public class TeachersController : ControllerBase
         }
         return Ok(result);
     }
+
+    [HttpDelete("{id:long}")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal")]
+    public async Task<ActionResult<ApiResponse<bool>>> DeleteTeacher(long id, CancellationToken cancellationToken)
+    {
+        var result = await _teacherService.DeleteTeacherAsync(id, cancellationToken);
+        if (!result.Success)
+        {
+            return NotFound(result);
+        }
+        return Ok(result);
+    }
 }

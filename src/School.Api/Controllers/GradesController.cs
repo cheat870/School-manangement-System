@@ -70,4 +70,16 @@ public class GradesController : ControllerBase
         }
         return Ok(result);
     }
+
+    [HttpPost("student-scores")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal,Teacher")]
+    public async Task<ActionResult<ApiResponse<StudentReportCardDto>>> UpsertStudentScores([FromBody] UpsertStudentScoresDto request, CancellationToken cancellationToken)
+    {
+        var result = await _gradeService.UpsertStudentScoresAsync(request, cancellationToken);
+        if (!result.Success)
+        {
+            return BadRequest(result);
+        }
+        return Ok(result);
+    }
 }

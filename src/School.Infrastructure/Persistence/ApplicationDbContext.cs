@@ -31,6 +31,7 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
     public DbSet<TeacherAssignment> TeacherAssignments => Set<TeacherAssignment>();
     public DbSet<Enrollment> Enrollments => Set<Enrollment>();
     public DbSet<Timetable> Timetables => Set<Timetable>();
+    public DbSet<StudentSubjectEnrollment> StudentSubjectEnrollments => Set<StudentSubjectEnrollment>();
 
     public DbSet<AttendanceRecord> AttendanceRecords => Set<AttendanceRecord>();
     public DbSet<Exam> Exams => Set<Exam>();
@@ -134,6 +135,11 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
             entity.HasIndex(e => new { e.StudentId, e.ClassId }).IsUnique();
             entity.HasIndex(e => new { e.ClassId, e.Status });
             entity.Property(e => e.Status).HasConversion<string>();
+        });
+
+        modelBuilder.Entity<StudentSubjectEnrollment>(entity =>
+        {
+            entity.HasIndex(e => new { e.StudentId, e.SubjectId }).IsUnique();
         });
 
         // --- Attendance ---

@@ -4,51 +4,71 @@ import React, { useEffect, useState } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
 import { api } from '@/lib/api';
 import { Announcement } from '@/lib/types';
-import { Megaphone, Pin, Plus, X, Calendar, User } from 'lucide-react';
+import { Megaphone, Pin, Plus, X, Calendar, User, Trash2, CheckCircle2, AlertCircle } from 'lucide-react';
 
 export default function AnnouncementsView() {
   const { t, locale } = useLanguage();
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [titleKhmer, setTitleKhmer] = useState('');
   const [titleEnglish, setTitleEnglish] = useState('');
   const [contentKhmer, setContentKhmer] = useState('');
   const [contentEnglish, setContentEnglish] = useState('');
   const [isPinned, setIsPinned] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const loadAnnouncements = async () => {
+    setLoading(true);
+    const res = await api.getAnnouncements();
+    if (res.success && res.data) {
+      setAnnouncements(res.data);
+    }
+    setLoading(false);
+  };
 
   useEffect(() => {
-    async function load() {
-      const res = await api.getAnnouncements();
-      if (res.success && res.data) {
-        setAnnouncements(res.data);
-      }
-    }
-    load();
+    loadAnnouncements();
   }, []);
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!titleKhmer.trim()) return;
+    setSaving(true);
 
-    const newNotice: Announcement = {
-      id: announcements.length + 1,
+    const res = await api.createAnnouncement({
       titleKhmer,
-      titleEnglish,
+      titleEnglish: titleEnglish || titleKhmer,
       contentKhmer,
-      contentEnglish,
+      contentEnglish: contentEnglish || contentKhmer,
       targetRole: 'All',
-      isPinned,
-      publishedAtUtc: new Date().toISOString(),
-      authorName: 'Admin'
-    };
+      isPinned
+    });
+    setSaving(false);
 
-    setAnnouncements([newNotice, ...announcements]);
-    setIsAddOpen(false);
-    setTitleKhmer('');
-    setTitleEnglish('');
-    setContentKhmer('');
-    setContentEnglish('');
-    setIsPinned(false);
+    if (res.success) {
+      setIsAddOpen(false);
+      setTitleKhmer('');
+      setTitleEnglish('');
+      setContentKhmer('');
+      setContentEnglish('');
+      setIsPinned(false);
+      await loadAnnouncements();
+      setFeedback({ type: 'success', text: locale === 'km' ? 'បានផ្សព្វផ្សាយ និងរក្សាទុកសេចក្តីជូនដំណឹងក្នុង Database!' : 'Announcement saved to database!' });
+      setTimeout(() => setFeedback(null), 3500);
+    } else {
+      setFeedback({ type: 'error', text: res.error?.message || 'Failed to save announcement' });
+    }
+  };
+
+  const handleDelete = async (id: number) => {
+    const res = await api.deleteAnnouncement(id);
+    if (res.success) {
+      await loadAnnouncements();
+    } else {
+      setFeedback({ type: 'error', text: res.error?.message || 'Failed to delete announcement' });
+    }
   };
 
   return (
@@ -71,7 +91,19 @@ export default function AnnouncementsView() {
         </button>
       </div>
 
+      {feedback && (
+        <div className={`flex items-center gap-2 rounded-xl border p-4 text-sm font-semibold ${
+          feedback.type === 'success' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-red-50 border-red-200 text-red-800'
+        }`}>
+          {feedback.type === 'success' ? <CheckCircle2 className="h-5 w-5" /> : <AlertCircle className="h-5 w-5" />}
+          <span>{feedback.text}</span>
+        </div>
+      )}
+
       {/* Notice Cards */}
+      {loading ? (
+        <div className="py-12 text-center text-sm text-slate-400">Loading notices from database...</div>
+      ) : (
       <div className="space-y-4">
         {announcements.map((item) => (
           <div
@@ -106,6 +138,13 @@ export default function AnnouncementsView() {
                   {locale === 'km' ? item.contentKhmer : item.contentEnglish || item.contentKhmer}
                 </p>
               </div>
+              <button
+                onClick={() => handleDelete(item.id)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                title="Delete notice"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
             </div>
 
             <div className="mt-4 flex items-center gap-2 pt-3 border-t border-slate-100 text-xs text-slate-400">
@@ -117,6 +156,7 @@ export default function AnnouncementsView() {
           </div>
         ))}
       </div>
+      )}
 
       {/* CREATE ANNOUNCEMENT MODAL */}
       {isAddOpen && (

@@ -36,9 +36,14 @@ public class StudentService
                 (s.GuardianName != null && s.GuardianName.ToLower().Contains(search)));
         }
 
+        // Default to showing active students unless a specific status filter is requested
         if (filter.Status.HasValue)
         {
             query = query.Where(s => s.Status == filter.Status.Value);
+        }
+        else
+        {
+            query = query.Where(s => s.Status != StudentStatus.Inactive);
         }
 
         if (filter.Gender.HasValue)
@@ -226,7 +231,14 @@ public class StudentService
     {
         var year = DateTime.UtcNow.Year;
         var count = await _context.Students.CountAsync(cancellationToken) + 1;
-        return $"U-{year}-{count:D4}";
+        string candidate;
+        do
+        {
+            candidate = $"SEC-{year}-{count:D4}";
+            count++;
+        } while (await _context.Students.AnyAsync(s => s.AdmissionNumber == candidate, cancellationToken));
+
+        return candidate;
     }
 
     private static StudentDto MapToStudentDto(Student student)
@@ -249,6 +261,7 @@ public class StudentService
             PhotoUrl = student.PhotoUrl,
             Status = student.Status,
             CurrentClassName = activeEnrollment?.Class?.Name,
+            CurrentGradeLevel = activeEnrollment?.Class?.GradeLevel,
             CurrentClassId = activeEnrollment?.ClassId,
             CreatedAtUtc = student.CreatedAtUtc
         };

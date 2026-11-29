@@ -12,14 +12,14 @@ interface HeaderProps {
 }
 
 const roles: { role: UserRole; labelEn: string; labelKm: string }[] = [
-  { role: 'SuperAdmin', labelEn: 'SuperAdmin', labelKm: 'អ្នកគ្រប់គ្រងជាន់ខ្ពស់' },
-  { role: 'SchoolAdmin', labelEn: 'University Rectorate', labelKm: 'គណៈគ្រប់គ្រងសាកលវិទ្យាល័យ' },
-  { role: 'Principal', labelEn: 'Academic Dean', labelKm: 'ព្រឹទ្ធបុរស' },
-  { role: 'Teacher', labelEn: 'Professor / Lecturer', labelKm: 'សាស្ត្រាចារ្យ' },
-  { role: 'Accountant', labelEn: 'University Bursar', labelKm: 'បេឡា / ហិរញ្ញវត្ថុ' },
-  { role: 'Registrar', labelEn: 'Academic Registrar', labelKm: 'ការិយាល័យសិក្សា' },
-  { role: 'Student', labelEn: 'University Student', labelKm: 'និស្សិត' },
-  { role: 'Parent', labelEn: 'Guardian / Sponsor', labelKm: 'អ្នកធានា / អាណាព្យាបាល' },
+  { role: 'SuperAdmin', labelEn: 'SuperAdmin', labelKm: 'អ្នកគ្រប់គ្រងប្រព័ន្ធ' },
+  { role: 'SchoolAdmin', labelEn: 'High School Admin', labelKm: 'គណៈគ្រប់គ្រងវិទ្យាល័យ' },
+  { role: 'Principal', labelEn: 'School Principal', labelKm: 'នាយកវិទ្យាល័យ' },
+  { role: 'Teacher', labelEn: 'High School Teacher', labelKm: 'លោកគ្រូ / អ្នកគ្រូ' },
+  { role: 'Accountant', labelEn: 'School Budget Officer', labelKm: 'គណនេយ្យ / ថវិកាសាលា' },
+  { role: 'Registrar', labelEn: 'Academic Office', labelKm: 'ការិយាល័យសិក្សា' },
+  { role: 'Student', labelEn: 'High School Student', labelKm: 'សិស្សវិទ្យាល័យ' },
+  { role: 'Parent', labelEn: 'Parent / Guardian', labelKm: 'អាណាព្យាបាលសិស្ស' },
 ];
 
 export default function Header({ onOpenMobile, title }: HeaderProps) {

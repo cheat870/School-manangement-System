@@ -41,8 +41,19 @@ export interface Student {
   status: 'Active' | 'Inactive' | 'Graduated' | 'Suspended' | 'Transferred';
   statusName: string;
   currentClassName?: string;
+  currentGradeLevel?: string;
   currentClassId?: number;
   createdAtUtc: string;
+}
+
+export interface AcademicYear {
+  id: number;
+  name: string;
+  startDate: string;
+  endDate: string;
+  isActive: boolean;
+  classCount: number;
+  studentCount: number;
 }
 
 export interface Teacher {
@@ -82,6 +93,35 @@ export interface Subject {
   englishName?: string;
   creditHours: number;
   isActive: boolean;
+  teacherName?: string;
+  enrolledCount?: number;
+}
+
+export interface StudentSubjectEnrollment {
+  id: number;
+  studentId: number;
+  subjectId: number;
+  code: string;
+  khmerName: string;
+  englishName?: string;
+  creditHours: number;
+  teacherName?: string;
+  enrolledAtUtc: string;
+}
+
+export interface TimetableSlot {
+  id: number;
+  classId: number;
+  className: string;
+  subjectId: number;
+  subjectName: string;
+  teacherId: number;
+  teacherName: string;
+  dayOfWeek: number | string;
+  dayName: string;
+  startTime: string;
+  endTime: string;
+  room?: string;
 }
 
 export interface AttendanceRecord {
@@ -179,6 +219,44 @@ export interface Announcement {
   authorName: string;
 }
 
+export interface SubjectGradeSummary {
+  examId: number;
+  subjectId: number;
+  subjectCode: string;
+  subjectNameKhmer: string;
+  subjectNameEnglish?: string;
+  score: number;
+  maxScore: number;
+  gradeLetter: string;
+  remarks: string;
+}
+
+export interface StudentReportCard {
+  studentId: number;
+  admissionNumber: string;
+  studentNameKhmer: string;
+  studentNameEnglish?: string;
+  className: string;
+  gradeLevel?: string;
+  academicYear: string;
+  subjectGrades: SubjectGradeSummary[];
+  totalScore: number;
+  averageScore: number;
+  overallGrade: string;
+  classRank: number;
+  totalStudentsInClass: number;
+  attendancePresentDays: number;
+  attendanceAbsentDays: number;
+}
+
+export interface FeeCategory {
+  id: number;
+  name: string;
+  description?: string;
+  defaultAmount: number;
+  isActive: boolean;
+}
+
 export interface DashboardStats {
   totalStudents: number;
   totalTeachers: number;
@@ -187,8 +265,10 @@ export interface DashboardStats {
   todayAttendanceRate: number;
   totalRevenue: number;
   outstandingTuition: number;
+  schoolBudgetTotal: number;
   activeAnnouncementsCount: number;
   revenueChart: { month: string; collected: number; invoiced: number }[];
   attendanceWeeklyChart: { day: string; present: number; absent: number; late: number }[];
+  gradeDistribution: { className: string; gradeLevel: string; studentCount: number; percent: number }[];
   recentActivities: { title: string; description: string; timeAgo: string; type: string }[];
 }
