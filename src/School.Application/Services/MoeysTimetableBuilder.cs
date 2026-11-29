@@ -226,16 +226,18 @@ public static class MoeysTimetableBuilder
         {
             return
             [
-                ("MATH09", 6), ("KHM09", 5), ("SCI09", 5), ("SOC09", 4),
-                ("ENG09", 4), ("BIO09", 3), ("PE712", 2), ("ICT12", 1)
-            ]; // 30 periods/week (Grade 9 Diploma)
+                ("MATH09", 6), ("KHM09", 5), ("PHYS09", 2), ("CHEM09", 2),
+                ("BIO09", 2), ("ES09", 1), ("HIST09", 2), ("GEO09", 2),
+                ("CIV09", 2), ("ENG09", 3), ("PE712", 2), ("ICT12", 1)
+            ]; // 30 periods/week (Grade 9 Diploma - 12 separate subjects)
         }
 
-        // Grades 7 & 8 (Lower Secondary)
+        // Grades 7 & 8 (Lower Secondary - 12 separate subjects)
         return
         [
-            ("KHM09", 6), ("MATH09", 5), ("SCI09", 5), ("SOC09", 4),
-            ("ENG09", 4), ("BIO09", 3), ("PE712", 2), ("ICT12", 1)
+            ("KHM09", 6), ("MATH09", 5), ("PHYS09", 2), ("CHEM09", 2),
+            ("BIO09", 2), ("ES09", 1), ("HIST09", 2), ("GEO09", 2),
+            ("CIV09", 2), ("ENG09", 3), ("PE712", 2), ("ICT12", 1)
         ]; // 30 periods/week
     }
 
@@ -274,11 +276,11 @@ public static class MoeysTimetableBuilder
             "MATH09" => new[] { Pick("TCH-2025-008"), Pick("TCH-2025-001"), Pick("TCH-2025-003") },
             "KHM12" => new[] { Pick("TCH-2025-002"), Pick("TCH-2025-008"), Pick("TCH-2025-006") },
             "KHM09" => new[] { Pick("TCH-2025-008"), Pick("TCH-2025-002"), Pick("TCH-2025-006") },
-            "PHYS12" or "SCI09" or "ICT12" => new[] { Pick("TCH-2025-003"), Pick("TCH-2025-005"), Pick("TCH-2025-001") },
-            "CHEM12" or "BIO12" or "BIO09" => new[] { Pick("TCH-2025-005"), Pick("TCH-2025-003"), Pick("TCH-2025-007") },
-            "HIST12" or "GEO12" or "CIV12" or "SOC09" => new[] { Pick("TCH-2025-006"), Pick("TCH-2025-002"), Pick("TCH-2025-004") },
+            "PHYS12" or "PHYS09" or "ICT12" => new[] { Pick("TCH-2025-003"), Pick("TCH-2025-005"), Pick("TCH-2025-001") },
+            "CHEM12" or "CHEM09" or "BIO12" or "BIO09" => new[] { Pick("TCH-2025-005"), Pick("TCH-2025-003"), Pick("TCH-2025-007") },
+            "HIST12" or "HIST09" or "GEO12" or "GEO09" or "CIV12" or "CIV09" => new[] { Pick("TCH-2025-006"), Pick("TCH-2025-002"), Pick("TCH-2025-004") },
             "ENG12" or "ENG09" => new[] { Pick("TCH-2025-004"), Pick("TCH-2025-002"), Pick("TCH-2025-008") },
-            "PE712" or "ES12" => new[] { Pick("TCH-2025-007"), Pick("TCH-2025-006"), Pick("TCH-2025-005") },
+            "PE712" or "ES12" or "ES09" => new[] { Pick("TCH-2025-007"), Pick("TCH-2025-006"), Pick("TCH-2025-005") },
             _ => Array.Empty<Teacher?>()
         };
 

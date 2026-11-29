@@ -49,18 +49,17 @@ public static class MoeysGradingRules
             };
         }
 
-        // Grade 9 (Lower Secondary Diploma / ឌីប្លូម)
+        // Grade 9 (Lower Secondary Diploma Prep) - every subject separated (Khmer/Math 100, Sciences/Social/Electives 50)
         if (label.Contains("9") || label.Contains("៩"))
         {
             return code switch
             {
                 "KHM09" or "MATH09" => 100m,
-                "SCI09" or "SOC09" => 75m,
                 _ => 50m
             };
         }
 
-        // Grades 7 & 8 (Lower Secondary)
+        // Grades 7 & 8 (Lower Secondary) - every subject separated (Khmer/Math 100, Sciences/Social/Electives 50)
         return code switch
         {
             "KHM09" or "MATH09" => 100m,
@@ -80,17 +79,17 @@ public static class MoeysGradingRules
         if (label.Contains("11") || label.Contains("១១"))
         {
             return label.Contains("Soc", StringComparison.OrdinalIgnoreCase) || label.Contains("សង្គម")
-                ? "គោលការណ៍វិទ្យាល័យ ទី១១ សង្គម (ខ្មែរ ១២៥ • មុខវិជ្ជាគោល ៧៥ • ជម្រើស/បំណិន ៥០)"
-                : "គោលការណ៍វិទ្យាល័យ ទី១១ វិទ្យាសាស្ត្រ (គណិត ១២៥ • មុខវិជ្ជាគោល ៧៥ • ជម្រើស/បំណិន ៥០)";
+                ? "គោលការណ៍វិទ្យាល័យ ទី១១ សង្គម (ខ្មែរ ១២៥ • ប្រវត្តិ/ភូមិ/ពលរដ្ឋ/គណិត ៧៥ • ផែនដី/អង់គ្លេស ៥០)"
+                : "គោលការណ៍វិទ្យាល័យ ទី១១ វិទ្យាសាស្ត្រ (គណិត ១២៥ • រូប/គីមី/ជីវ/ខ្មែរ ៧៥ • ប្រវត្តិ/អង់គ្លេស ៥០)";
         }
         if (label.Contains("10") || label.Contains("១០"))
         {
-            return "គោលការណ៍វិទ្យាល័យ ទី១០ មូលដ្ឋានទូទៅ (ខ្មែរ/គណិត ១០០ • រូប/គីមី/ជីវ ៧៥ • សង្គម/ភាសា ៥០)";
+            return "គោលការណ៍វិទ្យាល័យ ទី១០ មូលដ្ឋានទូទៅ (ខ្មែរ/គណិត ១០០ • រូប/គីមី/ជីវ ៧៥ • ប្រវត្តិ/ភូមិ/ពលរដ្ឋ/ផែនដី/អង់គ្លេស ៥០)";
         }
         if (label.Contains("9") || label.Contains("៩"))
         {
-            return "គោលការណ៍ប្រឡងឌីប្លូម ទី៩ (ខ្មែរ/គណិត ១០០ • វិទ្យាសាស្ត្រ/សិក្សាសង្គម ៧៥ • ផ្សេងៗ ៥០)";
+            return "គោលការណ៍អនុវិទ្យាល័យ ទី៩ ត្រៀមឌីប្លូម (ខ្មែរ/គណិត ១០០ • រូប/គីមី/ជីវ/ផែនដី/ប្រវត្តិ/ភូមិ/ពលរដ្ឋ/អង់គ្លេស/ICT/កីឡា ៥០)";
         }
-        return "គោលការណ៍អនុវិទ្យាល័យ ទី៧-៨ (ភាសាខ្មែរ/គណិត ១០០ • វិទ្យាសាស្ត្រ/សង្គម/អង់គ្លេស/បំណិន ៥០)";
+        return "គោលការណ៍អនុវិទ្យាល័យ ទី៧-៨ (ខ្មែរ/គណិត ១០០ • រូប/គីមី/ជីវ/ផែនដី/ប្រវត្តិ/ភូមិ/ពលរដ្ឋ/អង់គ្លេស/ICT/កីឡា ៥០)";
     }
 }

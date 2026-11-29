@@ -685,7 +685,62 @@ public static class DbInitializer
             ?? await context.AcademicYears.FirstOrDefaultAsync();
         if (academicYear == null) return;
 
-        // 1. Ensure complete Grades 7-12 Curriculum Subjects exist
+        // 0. Migrate any legacy combined Lower Secondary subjects into individual subjects in-place
+        var existingSubjects = await context.Subjects.ToListAsync();
+        bool migratedLegacy = false;
+
+        Subject? FindByCode(string code) => existingSubjects.FirstOrDefault(s => s.Code == code);
+        void NormalizeSubject(Subject s, string newCode, string khmer, string english, int credits)
+        {
+            if (s.Code != newCode || s.KhmerName != khmer || s.EnglishName != english || s.CreditHours != credits)
+            {
+                s.Code = newCode;
+                s.KhmerName = khmer;
+                s.EnglishName = english;
+                s.CreditHours = credits;
+                migratedLegacy = true;
+            }
+        }
+
+        if (FindByCode("SCI09") is { } sci09 && FindByCode("PHYS09") == null)
+            NormalizeSubject(sci09, "PHYS09", "រូបវិទ្យា (អនុវិទ្យាល័យ ៧-៩)", "Physics (Grades 7-9)", 2);
+        if (FindByCode("BIO09") is { } bio09)
+            NormalizeSubject(bio09, "BIO09", "ជីវវិទ្យា (អនុវិទ្យាល័យ ៧-៩)", "Biology (Grades 7-9)", 2);
+        if (FindByCode("SOC09") is { } soc09 && FindByCode("HIST09") == null)
+            NormalizeSubject(soc09, "HIST09", "ប្រវត្តិវិទ្យា (អនុវិទ្យាល័យ ៧-៩)", "History (Grades 7-9)", 2);
+        if (FindByCode("MATH09") is { } math09)
+            NormalizeSubject(math09, "MATH09", "គណិតវិទ្យា (អនុវិទ្យាល័យ ៧-៩)", "Mathematics (Grades 7-9)", 5);
+        if (FindByCode("ENG09") is { } eng09)
+            NormalizeSubject(eng09, "ENG09", "ភាសាអង់គ្លេស (អនុវិទ្យាល័យ ៧-៩)", "English (Grades 7-9)", 3);
+
+        if (migratedLegacy)
+        {
+            await context.SaveChangesAsync();
+
+            var examsToSync = await context.Exams
+                .Include(e => e.Class)
+                .Include(e => e.Subject)
+                .Where(e =>
+                    e.Name.Contains("ជីវវិទ្យា & ផែនដី") ||
+                    e.Name.Contains("វិទ្យាសាស្ត្រទូទៅ រូប-គីមី") ||
+                    e.Name.Contains("ប្រវត្តិ-ភូមិ-ពលរដ្ឋ") ||
+                    e.Subject.Code == "BIO09" || e.Subject.Code == "PHYS09" || e.Subject.Code == "HIST09")
+                .ToListAsync();
+            foreach (var ex in examsToSync)
+            {
+                ex.Name = ex.Name
+                    .Replace("ជីវវិទ្យា & ផែនដី", "ជីវវិទ្យា")
+                    .Replace("វិទ្យាសាស្ត្រទូទៅ រូប-គីមី", "រូបវិទ្យា")
+                    .Replace("ប្រវត្តិ-ភូមិ-ពលរដ្ឋ", "ប្រវត្តិវិទ្យា");
+                if (ex.Class != null && ex.Subject != null)
+                {
+                    ex.MaximumScore = School.Application.Services.MoeysGradingRules.GetMaxScore(ex.Class, ex.Subject.Code);
+                }
+            }
+            if (examsToSync.Count > 0) await context.SaveChangesAsync();
+        }
+
+        // 1. Ensure complete Grades 7-12 Individual Curriculum Subjects exist
         var desiredSubjects = new List<(string Code, string Khmer, string English, int Credits)>
         {
             ("MATH12", "គណិតវិទ្យា (ថ្នាក់ទី១២ វិទ្យាសាស្ត្រ)", "Advanced Mathematics Grade 12 (Science)", 6),
@@ -700,11 +755,15 @@ public static class DbInitializer
             ("ENG12", "ភាសាអង់គ្លេស (ថ្នាក់ទី១០-១២)", "English Grades 10-12", 3),
             ("ICT12", "ពត៌មានវិទ្យា និង STEM", "ICT & STEM Education", 2),
             ("KHM09", "ភាសាខ្មែរ (អនុវិទ្យាល័យ ៧-៩)", "Khmer Language (Grades 7-9)", 5),
-            ("MATH09", "គណិតវិទ្យាមូលដ្ឋាន (អនុវិទ្យាល័យ ៧-៩)", "Fundamental Mathematics (Grades 7-9)", 5),
-            ("SCI09", "វិទ្យាសាស្ត្រទូទៅ រូប-គីមី (អនុវិទ្យាល័យ ៧-៩)", "General Science Physics-Chemistry (Grades 7-9)", 4),
-            ("BIO09", "ជីវវិទ្យា & ផែនដី (អនុវិទ្យាល័យ ៧-៩)", "Biology & Earth Science (Grades 7-9)", 3),
-            ("SOC09", "ប្រវត្តិ-ភូមិ-ពលរដ្ឋ (អនុវិទ្យាល័យ ៧-៩)", "History, Geography & Civics (Grades 7-9)", 4),
-            ("ENG09", "ភាសាអង់គ្លេសបឋមភូមិ (អនុវិទ្យាល័យ ៧-៩)", "Lower Secondary English (Grades 7-9)", 3)
+            ("MATH09", "គណិតវិទ្យា (អនុវិទ្យាល័យ ៧-៩)", "Mathematics (Grades 7-9)", 5),
+            ("PHYS09", "រូបវិទ្យា (អនុវិទ្យាល័យ ៧-៩)", "Physics (Grades 7-9)", 2),
+            ("CHEM09", "គីមីវិទ្យា (អនុវិទ្យាល័យ ៧-៩)", "Chemistry (Grades 7-9)", 2),
+            ("BIO09", "ជីវវិទ្យា (អនុវិទ្យាល័យ ៧-៩)", "Biology (Grades 7-9)", 2),
+            ("ES09", "ផែនដីវិទ្យា (អនុវិទ្យាល័យ ៧-៩)", "Earth Science (Grades 7-9)", 2),
+            ("HIST09", "ប្រវត្តិវិទ្យា (អនុវិទ្យាល័យ ៧-៩)", "History (Grades 7-9)", 2),
+            ("GEO09", "ភូមិវិទ្យា (អនុវិទ្យាល័យ ៧-៩)", "Geography (Grades 7-9)", 2),
+            ("CIV09", "សីលធម៌-ពលរដ្ឋ (អនុវិទ្យាល័យ ៧-៩)", "Civics & Moral (Grades 7-9)", 2),
+            ("ENG09", "ភាសាអង់គ្លេស (អនុវិទ្យាល័យ ៧-៩)", "English (Grades 7-9)", 3)
         };
 
         var existingCodes = await context.Subjects.Select(s => s.Code).ToListAsync();
@@ -754,7 +813,8 @@ public static class DbInitializer
                 (t1, class12Sc, "CHEM12"), (t2, class12Sc, "BIO12"), (t4, class12Soc, "HIST12"),
                 (t4, class12Soc, "GEO12"), (t4, class12Soc, "CIV12"), (t3, class12Soc, "ES12"),
                 (t3, class12Sc, "ICT12"), (t4, class9, "KHM09"), (t1, class9, "MATH09"),
-                (t3, class9, "SCI09"), (t2, class9, "BIO09"), (t4, class9, "SOC09"), (t4, class9, "ENG09")
+                (t3, class9, "PHYS09"), (t3, class9, "CHEM09"), (t2, class9, "BIO09"), (t3, class9, "ES09"),
+                (t4, class9, "HIST09"), (t4, class9, "GEO09"), (t4, class9, "CIV09"), (t4, class9, "ENG09")
             };
 
             foreach (var p in assignPairs)
@@ -784,7 +844,7 @@ public static class DbInitializer
             {
                 var cName = st.Enrollments.FirstOrDefault(e => e.Status == EnrollmentStatus.Active)?.Class?.Name ?? "12Sc-A";
                 string[] codes = cName.StartsWith("7") || cName.StartsWith("8") || cName.StartsWith("9")
-                    ? new[] { "KHM09", "MATH09", "SCI09", "BIO09", "SOC09", "ENG09" }
+                    ? new[] { "KHM09", "MATH09", "PHYS09", "CHEM09", "BIO09", "ES09", "HIST09", "GEO09", "CIV09", "ENG09" }
                     : cName.Contains("Soc")
                         ? new[] { "KHM12", "HIST12", "GEO12", "CIV12", "ES12", "ENG12" }
                         : new[] { "MATH12", "PHYS12", "CHEM12", "BIO12", "KHM12", "ENG12", "ICT12" };
@@ -867,8 +927,8 @@ public static class DbInitializer
 
             await SeedClassScoresAsync(class12Sc, new[] { "PHYS12", "CHEM12", "BIO12", "KHM12", "ENG12" }, 93m);
             await SeedClassScoresAsync(class12Soc, new[] { "KHM12", "HIST12", "GEO12", "CIV12", "ES12", "ENG12" }, 87m);
-            await SeedClassScoresAsync(class9, new[] { "KHM09", "MATH09", "SCI09", "BIO09", "SOC09", "ENG09" }, 90m);
-            await SeedClassScoresAsync(class7, new[] { "KHM09", "MATH09", "SCI09", "SOC09", "ENG09" }, 94m);
+            await SeedClassScoresAsync(class9, new[] { "KHM09", "MATH09", "PHYS09", "CHEM09", "BIO09", "ES09", "HIST09", "GEO09", "CIV09", "ENG09" }, 90m);
+            await SeedClassScoresAsync(class7, new[] { "KHM09", "MATH09", "PHYS09", "CHEM09", "BIO09", "ES09", "HIST09", "GEO09", "CIV09", "ENG09" }, 94m);
         }
 
         // 5. Seed official MoEYS Grades 7-12 50-minute Timetables (Mon-Sat, 30h Lower Sec / 32h Upper Sec)
