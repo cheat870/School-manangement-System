@@ -4,7 +4,6 @@ import React, { useState } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/context/AuthContext';
 import { Menu, Globe, Shield, Bell, Cloud, Check, AlertCircle } from 'lucide-react';
-import { UserRole } from '@/lib/types';
 import { api } from '@/lib/api';
 
 interface HeaderProps {
@@ -12,20 +11,9 @@ interface HeaderProps {
   title: string;
 }
 
-const roles: { role: UserRole; labelEn: string; labelKm: string }[] = [
-  { role: 'SuperAdmin', labelEn: 'SuperAdmin', labelKm: 'អ្នកគ្រប់គ្រងប្រព័ន្ធ' },
-  { role: 'SchoolAdmin', labelEn: 'High School Admin', labelKm: 'គណៈគ្រប់គ្រងវិទ្យាល័យ' },
-  { role: 'Principal', labelEn: 'School Principal', labelKm: 'នាយកវិទ្យាល័យ' },
-  { role: 'Teacher', labelEn: 'High School Teacher', labelKm: 'លោកគ្រូ / អ្នកគ្រូ' },
-  { role: 'Accountant', labelEn: 'School Budget Officer', labelKm: 'គណនេយ្យ / ថវិកាសាលា' },
-  { role: 'Registrar', labelEn: 'Academic Office', labelKm: 'ការិយាល័យសិក្សា' },
-  { role: 'Student', labelEn: 'High School Student', labelKm: 'សិស្សវិទ្យាល័យ' },
-  { role: 'Parent', labelEn: 'Parent / Guardian', labelKm: 'អាណាព្យាបាលសិស្ស' },
-];
-
 export default function Header({ onOpenMobile, title }: HeaderProps) {
   const { locale, toggleLocale } = useLanguage();
-  const { user, switchRole } = useAuth();
+  const { user } = useAuth();
   const [syncing, setSyncing] = useState(false);
   const [syncStatus, setSyncStatus] = useState<'idle' | 'success' | 'error'>('idle');
 
@@ -69,21 +57,13 @@ export default function Header({ onOpenMobile, title }: HeaderProps) {
 
       {/* Right Controls */}
       <div className="flex items-center gap-3">
-        {/* Role Switcher (For Demo & Verification) */}
-        <div className="hidden sm:flex items-center gap-2 rounded-xl bg-slate-100 p-1.5 border border-slate-200 text-xs">
-          <Shield className="h-4 w-4 text-blue-600 ml-1.5" />
+        {/* Admin Badge (Single Role) */}
+        <div className="hidden sm:flex items-center gap-2 rounded-xl bg-blue-50/90 px-3 py-1.5 border border-blue-200/70 text-xs shadow-sm">
+          <Shield className="h-4 w-4 text-blue-600" />
           <span className="text-slate-500 font-medium">Role:</span>
-          <select
-            value={user?.role || 'SuperAdmin'}
-            onChange={(e) => switchRole(e.target.value as UserRole)}
-            className="rounded-lg bg-white px-2.5 py-1 font-semibold text-slate-700 shadow-sm border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
-          >
-            {roles.map((r) => (
-              <option key={r.role} value={r.role}>
-                {locale === 'km' ? r.labelKm : r.labelEn}
-              </option>
-            ))}
-          </select>
+          <span className="font-bold text-blue-700">
+            {locale === 'km' ? 'អ្នកគ្រប់គ្រងប្រព័ន្ធ' : 'SuperAdmin'}
+          </span>
         </div>
 
         {/* Notifications Icon */}
