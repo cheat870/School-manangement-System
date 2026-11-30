@@ -15,7 +15,7 @@ body {
   body {
     background: #ffffff;
   }
-  aside, header, button {
+  aside, header, button, .no-print {
     display: none !important;
   }
 }

@@ -259,20 +259,55 @@ public class ReportService
         return sb.ToString();
     }
 
-    public async Task<string> GenerateAttendanceCsvAsync(CancellationToken cancellationToken = default)
+    public async Task<string> GenerateAttendanceCsvAsync(long? classId = null, DateTime? date = null, CancellationToken cancellationToken = default)
     {
-        var records = await _context.AttendanceRecords
+        var query = _context.AttendanceRecords
             .Include(a => a.Student)
             .Include(a => a.Class)
+            .AsQueryable();
+
+        if (classId.HasValue && classId.Value > 0)
+        {
+            query = query.Where(a => a.ClassId == classId.Value);
+        }
+
+        if (date.HasValue)
+        {
+            var d = date.Value.Date;
+            query = query.Where(a => a.AttendanceDate.Date == d);
+        }
+
+        var records = await query
             .OrderByDescending(a => a.AttendanceDate)
             .ThenBy(a => a.Class.Name)
+            .ThenBy(a => a.Student.AdmissionNumber)
             .ToListAsync(cancellationToken);
 
+        SchoolClass? targetClass = null;
+        if (classId.HasValue && classId.Value > 0)
+        {
+            targetClass = await _context.SchoolClasses.FindAsync(new object[] { classId.Value }, cancellationToken);
+        }
+
         var sb = new StringBuilder();
-        sb.AppendLine("Date,Class,AdmissionNumber,KhmerName,EnglishName,Status,Remarks");
+        sb.AppendLine("\"ព្រះរាជាណាចក្រកម្ពុជា • ជាតិ សាសនា ព្រះមហាក្សត្រ\"");
+        sb.AppendLine("\"ក្រសួងអប់រំ យុវជន និងកីឡា • បញ្ជីស្រង់វត្តមានសិស្សប្រចាំថ្ងៃ\"");
+        sb.AppendLine($"\"ថ្នាក់រៀន: {targetClass?.Name ?? "គ្រប់ថ្នាក់ទាំងអស់"}\",\"កាលបរិច្ឆេទ: {(date.HasValue ? date.Value.ToString("yyyy-MM-dd") : "ទាំងអស់")}\",\"កាលបរិច្ឆេទនាំចេញ: {DateTime.UtcNow:yyyy-MM-dd HH:mm} UTC\"");
+        sb.AppendLine();
+
+        sb.AppendLine("\"ល.រ\",\"កាលបរិច្ឆេទ\",\"ថ្នាក់\",\"អត្តលេខ\",\"គោត្តនាម និងនាម\",\"ឈ្មោះជាអក្សរឡាតាំង\",\"ស្ថានភាពវត្តមាន\",\"សម្គាល់/មូលហេតុ\"");
+        int idx = 1;
         foreach (var r in records)
         {
-            sb.AppendLine($"\"{r.AttendanceDate:yyyy-MM-dd}\",\"{r.Class.Name}\",\"{r.Student.AdmissionNumber}\",\"{r.Student.KhmerName}\",\"{r.Student.EnglishName}\",\"{r.Status}\",\"{r.Remarks}\"");
+            var statusKhmer = r.Status switch
+            {
+                AttendanceStatus.Present => "មានវត្តមាន (Present)",
+                AttendanceStatus.Late => "មកយឺត (Late)",
+                AttendanceStatus.Absent => "អវត្តមាន (Absent)",
+                AttendanceStatus.Excused => "មានច្បាប់/ឈឺ (Excused)",
+                _ => r.Status.ToString()
+            };
+            sb.AppendLine($"{idx++},\"{r.AttendanceDate:yyyy-MM-dd}\",\"{r.Class.Name}\",\"{r.Student.AdmissionNumber}\",\"{r.Student.KhmerName}\",\"{r.Student.EnglishName}\",\"{statusKhmer}\",\"{r.Remarks}\"");
         }
         return sb.ToString();
     }

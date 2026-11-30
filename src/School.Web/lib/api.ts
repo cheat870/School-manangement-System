@@ -592,10 +592,13 @@ export const api = {
   },
 
   // --- Reports ---
-  async downloadReportCsv(type: 'students' | 'finance' | 'attendance' | 'grades', classId?: number): Promise<{ success: boolean; error?: string }> {
+  async downloadReportCsv(type: 'students' | 'finance' | 'attendance' | 'grades', classId?: number, date?: string): Promise<{ success: boolean; error?: string }> {
     const token = getToken();
     try {
-      const query = classId && classId > 0 ? `?classId=${classId}` : '';
+      const params = new URLSearchParams();
+      if (classId && classId > 0) params.append('classId', classId.toString());
+      if (date) params.append('date', date);
+      const query = params.toString() ? `?${params.toString()}` : '';
       const res = await fetch(`${API_BASE}/reports/${type}/csv${query}`, {
         headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) }
       });
@@ -606,7 +609,7 @@ export const api = {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `${type}_${classId && classId > 0 ? `class_${classId}_` : ''}report_${new Date().toISOString().split('T')[0]}.csv`;
+      link.download = `${type}_${classId && classId > 0 ? `class_${classId}_` : ''}${date ? `${date}_` : ''}report_${new Date().toISOString().split('T')[0]}.csv`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);

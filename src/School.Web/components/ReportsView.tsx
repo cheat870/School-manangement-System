@@ -10,6 +10,8 @@ export default function ReportsView() {
   const { t, locale } = useLanguage();
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [selectedClassId, setSelectedClassId] = useState<number>(0);
+  const [attendanceClassId, setAttendanceClassId] = useState<number>(0);
+  const [attendanceDate, setAttendanceDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
@@ -23,12 +25,28 @@ export default function ReportsView() {
   }, []);
 
   const handleDownload = async (type: 'students' | 'finance' | 'attendance' | 'grades') => {
-    const res = await api.downloadReportCsv(type, type === 'grades' ? selectedClassId : undefined);
+    let res;
+    if (type === 'grades') {
+      res = await api.downloadReportCsv(type, selectedClassId > 0 ? selectedClassId : undefined);
+    } else if (type === 'attendance') {
+      res = await api.downloadReportCsv(
+        type,
+        attendanceClassId > 0 ? attendanceClassId : undefined,
+        attendanceDate || undefined
+      );
+    } else {
+      res = await api.downloadReportCsv(type);
+    }
+
     if (res.success) {
       setStatusMsg({
         type: 'success',
         text: locale === 'km' 
-          ? (type === 'grades' ? 'ទាញយកតារាងពិន្ទុតាមថ្នាក់ជា Excel ជោគជ័យ!' : 'ទាញយកទិន្នន័យផ្ទាល់ពី Database ជោគជ័យ!') 
+          ? (type === 'grades' 
+              ? 'ទាញយកតារាងពិន្ទុតាមថ្នាក់ជា Excel ជោគជ័យ!' 
+              : (type === 'attendance'
+                  ? 'ទាញយករបាយការណ៍វត្តមានសិស្សជា Excel ជោគជ័យ!'
+                  : 'ទាញយកទិន្នន័យផ្ទាល់ពី Database ជោគជ័យ!')) 
           : 'Live CSV/Excel report downloaded from database!'
       });
       setTimeout(() => setStatusMsg(null), 3000);
@@ -131,16 +149,46 @@ export default function ReportsView() {
           </h3>
           <p className="mt-2 text-xs text-slate-500 leading-relaxed">
             {locale === 'km'
-              ? 'ទិន្នន័យកំណត់ត្រាវត្តមានសិស្សប្រចាំថ្ងៃទាំងអស់ដែលបានរក្សាទុកក្នុង Database។'
-              : 'Live database export of all recorded daily attendance entries.'}
+              ? 'ទិន្នន័យកំណត់ត្រាវត្តមានសិស្សប្រចាំថ្ងៃទាំងអស់ដែលបានរក្សាទុកក្នុង Database តាមថ្នាក់ និងកាលបរិច្ឆេទ។'
+              : 'Live database export of student attendance records filtered by class and date.'}
           </p>
-          <div className="mt-6 flex items-center gap-3">
+
+          <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                {locale === 'km' ? 'ជ្រើសរើសថ្នាក់' : 'Class'}
+              </label>
+              <select
+                value={attendanceClassId}
+                onChange={(e) => setAttendanceClassId(Number(e.target.value))}
+                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800 focus:border-indigo-500 focus:outline-none"
+              >
+                <option value={0}>{locale === 'km' ? 'គ្រប់ថ្នាក់' : 'All Classes'}</option>
+                {classes.map(c => (
+                  <option key={c.id} value={c.id}>{c.name} — {c.gradeLevel}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                {locale === 'km' ? 'កាលបរិច្ឆេទ' : 'Date'}
+              </label>
+              <input
+                type="date"
+                value={attendanceDate}
+                onChange={(e) => setAttendanceDate(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="mt-4 flex items-center gap-3">
             <button
               onClick={() => handleDownload('attendance')}
               className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-indigo-700 active:scale-95"
             >
-              <Download className="h-4 w-4" />
-              <span>{t.exportCsv}</span>
+              <FileSpreadsheet className="h-4 w-4" />
+              <span>{locale === 'km' ? 'ទាញយកជា Excel' : 'Export Excel'}</span>
             </button>
             <button
               onClick={() => window.print()}

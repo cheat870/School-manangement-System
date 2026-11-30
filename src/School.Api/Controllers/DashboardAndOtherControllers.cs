@@ -97,11 +97,14 @@ public class ReportsController : ControllerBase
     }
 
     [HttpGet("attendance/csv")]
-    public async Task<IActionResult> DownloadAttendanceCsv(CancellationToken cancellationToken)
+    public async Task<IActionResult> DownloadAttendanceCsv([FromQuery] long? classId, [FromQuery] DateTime? date, CancellationToken cancellationToken)
     {
-        var csv = await _reportService.GenerateAttendanceCsvAsync(cancellationToken);
+        var csv = await _reportService.GenerateAttendanceCsvAsync(classId, date, cancellationToken);
         var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv)).ToArray();
-        return File(bytes, "text/csv", $"attendance_export_{DateTime.UtcNow:yyyyMMdd}.csv");
+        var fileName = classId.HasValue 
+            ? $"class_{classId.Value}_attendance_{DateTime.UtcNow:yyyyMMdd}.csv"
+            : $"attendance_export_{DateTime.UtcNow:yyyyMMdd}.csv";
+        return File(bytes, "text/csv", fileName);
     }
 
     [HttpGet("grades/csv")]
