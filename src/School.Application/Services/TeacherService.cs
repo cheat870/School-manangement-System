@@ -42,6 +42,10 @@ public class TeacherService
         {
             query = query.Where(t => t.Status == status.Value);
         }
+        else
+        {
+            query = query.Where(t => t.Status != TeacherStatus.Terminated);
+        }
 
         var teachers = await query.OrderBy(t => t.KhmerName).ToListAsync(cancellationToken);
         var dtos = teachers.Select(MapToTeacherDto).ToList();
@@ -128,18 +132,29 @@ public class TeacherService
 
     public async Task<ApiResponse<bool>> DeleteTeacherAsync(long id, CancellationToken cancellationToken = default)
     {
-        var teacher = await _context.Teachers.FindAsync(new object[] { id }, cancellationToken);
+        var teacher = await _context.Teachers
+            .Include(t => t.TeacherAssignments)
+            .Include(t => t.HomeroomClasses)
+            .FirstOrDefaultAsync(t => t.Id == id, cancellationToken);
         if (teacher == null)
         {
             return ApiResponse<bool>.Fail("NOT_FOUND", "Teacher not found.");
         }
 
-        teacher.Status = TeacherStatus.Terminated;
-        teacher.UpdatedAtUtc = DateTime.UtcNow;
+        if (teacher.TeacherAssignments.Any())
+        {
+            _context.TeacherAssignments.RemoveRange(teacher.TeacherAssignments);
+        }
+        foreach (var c in teacher.HomeroomClasses)
+        {
+            c.HomeroomTeacherId = null;
+        }
+
+        _context.Teachers.Remove(teacher);
         await _context.SaveChangesAsync(cancellationToken);
 
-        await _auditService.LogAsync("Deactivate", "Teacher", teacher.Id.ToString(), $"Removed teacher {teacher.KhmerName}.", cancellationToken);
-        return ApiResponse<bool>.Ok(true, "Teacher removed successfully.");
+        await _auditService.LogAsync("Delete", "Teacher", teacher.Id.ToString(), $"Deleted teacher {teacher.KhmerName}.", cancellationToken);
+        return ApiResponse<bool>.Ok(true, "Teacher deleted successfully.");
     }
 
     private static TeacherDto MapToTeacherDto(Teacher teacher)

@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
 import { api } from '@/lib/api';
 import { Teacher } from '@/lib/types';
-import { Clock, Plus, X, Trash2, Edit2, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Clock, Plus, X, Trash2, Edit2, CheckCircle2, AlertCircle, GraduationCap } from 'lucide-react';
 
 export default function TeachersView() {
   const { t, locale } = useLanguage();
@@ -137,6 +137,27 @@ export default function TeachersView() {
       {/* Teacher Cards Grid */}
       {loading ? (
         <div className="py-12 text-center text-sm text-slate-400">Loading teachers from database...</div>
+      ) : teachers.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 mb-3">
+            <GraduationCap className="h-7 w-7" />
+          </div>
+          <h3 className="text-base font-bold text-slate-800">
+            {locale === 'km' ? 'មិនទាន់មានគ្រូបង្រៀននៅក្នុងប្រព័ន្ធនៅឡើយទេ' : 'No Teachers in the System'}
+          </h3>
+          <p className="mt-1 text-xs text-slate-500 max-w-sm mx-auto">
+            {locale === 'km'
+              ? 'ទិន្នន័យគំរូត្រូវបានសម្អាតអស់ហើយ។ សូមចុចប៊ូតុងខាងក្រោមដើម្បីចាប់ផ្តើមបញ្ចូលគ្រូបង្រៀន។'
+              : 'All sample records are cleared. Click the button below to add your first teacher.'}
+          </p>
+          <button
+            onClick={openAddModal}
+            className="mt-4 inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-bold text-white shadow-md hover:bg-blue-700 transition-all"
+          >
+            <Plus className="h-4 w-4" />
+            <span>{t.addTeacher}</span>
+          </button>
+        </div>
       ) : (
       <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
         {teachers.map((teacher) => (

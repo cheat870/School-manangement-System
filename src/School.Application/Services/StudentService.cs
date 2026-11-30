@@ -212,19 +212,32 @@ public class StudentService
 
     public async Task<ApiResponse<bool>> DeleteStudentAsync(long id, CancellationToken cancellationToken = default)
     {
-        var student = await _context.Students.FindAsync(new object[] { id }, cancellationToken);
+        var student = await _context.Students
+            .Include(s => s.Enrollments)
+            .Include(s => s.GradeRecords)
+            .Include(s => s.AttendanceRecords)
+            .Include(s => s.Invoices)
+            .Include(s => s.Payments)
+            .FirstOrDefaultAsync(s => s.Id == id, cancellationToken);
         if (student == null)
         {
             return ApiResponse<bool>.Fail("NOT_FOUND", "Student not found.");
         }
 
-        // Soft delete / status update to Inactive
-        student.Status = StudentStatus.Inactive;
-        student.UpdatedAtUtc = DateTime.UtcNow;
+        var subjectEnrollments = await _context.StudentSubjectEnrollments.Where(se => se.StudentId == id).ToListAsync(cancellationToken);
+        if (subjectEnrollments.Any()) _context.StudentSubjectEnrollments.RemoveRange(subjectEnrollments);
+
+        if (student.GradeRecords.Any()) _context.GradeRecords.RemoveRange(student.GradeRecords);
+        if (student.AttendanceRecords.Any()) _context.AttendanceRecords.RemoveRange(student.AttendanceRecords);
+        if (student.Invoices.Any()) _context.StudentInvoices.RemoveRange(student.Invoices);
+        if (student.Payments.Any()) _context.Payments.RemoveRange(student.Payments);
+        if (student.Enrollments.Any()) _context.Enrollments.RemoveRange(student.Enrollments);
+
+        _context.Students.Remove(student);
         await _context.SaveChangesAsync(cancellationToken);
 
-        await _auditService.LogAsync("Deactivate", "Student", student.Id.ToString(), $"Deactivated student {student.KhmerName}.", cancellationToken);
-        return ApiResponse<bool>.Ok(true, "Student deactivated successfully.");
+        await _auditService.LogAsync("Delete", "Student", student.Id.ToString(), $"Deleted student {student.KhmerName}.", cancellationToken);
+        return ApiResponse<bool>.Ok(true, "Student deleted successfully.");
     }
 
     private async Task<string> GenerateAdmissionNumberAsync(CancellationToken cancellationToken)

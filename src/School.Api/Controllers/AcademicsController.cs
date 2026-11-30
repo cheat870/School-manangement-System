@@ -161,4 +161,12 @@ public class AcademicsController : ControllerBase
         if (!result.Success) return NotFound(result);
         return Ok(result);
     }
+
+    [HttpPost("purge-all")]
+    [Authorize(Roles = "SuperAdmin")]
+    public async Task<ActionResult<ApiResponse<bool>>> PurgeAllData(CancellationToken cancellationToken)
+    {
+        var result = await _academicService.PurgeAllDataAsync(cancellationToken);
+        return Ok(result);
+    }
 }

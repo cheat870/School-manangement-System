@@ -210,14 +210,13 @@ public class AcademicService
         if (schoolClass == null)
             return ApiResponse<bool>.Fail("NOT_FOUND", "Class not found.");
 
-        if (await _context.Enrollments.AnyAsync(e => e.ClassId == id && e.Status == EnrollmentStatus.Active, cancellationToken))
+        var exams = await _context.Exams.Where(e => e.ClassId == id).ToListAsync(cancellationToken);
+        if (exams.Any())
         {
-            return ApiResponse<bool>.Fail("CLASS_IN_USE", "មិនអាចលុបថ្នាក់នេះបានទេ ព្រោះមានសិស្សកំពុងរៀន។");
-        }
-
-        if (await _context.Exams.AnyAsync(ex => ex.ClassId == id && ex.GradeRecords.Any(), cancellationToken))
-        {
-            return ApiResponse<bool>.Fail("CLASS_HAS_GRADES", "មិនអាចលុបថ្នាក់នេះបានទេ ព្រោះមានទិន្នន័យពិន្ទុប្រឡង។");
+            var examIds = exams.Select(e => e.Id).ToList();
+            var gradeRecords = await _context.GradeRecords.Where(g => examIds.Contains(g.ExamId)).ToListAsync(cancellationToken);
+            if (gradeRecords.Any()) _context.GradeRecords.RemoveRange(gradeRecords);
+            _context.Exams.RemoveRange(exams);
         }
 
         var timetables = await _context.Timetables.Where(t => t.ClassId == id).ToListAsync(cancellationToken);
@@ -232,17 +231,101 @@ public class AcademicService
         var attendance = await _context.AttendanceRecords.Where(a => a.ClassId == id).ToListAsync(cancellationToken);
         if (attendance.Any()) _context.AttendanceRecords.RemoveRange(attendance);
 
-        var exams = await _context.Exams.Where(e => e.ClassId == id).ToListAsync(cancellationToken);
-        if (exams.Any()) _context.Exams.RemoveRange(exams);
-
-        var inactiveEnrollments = await _context.Enrollments.Where(e => e.ClassId == id).ToListAsync(cancellationToken);
-        if (inactiveEnrollments.Any()) _context.Enrollments.RemoveRange(inactiveEnrollments);
+        var enrollments = await _context.Enrollments.Where(e => e.ClassId == id).ToListAsync(cancellationToken);
+        if (enrollments.Any()) _context.Enrollments.RemoveRange(enrollments);
 
         _context.SchoolClasses.Remove(schoolClass);
         await _context.SaveChangesAsync(cancellationToken);
         await _auditService.LogAsync("Delete", "SchoolClass", id.ToString(), $"Deleted class {schoolClass.Name}.", cancellationToken);
 
         return ApiResponse<bool>.Ok(true, $"Deleted class {schoolClass.Name}.");
+    }
+
+    public async Task<ApiResponse<bool>> PurgeAllDataAsync(CancellationToken cancellationToken = default)
+    {
+        if (await _context.GradeRecords.AnyAsync(cancellationToken))
+        {
+            _context.GradeRecords.RemoveRange(await _context.GradeRecords.ToListAsync(cancellationToken));
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        if (await _context.Exams.AnyAsync(cancellationToken))
+        {
+            _context.Exams.RemoveRange(await _context.Exams.ToListAsync(cancellationToken));
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        if (await _context.AttendanceRecords.AnyAsync(cancellationToken))
+        {
+            _context.AttendanceRecords.RemoveRange(await _context.AttendanceRecords.ToListAsync(cancellationToken));
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        if (await _context.Timetables.AnyAsync(cancellationToken))
+        {
+            _context.Timetables.RemoveRange(await _context.Timetables.ToListAsync(cancellationToken));
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        if (await _context.StudentSubjectEnrollments.AnyAsync(cancellationToken))
+        {
+            _context.StudentSubjectEnrollments.RemoveRange(await _context.StudentSubjectEnrollments.ToListAsync(cancellationToken));
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        if (await _context.Enrollments.AnyAsync(cancellationToken))
+        {
+            _context.Enrollments.RemoveRange(await _context.Enrollments.ToListAsync(cancellationToken));
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        if (await _context.Payments.AnyAsync(cancellationToken))
+        {
+            _context.Payments.RemoveRange(await _context.Payments.ToListAsync(cancellationToken));
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        if (await _context.InvoiceItems.AnyAsync(cancellationToken))
+        {
+            _context.InvoiceItems.RemoveRange(await _context.InvoiceItems.ToListAsync(cancellationToken));
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        if (await _context.StudentInvoices.AnyAsync(cancellationToken))
+        {
+            _context.StudentInvoices.RemoveRange(await _context.StudentInvoices.ToListAsync(cancellationToken));
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        if (await _context.Students.AnyAsync(cancellationToken))
+        {
+            _context.Students.RemoveRange(await _context.Students.ToListAsync(cancellationToken));
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        if (await _context.TeacherAssignments.AnyAsync(cancellationToken))
+        {
+            _context.TeacherAssignments.RemoveRange(await _context.TeacherAssignments.ToListAsync(cancellationToken));
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        if (await _context.ClassSubjects.AnyAsync(cancellationToken))
+        {
+            _context.ClassSubjects.RemoveRange(await _context.ClassSubjects.ToListAsync(cancellationToken));
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        if (await _context.SchoolClasses.AnyAsync(cancellationToken))
+        {
+            _context.SchoolClasses.RemoveRange(await _context.SchoolClasses.ToListAsync(cancellationToken));
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        if (await _context.Teachers.AnyAsync(cancellationToken))
+        {
+            _context.Teachers.RemoveRange(await _context.Teachers.ToListAsync(cancellationToken));
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        if (await _context.Announcements.AnyAsync(cancellationToken))
+        {
+            _context.Announcements.RemoveRange(await _context.Announcements.ToListAsync(cancellationToken));
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        var nonAdminUsers = await _context.Users.Where(u => u.Username != "admin").ToListAsync(cancellationToken);
+        if (nonAdminUsers.Any())
+        {
+            _context.Users.RemoveRange(nonAdminUsers);
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+
+        return ApiResponse<bool>.Ok(true, "All data purged successfully.");
     }
 
     private async Task<ApiResponse<SchoolClassDto>> MapClassDtoAsync(SchoolClass schoolClass, int enrolledCount, CancellationToken cancellationToken)
