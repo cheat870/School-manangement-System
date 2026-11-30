@@ -6,6 +6,13 @@ import { useAuth } from '@/context/AuthContext';
 import { api } from '@/lib/api';
 import { Student, SchoolClass } from '@/lib/types';
 import {
+  CAMBODIA_PROVINCES,
+  COMMON_VILLAGES,
+  getDistrictsForProvince,
+  getCommunesForDistrict,
+  parseCambodiaAddress
+} from '@/lib/cambodiaAddresses';
+import {
   Search,
   Plus,
   User,
@@ -79,28 +86,50 @@ export default function StudentsView() {
 
   // Cambodian administrative address components: ភូមិ, ឃុំ/សង្កាត់, ស្រុក/ខណ្ឌ, រាជធានី/ខេត្ត
   const [addressDetails, setAddressDetails] = useState(defaultAddressDetails);
+  const [customDistrict, setCustomDistrict] = useState(false);
+  const [customCommune, setCustomCommune] = useState(false);
+  const [customVillage, setCustomVillage] = useState(false);
 
   const showError = (msg: string) => {
     setErrorToast(msg);
     setTimeout(() => setErrorToast(''), 5000);
   };
 
+  const composeAddress = (next: typeof addressDetails) => {
+    const parts = [
+      next.houseStreet?.trim(),
+      next.village?.trim() ? (next.village.trim().startsWith('ភូមិ') ? next.village.trim() : `ភូមិ${next.village.trim()}`) : '',
+      next.commune?.trim() ? (next.commune.trim().startsWith('សង្កាត់') || next.commune.trim().startsWith('ឃុំ') ? next.commune.trim() : `សង្កាត់${next.commune.trim()}`) : '',
+      next.district?.trim() ? (next.district.trim().startsWith('ខណ្ឌ') || next.district.trim().startsWith('ស្រុក') || next.district.trim().startsWith('ក្រុង') ? next.district.trim() : `ស្រុក${next.district.trim()}`) : '',
+      next.province?.trim()
+    ].filter(Boolean);
+    return parts.join(' ');
+  };
+
   const handleAddressChange = (field: 'province' | 'district' | 'commune' | 'village' | 'houseStreet', value: string) => {
     const next = { ...addressDetails, [field]: value };
+
+    // Auto adapt sub-levels when province or district changes
+    if (field === 'province') {
+      const newDistricts = getDistrictsForProvince(value);
+      if (!customDistrict && newDistricts.length > 0) {
+        next.district = newDistricts[0];
+        const newCommunes = getCommunesForDistrict(value, newDistricts[0]);
+        if (!customCommune && newCommunes.length > 0) {
+          next.commune = newCommunes[0];
+        }
+      }
+    } else if (field === 'district') {
+      const newCommunes = getCommunesForDistrict(next.province, value);
+      if (!customCommune && newCommunes.length > 0) {
+        next.commune = newCommunes[0];
+      }
+    }
+
     setAddressDetails(next);
-
-    // Auto-compose complete Cambodian address
-    const parts = [
-      next.houseStreet.trim(),
-      next.village.trim() ? (next.village.startsWith('ភូមិ') ? next.village.trim() : `ភូមិ${next.village.trim()}`) : '',
-      next.commune.trim() ? (next.commune.startsWith('សង្កាត់') || next.commune.startsWith('ឃុំ') ? next.commune.trim() : `សង្កាត់${next.commune.trim()}`) : '',
-      next.district.trim() ? (next.district.startsWith('ខណ្ឌ') || next.district.startsWith('ស្រុក') ? next.district.trim() : `ខណ្ឌ${next.district.trim()}`) : '',
-      next.province.trim()
-    ].filter(Boolean);
-
     setFormData(prev => ({
       ...prev,
-      address: parts.join(' ')
+      address: composeAddress(next)
     }));
   };
 
@@ -139,6 +168,9 @@ export default function StudentsView() {
     const defaultClass = classes[0];
     setEditingStudent(null);
     setAddressDetails(defaultAddressDetails);
+    setCustomDistrict(false);
+    setCustomCommune(false);
+    setCustomVillage(false);
     setFormData({
       khmerName: '',
       englishName: '',
@@ -166,6 +198,15 @@ export default function StudentsView() {
       classes.find(c => c.name === student.currentClassName) ||
       classes[0];
     setEditingStudent(student);
+
+    const parsedAddr = parseCambodiaAddress(student.address || '');
+    setAddressDetails(parsedAddr);
+    const availDistricts = getDistrictsForProvince(parsedAddr.province);
+    setCustomDistrict(!availDistricts.includes(parsedAddr.district));
+    const availCommunes = getCommunesForDistrict(parsedAddr.province, parsedAddr.district);
+    setCustomCommune(!availCommunes.includes(parsedAddr.commune));
+    setCustomVillage(!COMMON_VILLAGES.includes(parsedAddr.village));
+
     setFormData({
       khmerName: student.khmerName,
       englishName: student.englishName || '',
@@ -746,74 +787,174 @@ export default function StudentsView() {
                       onChange={(e) => handleAddressChange('province', e.target.value)}
                       className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold focus:border-blue-500 focus:outline-none"
                     >
-                      <option value="រាជធានីភ្នំពេញ">រាជធានីភ្នំពេញ (Phnom Penh)</option>
-                      <option value="ខេត្តកណ្តាល">ខេត្តកណ្តាល (Kandal)</option>
-                      <option value="ខេត្តកំពង់ចាម">ខេត្តកំពង់ចាម (Kampong Cham)</option>
-                      <option value="ខេត្តសៀមរាប">ខេត្តសៀមរាប (Siem Reap)</option>
-                      <option value="ខេត្តបាត់ដំបង">ខេត្តបាត់ដំបង (Battambang)</option>
-                      <option value="ខេត្តតាកែវ">ខេត្តតាកែវ (Takeo)</option>
-                      <option value="ខេត្តកំពត">ខេត្តកំពត (Kampot)</option>
-                      <option value="ខេត្តព្រៃវែង">ខេត្តព្រៃវែង (Prey Veng)</option>
-                      <option value="ខេត្តកំពង់ធំ">ខេត្តកំពង់ធំ (Kampong Thom)</option>
-                      <option value="ខេត្តកំពង់ស្ពឺ">ខេត្តកំពង់ស្ពឺ (Kampong Speu)</option>
-                      <option value="ខេត្តស្វាយរៀង">ខេត្តស្វាយរៀង (Svay Rieng)</option>
-                      <option value="ខេត្តពោធិ៍សាត់">ខេត្តពោធិ៍សាត់ (Pursat)</option>
-                      <option value="ខេត្តបន្ទាយមានជ័យ">ខេត្តបន្ទាយមានជ័យ (Banteay Meanchey)</option>
-                      <option value="ខេត្តព្រះសីហនុ">ខេត្តព្រះសីហនុ (Preah Sihanouk)</option>
-                      <option value="ខេត្តកែប">ខេត្តកែប (Kep)</option>
-                      <option value="ខេត្តក្រចេះ">ខេត្តក្រចេះ (Kratie)</option>
-                      <option value="ខេត្តស្ទឹងត្រែង">ខេត្តស្ទឹងត្រែង (Stung Treng)</option>
-                      <option value="ខេត្តរតនគិរី">ខេត្តរតនគិរី (Ratanakiri)</option>
-                      <option value="ខេត្តមណ្ឌលគិរី">ខេត្តមណ្ឌលគិរី (Mondulkiri)</option>
-                      <option value="ខេត្តឧត្តរមានជ័យ">ខេត្តឧត្តរមានជ័យ (Oddar Meanchey)</option>
-                      <option value="ខេត្តប៉ៃលិន">ខេត្តប៉ៃលិន (Pailin)</option>
-                      <option value="ខេត្តកោះកុង">ខេត្តកោះកុង (Koh Kong)</option>
-                      <option value="ខេត្តព្រះវិហារ">ខេត្តព្រះវិហារ (Preah Vihear)</option>
-                      <option value="ខេត្តកំពង់ឆ្នាំង">ខេត្តកំពង់ឆ្នាំង (Kampong Chhnang)</option>
-                      <option value="ខេត្តត្បូងឃ្មុំ">ខេត្តត្បូងឃ្មុំ (Tboung Khmum)</option>
+                      {CAMBODIA_PROVINCES.map((p) => (
+                        <option key={p.nameKm} value={p.nameKm}>
+                          {p.nameKm} ({p.nameEn})
+                        </option>
+                      ))}
                     </select>
                   </div>
 
                   {/* ខណ្ឌ / ស្រុក (District / Khan) */}
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                      {locale === 'km' ? 'ខណ្ឌ / ស្រុក' : 'District / Khan'} <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="ឧ. ខណ្ឌដូនពេញ, ស្រុកកៀនស្វាយ..."
-                      value={addressDetails.district}
-                      onChange={(e) => handleAddressChange('district', e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-500 focus:outline-none"
-                    />
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[11px] font-bold text-slate-600">
+                        {locale === 'km' ? 'ខណ្ឌ / ស្រុក' : 'District / Khan'} <span className="text-red-500">*</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setCustomDistrict(!customDistrict)}
+                        className="text-[10px] font-bold text-blue-600 hover:text-blue-800 transition-colors"
+                      >
+                        {customDistrict
+                          ? (locale === 'km' ? '📋 ជ្រើស Option' : '📋 Select Option')
+                          : (locale === 'km' ? '✍️ វាយដោយខ្លួនឯង' : '✍️ Custom Type')}
+                      </button>
+                    </div>
+
+                    {!customDistrict ? (
+                      <select
+                        value={getDistrictsForProvince(addressDetails.province).includes(addressDetails.district) ? addressDetails.district : '__custom__'}
+                        onChange={(e) => {
+                          if (e.target.value === '__custom__') {
+                            setCustomDistrict(true);
+                          } else {
+                            handleAddressChange('district', e.target.value);
+                          }
+                        }}
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold focus:border-blue-500 focus:outline-none"
+                      >
+                        <option value="">-- {locale === 'km' ? 'ជ្រើសរើសខណ្ឌ/ស្រុក' : 'Select District'} --</option>
+                        {getDistrictsForProvince(addressDetails.province).map((d) => (
+                          <option key={d} value={d}>{d}</option>
+                        ))}
+                        <option value="__custom__">✍️ {locale === 'km' ? 'ផ្សេងៗ (វាយបញ្ចូលដោយខ្លួនឯង...)' : 'Other (Type Custom)...'}</option>
+                      </select>
+                    ) : (
+                      <div className="relative">
+                        <input
+                          type="text"
+                          list="district-datalist"
+                          placeholder={locale === 'km' ? 'ឧ. ខណ្ឌដូនពេញ, ស្រុកកៀនស្វាយ...' : 'e.g. Doun Penh...'}
+                          value={addressDetails.district}
+                          onChange={(e) => handleAddressChange('district', e.target.value)}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-500 focus:outline-none"
+                        />
+                        <datalist id="district-datalist">
+                          {getDistrictsForProvince(addressDetails.province).map((d) => (
+                            <option key={d} value={d} />
+                          ))}
+                        </datalist>
+                      </div>
+                    )}
                   </div>
 
                   {/* សង្កាត់ / ឃុំ (Commune / Sangkat) */}
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                      {locale === 'km' ? 'សង្កាត់ / ឃុំ' : 'Commune / Sangkat'} <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="ឧ. សង្កាត់ជ័យជំនះ, ឃុំគគីរ..."
-                      value={addressDetails.commune}
-                      onChange={(e) => handleAddressChange('commune', e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-500 focus:outline-none"
-                    />
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[11px] font-bold text-slate-600">
+                        {locale === 'km' ? 'សង្កាត់ / ឃុំ' : 'Commune / Sangkat'} <span className="text-red-500">*</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setCustomCommune(!customCommune)}
+                        className="text-[10px] font-bold text-blue-600 hover:text-blue-800 transition-colors"
+                      >
+                        {customCommune
+                          ? (locale === 'km' ? '📋 ជ្រើស Option' : '📋 Select Option')
+                          : (locale === 'km' ? '✍️ វាយដោយខ្លួនឯង' : '✍️ Custom Type')}
+                      </button>
+                    </div>
+
+                    {!customCommune ? (
+                      <select
+                        value={getCommunesForDistrict(addressDetails.province, addressDetails.district).includes(addressDetails.commune) ? addressDetails.commune : '__custom__'}
+                        onChange={(e) => {
+                          if (e.target.value === '__custom__') {
+                            setCustomCommune(true);
+                          } else {
+                            handleAddressChange('commune', e.target.value);
+                          }
+                        }}
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold focus:border-blue-500 focus:outline-none"
+                      >
+                        <option value="">-- {locale === 'km' ? 'ជ្រើសរើសសង្កាត់/ឃុំ' : 'Select Commune'} --</option>
+                        {getCommunesForDistrict(addressDetails.province, addressDetails.district).map((c) => (
+                          <option key={c} value={c}>{c}</option>
+                        ))}
+                        <option value="__custom__">✍️ {locale === 'km' ? 'ផ្សេងៗ (វាយបញ្ចូលដោយខ្លួនឯង...)' : 'Other (Type Custom)...'}</option>
+                      </select>
+                    ) : (
+                      <div className="relative">
+                        <input
+                          type="text"
+                          list="commune-datalist"
+                          placeholder={locale === 'km' ? 'ឧ. សង្កាត់ជ័យជំនះ, ឃុំគគីរ...' : 'e.g. Chey Chumneah...'}
+                          value={addressDetails.commune}
+                          onChange={(e) => handleAddressChange('commune', e.target.value)}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-500 focus:outline-none"
+                        />
+                        <datalist id="commune-datalist">
+                          {getCommunesForDistrict(addressDetails.province, addressDetails.district).map((c) => (
+                            <option key={c} value={c} />
+                          ))}
+                        </datalist>
+                      </div>
+                    )}
                   </div>
 
                   {/* ភូមិ (Village / Phum) */}
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                      {locale === 'km' ? 'ភូមិ' : 'Village (Phum)'} <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="ឧ. ភូមិ១, ភូមិព្រែក..."
-                      value={addressDetails.village}
-                      onChange={(e) => handleAddressChange('village', e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-500 focus:outline-none"
-                    />
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[11px] font-bold text-slate-600">
+                        {locale === 'km' ? 'ភូមិ' : 'Village (Phum)'} <span className="text-red-500">*</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setCustomVillage(!customVillage)}
+                        className="text-[10px] font-bold text-blue-600 hover:text-blue-800 transition-colors"
+                      >
+                        {customVillage
+                          ? (locale === 'km' ? '📋 ជ្រើស Option' : '📋 Select Option')
+                          : (locale === 'km' ? '✍️ វាយដោយខ្លួនឯង' : '✍️ Custom Type')}
+                      </button>
+                    </div>
+
+                    {!customVillage ? (
+                      <select
+                        value={COMMON_VILLAGES.includes(addressDetails.village) ? addressDetails.village : '__custom__'}
+                        onChange={(e) => {
+                          if (e.target.value === '__custom__') {
+                            setCustomVillage(true);
+                          } else {
+                            handleAddressChange('village', e.target.value);
+                          }
+                        }}
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold focus:border-blue-500 focus:outline-none"
+                      >
+                        <option value="">-- {locale === 'km' ? 'ជ្រើសរើសភូមិ' : 'Select Village'} --</option>
+                        {COMMON_VILLAGES.map((v) => (
+                          <option key={v} value={v}>{v}</option>
+                        ))}
+                        <option value="__custom__">✍️ {locale === 'km' ? 'ផ្សេងៗ (វាយបញ្ចូលដោយខ្លួនឯង...)' : 'Other (Type Custom)...'}</option>
+                      </select>
+                    ) : (
+                      <div className="relative">
+                        <input
+                          type="text"
+                          list="village-datalist"
+                          placeholder={locale === 'km' ? 'ឧ. ភូមិ១, ភូមិព្រែក...' : 'e.g. Phum 1...'}
+                          value={addressDetails.village}
+                          onChange={(e) => handleAddressChange('village', e.target.value)}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-500 focus:outline-none"
+                        />
+                        <datalist id="village-datalist">
+                          {COMMON_VILLAGES.map((v) => (
+                            <option key={v} value={v} />
+                          ))}
+                        </datalist>
+                      </div>
+                    )}
                   </div>
                 </div>
 
