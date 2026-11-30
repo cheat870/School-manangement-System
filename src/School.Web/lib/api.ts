@@ -592,10 +592,11 @@ export const api = {
   },
 
   // --- Reports ---
-  async downloadReportCsv(type: 'students' | 'finance' | 'attendance'): Promise<{ success: boolean; error?: string }> {
+  async downloadReportCsv(type: 'students' | 'finance' | 'attendance' | 'grades', classId?: number): Promise<{ success: boolean; error?: string }> {
     const token = getToken();
     try {
-      const res = await fetch(`${API_BASE}/reports/${type}/csv`, {
+      const query = classId && classId > 0 ? `?classId=${classId}` : '';
+      const res = await fetch(`${API_BASE}/reports/${type}/csv${query}`, {
         headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) }
       });
       if (!res.ok) {
@@ -605,7 +606,7 @@ export const api = {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `${type}_report_${new Date().toISOString().split('T')[0]}.csv`;
+      link.download = `${type}_${classId && classId > 0 ? `class_${classId}_` : ''}report_${new Date().toISOString().split('T')[0]}.csv`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);

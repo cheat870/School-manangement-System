@@ -217,10 +217,12 @@ public class AnnouncementService
 public class ReportService
 {
     private readonly IApplicationDbContext _context;
+    private readonly GradeService _gradeService;
 
-    public ReportService(IApplicationDbContext context)
+    public ReportService(IApplicationDbContext context, GradeService gradeService)
     {
         _context = context;
+        _gradeService = gradeService;
     }
 
     public async Task<string> GenerateStudentCsvAsync(CancellationToken cancellationToken = default)
@@ -273,5 +275,104 @@ public class ReportService
             sb.AppendLine($"\"{r.AttendanceDate:yyyy-MM-dd}\",\"{r.Class.Name}\",\"{r.Student.AdmissionNumber}\",\"{r.Student.KhmerName}\",\"{r.Student.EnglishName}\",\"{r.Status}\",\"{r.Remarks}\"");
         }
         return sb.ToString();
+    }
+
+    public async Task<string> GenerateClassGradesCsvAsync(long? classId = null, CancellationToken cancellationToken = default)
+    {
+        var sheetRes = await _gradeService.GetClassScoreSheetAsync(classId, cancellationToken);
+        if (!sheetRes.Success || sheetRes.Data == null)
+        {
+            return "No data found";
+        }
+
+        var data = sheetRes.Data;
+        var sb = new StringBuilder();
+
+        // MoEYS Header
+        sb.AppendLine("\"ព្រះរាជាណាចក្រកម្ពុជា • ជាតិ សាសនា ព្រះមហាក្សត្រ\"");
+        sb.AppendLine("\"ក្រសួងអប់រំ យុវជន និងកីឡា • តារាងលទ្ធផលពិន្ទុ និងចំណាត់ថ្នាក់សិស្ស\"");
+        sb.AppendLine($"\"ថ្នាក់រៀន: {data.ClassName}\",\"កាលបរិច្ឆេទនាំចេញ: {DateTime.UtcNow:yyyy-MM-dd HH:mm} UTC\"");
+        sb.AppendLine();
+
+        // Headers
+        var headers = new List<string> { "\"ល.រ\"", "\"អត្តលេខ\"", "\"គោត្តនាម និងនាម\"", "\"ថ្នាក់\"" };
+        foreach (var subj in data.Subjects)
+        {
+            headers.Add($"\"{subj.KhmerName.Replace("\"", "\"\"")} (/{subj.MaxScore})\"");
+        }
+        headers.Add("\"ពិន្ទុសរុប\"");
+        headers.Add("\"ពិន្ទុពេញ\"");
+        headers.Add("\"មធ្យម (%)\"");
+        headers.Add("\"និទ្ទេស\"");
+        headers.Add("\"ចំណាត់ថ្នាក់\"");
+        sb.AppendLine(string.Join(",", headers));
+
+        // Rows sorted by rank
+        var ranked = data.Students.Select(s =>
+        {
+            decimal total = 0;
+            decimal totalMax = 0;
+            int count = 0;
+            foreach (var subj in data.Subjects)
+            {
+                if (s.Scores.TryGetValue(subj.SubjectId, out var val) && val.HasValue)
+                {
+                    var maxScore = s.MaxScores.TryGetValue(subj.SubjectId, out var m) ? m : subj.MaxScore;
+                    total += val.Value;
+                    totalMax += maxScore;
+                    count++;
+                }
+            }
+            var avg = totalMax > 0 ? (total / totalMax) * 100 : 0;
+            return new { Student = s, Total = total, TotalMax = totalMax, Avg = avg, Count = count };
+        }).OrderByDescending(x => x.Avg).ToList();
+
+        for (int i = 0; i < ranked.Count; i++)
+        {
+            var item = ranked[i];
+            var s = item.Student;
+            var rank = item.Count > 0 ? (i + 1).ToString() : "—";
+            var mention = item.Count > 0 ? GetMention(item.Avg) : "—";
+
+            var rowValues = new List<string>
+            {
+                (i + 1).ToString(),
+                $"\"{s.AdmissionNumber}\"",
+                $"\"{s.KhmerName}\"",
+                $"\"{s.ClassName}\""
+            };
+
+            foreach (var subj in data.Subjects)
+            {
+                if (s.Scores.TryGetValue(subj.SubjectId, out var sc) && sc.HasValue)
+                {
+                    rowValues.Add(sc.Value.ToString("0.##"));
+                }
+                else
+                {
+                    rowValues.Add("\"—\"");
+                }
+            }
+
+            rowValues.Add(item.Count > 0 ? item.Total.ToString("0.##") : "\"—\"");
+            rowValues.Add(item.Count > 0 ? item.TotalMax.ToString("0.##") : "\"—\"");
+            rowValues.Add(item.Count > 0 ? $"{item.Avg:F1}%" : "\"—\"");
+            rowValues.Add($"\"{mention}\"");
+            rowValues.Add($"\"{rank}\"");
+
+            sb.AppendLine(string.Join(",", rowValues));
+        }
+
+        return sb.ToString();
+    }
+
+    private static string GetMention(decimal percentage)
+    {
+        if (percentage >= 90) return "A (ល្អប្រសើរ)";
+        if (percentage >= 80) return "B (ល្អណាស់)";
+        if (percentage >= 70) return "C (ល្អ)";
+        if (percentage >= 60) return "D (ល្អបង្គួរ)";
+        if (percentage >= 50) return "E (មធ្យម)";
+        return "F (ធ្លាក់)";
     }
 }

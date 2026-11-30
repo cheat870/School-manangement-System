@@ -1,20 +1,35 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
 import { api } from '@/lib/api';
-import { Download, Printer, Users, DollarSign, CalendarCheck, CheckCircle2, AlertCircle } from 'lucide-react';
+import { SchoolClass } from '@/lib/types';
+import { Download, Printer, Users, DollarSign, CalendarCheck, CheckCircle2, AlertCircle, Award, FileSpreadsheet } from 'lucide-react';
 
 export default function ReportsView() {
   const { t, locale } = useLanguage();
+  const [classes, setClasses] = useState<SchoolClass[]>([]);
+  const [selectedClassId, setSelectedClassId] = useState<number>(0);
   const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  const handleDownload = async (type: 'students' | 'finance' | 'attendance') => {
-    const res = await api.downloadReportCsv(type);
+  useEffect(() => {
+    async function loadClasses() {
+      const res = await api.getClasses();
+      if (res.success && res.data) {
+        setClasses(res.data);
+      }
+    }
+    loadClasses();
+  }, []);
+
+  const handleDownload = async (type: 'students' | 'finance' | 'attendance' | 'grades') => {
+    const res = await api.downloadReportCsv(type, type === 'grades' ? selectedClassId : undefined);
     if (res.success) {
       setStatusMsg({
         type: 'success',
-        text: locale === 'km' ? 'ទាញយកទិន្នន័យផ្ទាល់ពី Database ជោគជ័យ!' : 'Live CSV report downloaded from database!'
+        text: locale === 'km' 
+          ? (type === 'grades' ? 'ទាញយកតារាងពិន្ទុតាមថ្នាក់ជា Excel ជោគជ័យ!' : 'ទាញយកទិន្នន័យផ្ទាល់ពី Database ជោគជ័យ!') 
+          : 'Live CSV/Excel report downloaded from database!'
       });
       setTimeout(() => setStatusMsg(null), 3000);
     } else {
@@ -126,6 +141,54 @@ export default function ReportsView() {
             >
               <Download className="h-4 w-4" />
               <span>{t.exportCsv}</span>
+            </button>
+            <button
+              onClick={() => window.print()}
+              className="rounded-xl border border-slate-200 p-2 text-slate-700 hover:bg-slate-50"
+              title="Print"
+            >
+              <Printer className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Class Academic Score Sheet & Excel Export */}
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm hover:shadow-md transition-shadow">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-50 text-amber-600 mb-4">
+            <Award className="h-6 w-6" />
+          </div>
+          <h3 className="text-base font-bold text-slate-900">
+            {locale === 'km' ? 'របាយការណ៍ពិន្ទុសិស្សតាមថ្នាក់' : 'Class Grade Score Sheet (Excel)'}
+          </h3>
+          <p className="mt-2 text-xs text-slate-500 leading-relaxed">
+            {locale === 'km'
+              ? 'ទាញយកតារាងពិន្ទុសិស្សតាមថ្នាក់ទី៧-១២ ជា Excel និងព្រឹត្តិបត្រផ្លូវការក្រសួង MoEYS។'
+              : 'Export class score sheets to Excel and print official MoEYS student ranking reports.'}
+          </p>
+
+          <div className="mt-3">
+            <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+              {locale === 'km' ? 'ជ្រើសរើសថ្នាក់រៀន' : 'Select Class'}
+            </label>
+            <select
+              value={selectedClassId}
+              onChange={(e) => setSelectedClassId(Number(e.target.value))}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 focus:border-blue-500 focus:outline-none"
+            >
+              <option value={0}>{locale === 'km' ? 'ទាំងអស់ (គ្រប់ថ្នាក់)' : 'All Classes'}</option>
+              {classes.map(c => (
+                <option key={c.id} value={c.id}>{c.name} — {c.gradeLevel}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="mt-4 flex items-center gap-3">
+            <button
+              onClick={() => handleDownload('grades')}
+              className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-amber-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-amber-700 active:scale-95"
+            >
+              <FileSpreadsheet className="h-4 w-4" />
+              <span>{locale === 'km' ? 'ទាញយកជា Excel' : 'Export Excel'}</span>
             </button>
             <button
               onClick={() => window.print()}
