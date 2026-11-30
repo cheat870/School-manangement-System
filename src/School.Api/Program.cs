@@ -45,12 +45,17 @@ builder.Services.AddDbContext<ApplicationDbContext>(options =>
         options.UseMySql(defaultConn, serverVersion, mySqlOptions =>
         {
             mySqlOptions.EnableRetryOnFailure(3, TimeSpan.FromSeconds(5), null);
+            mySqlOptions.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery);
         });
     }
     else
     {
-        options.UseSqlite(sqliteConn);
+        options.UseSqlite(sqliteConn, sqliteOptions =>
+        {
+            sqliteOptions.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery);
+        });
     }
+    options.ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.MultipleCollectionIncludeWarning));
 });
 
 builder.Services.AddScoped<IApplicationDbContext>(sp => sp.GetRequiredService<ApplicationDbContext>());
