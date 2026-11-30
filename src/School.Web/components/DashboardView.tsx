@@ -16,8 +16,7 @@ import {
   DollarSign,
   Award,
   Layers,
-  PieChart,
-  CheckCircle2
+  PieChart
 } from 'lucide-react';
 
 export default function DashboardView() {
@@ -246,45 +245,6 @@ export default function DashboardView() {
             <span className="font-semibold text-blue-600">{locale === 'km' ? 'អនុវិទ្យាល័យ & វិទ្យាល័យ' : 'Junior & Senior High'}</span>
           </div>
         </div>
-      </div>
-
-      {/* Public High School Operating Budget & Free Education Overview */}
-      <div className="grid grid-cols-1 gap-5">
-        {/* Tuition Status Card */}
-        <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50/50 to-white p-6 shadow-sm flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between pb-4 border-b border-emerald-100">
-              <div>
-                <span className="text-xs font-bold text-emerald-800 uppercase tracking-wider">{t.outstandingBalance}</span>
-                <div className="mt-1 text-2xl font-black text-emerald-700">
-                  ឥតគិតថ្លៃ ១០០%
-                </div>
-              </div>
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-700">
-                <CheckCircle2 className="h-6 w-6" />
-              </div>
-            </div>
-
-            <div className="mt-4">
-              <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">{t.totalRevenue}</span>
-              <div className="mt-1 text-xl font-black text-blue-900">
-                ${(stats?.schoolBudgetTotal ?? 0).toLocaleString()} / {locale === 'km' ? 'ឆ្នាំ' : 'Year'} (PB)
-              </div>
-              <p className="mt-1 text-xs text-slate-500 leading-relaxed">
-                {locale === 'km'
-                  ? 'សាលារដ្ឋមិនបង់ថ្លៃសិក្សាទេ! រដ្ឋាភិបាលធានាការអប់រំ និងផ្តល់សៀវភៅពុម្ពឥតគិតថ្លៃ។'
-                  : 'Public school is 100% tuition-free. Funded by MoEYS Program Budgeting.'}
-              </p>
-            </div>
-          </div>
-
-          {/* Allocation Badge */}
-          <div className="mt-6 pt-4 border-t border-emerald-100 flex items-center justify-between text-xs">
-            <span className="font-semibold text-slate-600">សៀវភៅពុម្ពចែកជូន</span>
-            <span className="font-black text-emerald-700">ឥតគិតថ្លៃ (គ្រប់សិស្ស)</span>
-          </div>
-        </div>
-
       </div>
 
       {/* Weekly Attendance & School Activities */}
