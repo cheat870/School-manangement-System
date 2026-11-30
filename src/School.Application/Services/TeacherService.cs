@@ -133,6 +133,10 @@ public class TeacherService
             {
                 existingUser.TeacherId = teacher.Id;
                 existingUser.Role = UserRoleType.Teacher;
+                if (!string.IsNullOrWhiteSpace(request.Password))
+                {
+                    existingUser.PasswordHash = _passwordHasher.HashPassword(request.Password.Trim());
+                }
                 teacher.UserId = existingUser.Id;
                 await _context.SaveChangesAsync(cancellationToken);
             }
@@ -160,6 +164,15 @@ public class TeacherService
         teacher.Status = request.Status;
         teacher.HireDate = request.HireDate;
         teacher.UpdatedAtUtc = DateTime.UtcNow;
+
+        if (!string.IsNullOrWhiteSpace(request.Password) && teacher.UserId.HasValue)
+        {
+            var user = await _context.Users.FirstOrDefaultAsync(u => u.Id == teacher.UserId.Value, cancellationToken);
+            if (user != null)
+            {
+                user.PasswordHash = _passwordHasher.HashPassword(request.Password.Trim());
+            }
+        }
 
         await _context.SaveChangesAsync(cancellationToken);
         await _auditService.LogAsync("Update", "Teacher", teacher.Id.ToString(), $"Updated teacher {teacher.KhmerName}.", cancellationToken);
