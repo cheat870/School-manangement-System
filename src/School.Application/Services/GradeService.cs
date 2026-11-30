@@ -398,14 +398,17 @@ public class GradeService
             }
         }
 
-        // Also include any subject already graded for any shown student
-        foreach (var st in students)
+        // Only include extra graded subjects if viewing all classes and no curriculum subjects were resolved
+        if (targetClass == null && !orderedSubjectIds.Any())
         {
-            foreach (var g in st.GradeRecords)
+            foreach (var st in students)
             {
-                if (!orderedSubjectIds.Contains(g.Exam.SubjectId))
+                foreach (var g in st.GradeRecords)
                 {
-                    orderedSubjectIds.Add(g.Exam.SubjectId);
+                    if (!orderedSubjectIds.Contains(g.Exam.SubjectId))
+                    {
+                        orderedSubjectIds.Add(g.Exam.SubjectId);
+                    }
                 }
             }
         }

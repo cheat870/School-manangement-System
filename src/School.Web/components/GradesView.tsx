@@ -268,6 +268,14 @@ export default function GradesView() {
     );
   });
 
+  const currentClass = classes.find(c => c.id === selectedClassId);
+  const displaySubjects = sheetSubjects.filter(subj => {
+    if (currentClass) {
+      return isSubjectApplicable(currentClass.name, currentClass.gradeLevel, subj.code);
+    }
+    return true;
+  });
+
   const computedStatsByStudent = new Map<number, { total: number; totalMax: number; count: number; avg: number; rank: number }>();
   const rankedList = sheetRows.map(row => {
     let total = 0;
@@ -276,8 +284,9 @@ export default function GradesView() {
     Object.entries(row.scores).forEach(([subIdStr, val]) => {
       if (val !== null && val !== undefined) {
         const subId = Number(subIdStr);
-        const subj = sheetSubjects.find(s => s.subjectId === subId);
-        if (subj && !isSubjectApplicable(row.className, row.gradeLevel, subj.code)) return;
+        const subj = displaySubjects.find(s => s.subjectId === subId);
+        if (!subj) return;
+        if (!isSubjectApplicable(row.className, row.gradeLevel, subj.code)) return;
         const subjFallback = subj?.maxScore ?? 100;
         const maxVal = row.maxScores?.[subId] ?? subjFallback;
         total += val;
@@ -455,10 +464,10 @@ export default function GradesView() {
                     <th className="sticky left-0 z-30 bg-slate-900 w-12 min-w-[48px] max-w-[48px] px-1 py-3.5 text-center border-r border-slate-700">
                       #
                     </th>
-                    <th className="sticky left-[48px] z-30 bg-slate-900 min-w-[220px] max-w-[260px] px-4 py-3.5 border-r border-slate-700 shadow-[2px_0_6px_-2px_rgba(0,0,0,0.4)]">
+                    <th className="sticky left-[48px] z-30 bg-slate-900 min-w-[220px] max-w-[260px] px-4 py-3.5 border-r-2 border-slate-700 shadow-[3px_0_8px_-2px_rgba(0,0,0,0.35)]">
                       {locale === 'km' ? 'ឈ្មោះសិស្ស (Student Name)' : 'Student Name'}
                     </th>
-                    {sheetSubjects.map(subj => (
+                    {displaySubjects.map(subj => (
                       <th
                         key={subj.subjectId}
                         className="px-2.5 py-3 text-center border-r border-slate-700 min-w-[115px]"
@@ -489,7 +498,7 @@ export default function GradesView() {
                 <tbody className="divide-y divide-slate-200">
                   {filteredRows.length === 0 ? (
                     <tr>
-                      <td colSpan={sheetSubjects.length + 6} className="py-14 text-center text-slate-400">
+                      <td colSpan={displaySubjects.length + 6} className="py-14 text-center text-slate-400">
                         <Users className="mx-auto h-8 w-8 text-slate-300 mb-2" />
                         <p className="font-semibold">
                           {locale === 'km'
@@ -507,7 +516,7 @@ export default function GradesView() {
                           <td className="sticky left-0 z-20 bg-white w-12 min-w-[48px] max-w-[48px] px-1 py-3 text-center font-mono font-bold text-slate-400 border-r border-slate-200">
                             {idx + 1}
                           </td>
-                          <td className="sticky left-[48px] z-20 bg-white min-w-[220px] max-w-[260px] px-4 py-3 border-r border-slate-200 shadow-[2px_0_6px_-2px_rgba(0,0,0,0.08)]">
+                          <td className="sticky left-[48px] z-20 bg-white min-w-[220px] max-w-[260px] px-4 py-3 border-r-2 border-slate-200 shadow-[3px_0_8px_-2px_rgba(0,0,0,0.12)]">
                             <div className="font-bold text-slate-900 truncate" title={row.khmerName}>{row.khmerName}</div>
                             <div className="flex items-center gap-1.5 mt-0.5 text-[10px]">
                               <span className="font-mono font-semibold text-blue-600 whitespace-nowrap">{row.admissionNumber}</span>
@@ -518,7 +527,7 @@ export default function GradesView() {
                               )}
                             </div>
                           </td>
-                          {sheetSubjects.map(subj => {
+                          {displaySubjects.map(subj => {
                             const isApp = isSubjectApplicable(row.className, row.gradeLevel, subj.code);
                             if (!isApp) {
                               return (
