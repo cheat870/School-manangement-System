@@ -1,0 +1,33 @@
+services:
+  # ── Backend .NET API ──────────────────────────────────────────────
+  - type: web
+    name: school-api
+    runtime: docker
+    dockerfilePath: ./src/School.Api/Dockerfile
+    dockerContext: .
+    region: singapore
+    plan: free
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      - key: ASPNETCORE_URLS
+        value: http://+:5000
+      - key: DatabaseProvider
+        value: Sqlite
+      - key: ConnectionStrings__SqliteConnection
+        value: Data Source=/app/data/school_dev.db
+      - key: JwtSettings__Secret
+        generateValue: true
+      - key: JwtSettings__Issuer
+        value: SchoolManagementSystemApi
+      - key: JwtSettings__Audience
+        value: SchoolManagementSystemClients
+      - key: JwtSettings__ExpiryMinutes
+        value: "120"
+      - key: CORS__AllowedOrigins
+        value: https://school-management-kh.netlify.app
+    disk:
+      name: school-db
+      mountPath: /app/data
+      sizeGB: 1
+    healthCheckPath: /api/v1/health

@@ -102,14 +102,21 @@ builder.Services.AddAuthentication(options =>
 builder.Services.AddAuthorization();
 
 // 6. CORS Policy
+var allowedOrigins = builder.Configuration["CORS__AllowedOrigins"]?.Split(",")
+    ?? Array.Empty<string>();
+
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("CorsPolicy", policy =>
     {
         policy.WithOrigins(
                   "http://localhost:3000", "http://127.0.0.1:3000",
-                  "http://localhost:3001", "http://127.0.0.1:3001"
+                  "http://localhost:3001", "http://127.0.0.1:3001",
+                  "https://school-management-kh.netlify.app",
+                  "https://*.netlify.app"
               )
+              .WithOrigins(allowedOrigins)
+              .SetIsOriginAllowedToAllowWildcardSubdomains()
               .AllowAnyMethod()
               .AllowAnyHeader()
               .AllowCredentials();
@@ -158,7 +165,7 @@ var app = builder.Build();
 // 8. Pipeline Configuration
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
-if (app.Environment.IsDevelopment())
+if (app.Environment.IsDevelopment() || app.Environment.IsProduction())
 {
     app.UseSwagger();
     app.UseSwaggerUI(c =>
@@ -167,6 +174,9 @@ if (app.Environment.IsDevelopment())
         c.RoutePrefix = "swagger";
     });
 }
+
+app.MapGet("/api/v1/health", () => Results.Ok(new { status = "healthy", timestamp = DateTime.UtcNow }))
+   .AllowAnonymous();
 
 app.UseCors("CorsPolicy");
 app.UseAuthentication();
