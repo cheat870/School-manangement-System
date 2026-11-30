@@ -612,5 +612,14 @@ export const api = {
     } catch (err: any) {
       return { success: false, error: err?.message || 'Failed to download report' };
     }
+  },
+
+  // --- Cloud Storage Sync ---
+  async getCloudStorageStatus(): Promise<ApiResult<any>> {
+    return apiFetch<any>('/cloud-storage/status');
+  },
+
+  async syncToCloudStorage(): Promise<ApiResult<any>> {
+    return apiFetch<any>('/cloud-storage/sync', { method: 'POST' });
   }
 };

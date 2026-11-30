@@ -1,10 +1,11 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/context/AuthContext';
-import { Menu, Globe, Shield, Bell } from 'lucide-react';
+import { Menu, Globe, Shield, Bell, Cloud, Check, AlertCircle } from 'lucide-react';
 import { UserRole } from '@/lib/types';
+import { api } from '@/lib/api';
 
 interface HeaderProps {
   onOpenMobile: () => void;
@@ -25,6 +26,28 @@ const roles: { role: UserRole; labelEn: string; labelKm: string }[] = [
 export default function Header({ onOpenMobile, title }: HeaderProps) {
   const { locale, toggleLocale } = useLanguage();
   const { user, switchRole } = useAuth();
+  const [syncing, setSyncing] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<'idle' | 'success' | 'error'>('idle');
+
+  const handleCloudSync = async () => {
+    setSyncing(true);
+    setSyncStatus('idle');
+    try {
+      const res = await api.syncToCloudStorage();
+      if (res.success) {
+        setSyncStatus('success');
+        setTimeout(() => setSyncStatus('idle'), 4000);
+      } else {
+        setSyncStatus('error');
+        setTimeout(() => setSyncStatus('idle'), 4000);
+      }
+    } catch {
+      setSyncStatus('error');
+      setTimeout(() => setSyncStatus('idle'), 4000);
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   return (
     <header className="sticky top-0 z-30 flex h-20 items-center justify-between border-b border-slate-200 bg-white/95 px-6 backdrop-blur-md">
@@ -67,6 +90,39 @@ export default function Header({ onOpenMobile, title }: HeaderProps) {
         <button className="relative rounded-xl border border-slate-200 p-2.5 text-slate-600 hover:bg-slate-50 transition-colors">
           <Bell className="h-5 w-5" />
           <span className="absolute top-2 right-2 h-2 w-2 rounded-full bg-blue-600 animate-pulse" />
+        </button>
+
+        {/* Cloudflare R2 Sync Button */}
+        <button
+          onClick={handleCloudSync}
+          disabled={syncing}
+          title={locale === 'km' ? 'រក្សាទុកទិន្នន័យទៅ Cloudflare R2 (Cloud Storage)' : 'Sync Database to Cloudflare R2'}
+          className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold shadow-sm transition-all active:scale-95 ${
+            syncStatus === 'success'
+              ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+              : syncStatus === 'error'
+              ? 'border-amber-300 bg-amber-50 text-amber-700'
+              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          {syncing ? (
+            <Cloud className="h-4 w-4 animate-bounce text-blue-600" />
+          ) : syncStatus === 'success' ? (
+            <Check className="h-4 w-4 text-emerald-600" />
+          ) : syncStatus === 'error' ? (
+            <AlertCircle className="h-4 w-4 text-amber-600" />
+          ) : (
+            <Cloud className="h-4 w-4 text-blue-500" />
+          )}
+          <span className="hidden md:inline">
+            {syncing
+              ? (locale === 'km' ? 'កំពុង Sync...' : 'Syncing...')
+              : syncStatus === 'success'
+              ? (locale === 'km' ? 'បាន Sync ទៅ Cloud!' : 'Synced to Cloud!')
+              : syncStatus === 'error'
+              ? (locale === 'km' ? 'Sync មិនបានជោគជ័យ' : 'Sync Pending')
+              : (locale === 'km' ? 'Cloud Sync' : 'Cloud Sync')}
+          </span>
         </button>
 
         {/* Language Switcher */}

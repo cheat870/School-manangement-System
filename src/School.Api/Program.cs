@@ -60,6 +60,8 @@ builder.Services.AddScoped<IPasswordHasher, PasswordHasher>();
 builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
 builder.Services.AddScoped<IAuditService, AuditService>();
+builder.Services.AddSingleton<ICloudStorageService, CloudflareR2StorageService>();
+builder.Services.AddHostedService<R2DatabaseSyncBackgroundService>();
 
 // 4. Application Business Services
 builder.Services.AddScoped<AuthService>();
@@ -193,6 +195,25 @@ using (var scope = app.Services.CreateScope())
 
     try
     {
+        // 9.1 Restore database from Cloudflare R2 if configured
+        var cloudStorage = services.GetRequiredService<ICloudStorageService>();
+        if (cloudStorage.IsConfigured && !isMySqlAvailable)
+        {
+            try
+            {
+                logger.LogInformation("Checking for existing SQLite database in Cloudflare R2...");
+                var restored = await cloudStorage.DownloadDatabaseAsync(sqliteBuilder.DataSource);
+                if (restored)
+                {
+                    logger.LogInformation("Database successfully restored from Cloudflare R2.");
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Could not restore database from Cloudflare R2 on startup. Proceeding with local database.");
+            }
+        }
+
         logger.LogInformation("Ensuring database is created and up to date...");
         await context.Database.EnsureCreatedAsync();
 

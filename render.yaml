@@ -26,4 +26,14 @@ services:
         value: "120"
       - key: CORS__AllowedOrigins
         value: https://schoolmanagementsystem18.netlify.app,https://school-management-kh.netlify.app
+      - key: R2__AccountId
+        sync: false
+      - key: R2__AccessKeyId
+        sync: false
+      - key: R2__SecretAccessKey
+        sync: false
+      - key: R2__BucketName
+        value: school-system-data
+      - key: R2__PublicDomain
+        sync: false
     healthCheckPath: /api/v1/health
