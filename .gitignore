@@ -22,3 +22,6 @@ out/
 Thumbs.db
 ehthumbs.db
 Desktop.ini
+
+# Netlify env secrets
+.env.production.local

@@ -1,0 +1,12 @@
+[build]
+  base    = "src/School.Web"
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION              = "20"
+  NEXT_TELEMETRY_DISABLED   = "1"
+  NEXT_PUBLIC_API_URL       = "https://school-api.onrender.com/api/v1"
+
+[[plugins]]
+  package = "@netlify/plugin-nextjs"
