@@ -81,7 +81,8 @@ public class CloudStorageController : ControllerBase
 
         if (!success)
         {
-            return StatusCode(500, ApiResponse<object>.Fail("SYNC_FAILED", "Failed to upload database to Cloudflare R2. Check server logs."));
+            var detail = _cloudStorageService.LastError ?? "Failed to upload database to Cloudflare R2. Check server logs.";
+            return StatusCode(500, ApiResponse<object>.Fail("SYNC_FAILED", detail));
         }
 
         var fileInfo = new System.IO.FileInfo(dbPath);

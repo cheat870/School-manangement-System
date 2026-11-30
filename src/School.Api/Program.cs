@@ -177,6 +177,9 @@ if (app.Environment.IsDevelopment() || app.Environment.IsProduction())
     });
 }
 
+app.MapGet("/", () => Results.Ok(new { status = "healthy", service = "School Management System API", timestamp = DateTime.UtcNow }))
+   .AllowAnonymous();
+
 app.MapGet("/api/v1/health", () => Results.Ok(new { status = "healthy", timestamp = DateTime.UtcNow }))
    .AllowAnonymous();
 

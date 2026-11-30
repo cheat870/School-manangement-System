@@ -50,12 +50,20 @@ public class CloudflareR2StorageService : ICloudStorageService, IDisposable
         !string.IsNullOrWhiteSpace(_secretAccessKey) &&
         !string.IsNullOrWhiteSpace(_bucketName);
 
+    public string? LastError { get; private set; }
+
     public async Task<bool> UploadDatabaseAsync(string localFilePath, CancellationToken cancellationToken = default)
     {
-        if (!IsConfigured) return false;
+        LastError = null;
+        if (!IsConfigured)
+        {
+            LastError = "Cloudflare R2 credentials (AccountId, AccessKeyId, SecretAccessKey, BucketName) are missing.";
+            return false;
+        }
 
         if (!File.Exists(localFilePath))
         {
+            LastError = $"Local database file not found at {localFilePath}.";
             _logger.LogWarning("Local database file not found at {Path}. Upload skipped.", localFilePath);
             return false;
         }
@@ -125,6 +133,7 @@ public class CloudflareR2StorageService : ICloudStorageService, IDisposable
         }
         catch (Exception ex)
         {
+            LastError = $"{ex.GetType().Name}: {ex.Message}";
             _logger.LogError(ex, "Failed to upload database to Cloudflare R2: {Message}", ex.Message);
             return false;
         }
