@@ -109,24 +109,30 @@ public class CloudflareR2StorageService : ICloudStorageService, IDisposable
             }
 
             var client = GetClient();
-            using var fileStream = File.OpenRead(tempBackupPath);
-            var putRequest = new PutObjectRequest
-            {
-                BucketName = _bucketName,
-                Key = _databaseKey,
-                InputStream = fileStream,
-                ContentType = "application/x-sqlite3",
-                DisablePayloadSigning = true,
-                DisableDefaultChecksumValidation = true
-            };
+            long fileBytes = new FileInfo(tempBackupPath).Length;
+            bool success;
 
-            var response = await client.PutObjectAsync(putRequest, cancellationToken);
-            var success = response.HttpStatusCode == System.Net.HttpStatusCode.OK;
+            using (var fileStream = File.OpenRead(tempBackupPath))
+            {
+                var putRequest = new PutObjectRequest
+                {
+                    BucketName = _bucketName,
+                    Key = _databaseKey,
+                    InputStream = fileStream,
+                    ContentType = "application/x-sqlite3",
+                    DisablePayloadSigning = true,
+                    DisableDefaultChecksumValidation = true,
+                    AutoCloseStream = false
+                };
+
+                var response = await client.PutObjectAsync(putRequest, cancellationToken);
+                success = response.HttpStatusCode == System.Net.HttpStatusCode.OK;
+            }
 
             if (success)
             {
                 _logger.LogInformation("Database synced successfully to Cloudflare R2 ({Bucket}/{Key}, {Bytes} bytes).",
-                    _bucketName, _databaseKey, fileStream.Length);
+                    _bucketName, _databaseKey, fileBytes);
             }
 
             return success;
@@ -215,7 +221,8 @@ public class CloudflareR2StorageService : ICloudStorageService, IDisposable
                 InputStream = stream,
                 ContentType = string.IsNullOrWhiteSpace(contentType) ? "application/octet-stream" : contentType,
                 DisablePayloadSigning = true,
-                DisableDefaultChecksumValidation = true
+                DisableDefaultChecksumValidation = true,
+                AutoCloseStream = false
             };
 
             var response = await client.PutObjectAsync(putRequest, cancellationToken);
