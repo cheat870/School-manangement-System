@@ -26,8 +26,4 @@ services:
         value: "120"
       - key: CORS__AllowedOrigins
         value: https://school-management-kh.netlify.app
-    disk:
-      name: school-db
-      mountPath: /app/data
-      sizeGB: 1
     healthCheckPath: /api/v1/health
