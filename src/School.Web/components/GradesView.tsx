@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import React, { useEffect, useState } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
@@ -32,12 +32,12 @@ export function calculateHighSchoolGrade(percentage: number): {
   mentionEnglish: string;
   color: string;
 } {
-  if (percentage >= 90) return { mention: 'A', mentionKhmer: 'áž›áŸ’áž¢áž”áŸ’ážšážŸáž¾ážš (Excellent)', mentionEnglish: 'Grade A - Excellent', color: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
-  if (percentage >= 80) return { mention: 'B', mentionKhmer: 'áž›áŸ’áž¢ážŽáž¶ážŸáŸ‹ (Very Good)', mentionEnglish: 'Grade B - Very Good', color: 'bg-teal-50 text-teal-700 border-teal-200' };
-  if (percentage >= 70) return { mention: 'C', mentionKhmer: 'áž›áŸ’áž¢ (Good)', mentionEnglish: 'Grade C - Good', color: 'bg-blue-50 text-blue-700 border-blue-200' };
-  if (percentage >= 60) return { mention: 'D', mentionKhmer: 'áž›áŸ’áž¢áž”áž„áŸ’áž‚áž½ážš (Fairly Good)', mentionEnglish: 'Grade D - Fairly Good', color: 'bg-indigo-50 text-indigo-700 border-indigo-200' };
-  if (percentage >= 50) return { mention: 'E', mentionKhmer: 'áž˜áž’áŸ’áž™áž˜ (Average / Pass)', mentionEnglish: 'Grade E - Average (Pass)', color: 'bg-amber-50 text-amber-700 border-amber-200' };
-  return { mention: 'F', mentionKhmer: 'áž’áŸ’áž›áž¶áž€áŸ‹ (Fail)', mentionEnglish: 'Grade F - Fail', color: 'bg-red-50 text-red-700 border-red-200' };
+  if (percentage >= 90) return { mention: 'A', mentionKhmer: 'ល្អប្រសើរ (Excellent)', mentionEnglish: 'Grade A - Excellent', color: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
+  if (percentage >= 80) return { mention: 'B', mentionKhmer: 'ល្អណាស់ (Very Good)', mentionEnglish: 'Grade B - Very Good', color: 'bg-teal-50 text-teal-700 border-teal-200' };
+  if (percentage >= 70) return { mention: 'C', mentionKhmer: 'ល្អ (Good)', mentionEnglish: 'Grade C - Good', color: 'bg-blue-50 text-blue-700 border-blue-200' };
+  if (percentage >= 60) return { mention: 'D', mentionKhmer: 'ល្អបង្គួរ (Fairly Good)', mentionEnglish: 'Grade D - Fairly Good', color: 'bg-indigo-50 text-indigo-700 border-indigo-200' };
+  if (percentage >= 50) return { mention: 'E', mentionKhmer: 'មធ្យម (Average / Pass)', mentionEnglish: 'Grade E - Average (Pass)', color: 'bg-amber-50 text-amber-700 border-amber-200' };
+  return { mention: 'F', mentionKhmer: 'ធ្លាក់ (Fail)', mentionEnglish: 'Grade F - Fail', color: 'bg-red-50 text-red-700 border-red-200' };
 }
 
 export default function GradesView() {
@@ -164,7 +164,7 @@ export default function GradesView() {
     if (entries.length === 0) {
       setFeedback({
         type: 'success',
-        text: locale === 'km' ? 'áž˜áž·áž“áž˜áž¶áž“áž–áž·áž“áŸ’áž‘áž»áž•áŸ’áž›áž¶ážŸáŸ‹áž”áŸ’ážáž¼ážšážáŸ’áž˜áž¸áž‘áŸ (áž‘áž·áž“áŸ’áž“áž“áŸáž™ážšáž€áŸ’ážŸáž¶áž‘áž»áž€ážšáž½áž…áž áž¾áž™)áŸ”' : 'No new score changes to save.'
+        text: locale === 'km' ? 'មិនមានពិន្ទុផ្លាស់ប្តូរថ្មីទេ (ទិន្នន័យរក្សាទុករួចហើយ)។' : 'No new score changes to save.'
       });
       setTimeout(() => setFeedback(null), 3000);
       return;
@@ -185,7 +185,7 @@ export default function GradesView() {
       setFeedback({
         type: 'success',
         text: locale === 'km'
-          ? `áž”áž¶áž“ážšáž€áŸ’ážŸáž¶áž‘áž»áž€áž–áž·áž“áŸ’áž‘áž» ${entries.length} áž˜áž»ážážœáž·áž‡áŸ’áž‡áž¶-ážŸáž·ážŸáŸ’ážŸ áž…áž¼áž› SQLite Database ážŠáŸ„áž™áž‡áŸ„áž‚áž‡áŸáž™!`
+          ? `បានរក្សាទុកពិន្ទុ ${entries.length} មុខវិជ្ជា-សិស្ស ចូល SQLite Database ដោយជោគជ័យ!`
           : `Saved ${entries.length} score entry/entries cleanly to SQLite database!`
       });
       setTimeout(() => setFeedback(null), 4000);
@@ -252,7 +252,7 @@ export default function GradesView() {
             }`}
           >
             <Award className="h-4 w-4" />
-            <span>{locale === 'km' ? 'áž”áž‰áŸ’áž…áž¼áž›áž–áž·áž“áŸ’áž‘áž» (ážˆáŸ’áž˜áŸ„áŸ‡ážŸáž·ážŸáŸ’ážŸ & áž˜áž»ážážœáž·áž‡áŸ’áž‡áž¶)' : 'Grade Matrix (Students x Subjects)'}</span>
+            <span>{locale === 'km' ? 'បញ្ចូលពិន្ទុ (ឈ្មោះសិស្ស & មុខវិជ្ជា)' : 'Grade Matrix (Students x Subjects)'}</span>
           </button>
           <button
             onClick={() => setActiveTab('transcript')}
@@ -261,14 +261,14 @@ export default function GradesView() {
             }`}
           >
             <GraduationCap className="h-4 w-4" />
-            <span>{locale === 'km' ? 'áž–áŸ’ážšáž¹ážáŸ’ážáž·áž”ážáŸ’ážšáž–áž·áž“áŸ’áž‘áž» & áž…áŸ†ážŽáž¶ážáŸ‹ážáŸ’áž“áž¶áž€áŸ‹ (Database)' : 'Report Card & Ranks'}</span>
+            <span>{locale === 'km' ? 'ព្រឹត្តិបត្រពិន្ទុ & ចំណាត់ថ្នាក់ (Database)' : 'Report Card & Ranks'}</span>
           </button>
         </div>
 
         {activeTab === 'transcript' && students.length > 0 && (
           <div className="flex items-center gap-2">
             <label className="text-xs font-semibold text-slate-500 whitespace-nowrap">
-              {locale === 'km' ? 'áž‡áŸ’ážšáž¾ážŸážšáž¾ážŸážŸáž·ážŸáŸ’ážŸáŸ–' : 'Select Student:'}
+              {locale === 'km' ? 'ជ្រើសរើសសិស្ស៖' : 'Select Student:'}
             </label>
             <select
               value={selectedStudentId}
@@ -301,20 +301,20 @@ export default function GradesView() {
           <div className="rounded-2xl border border-blue-200 bg-gradient-to-r from-blue-50 via-indigo-50/70 to-emerald-50/60 p-4 text-xs shadow-xs">
             <div className="flex flex-wrap items-center gap-2 font-bold text-slate-900 mb-1.5">
               <ShieldCheck className="h-4 w-4 text-blue-700 shrink-0" />
-              <span>áž‚áŸ„áž›áž€áž¶ážšážŽáŸáž€áŸ†ážŽážáŸ‹áž–áž·áž“áŸ’áž‘áž»áž¢ážáž·áž”ážšáž˜áž¶ áž“áž·áž„áž“áž·áž‘áŸ’áž‘áŸážŸážáž¶áž˜áž€áŸ’ážšážŸáž½áž„áž¢áž”áŸ‹ážšáŸ† áž™áž»ážœáž‡áž“ áž“áž·áž„áž€áž¸áž¡áž¶ (ážáŸ’áž“áž¶áž€áŸ‹áž‘áž¸ áŸ§ ážŠáž›áŸ‹ áž‘áž¸áŸ¡áŸ¢)</span>
+              <span>គោលការណ៍កំណត់ពិន្ទុអតិបរមា និងនិទ្ទេសតាមក្រសួងអប់រំ យុវជន និងកីឡា (ថ្នាក់ទី ៧ ដល់ ទី១២)</span>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2 text-[11px] text-slate-700">
               <div className="rounded-lg bg-white/80 px-2.5 py-1.5 border border-blue-100">
-                <strong className="text-blue-800">áž‘áž¸áŸ§â€“áž‘áž¸áŸ¨ (áž¢áž“áž»ážœáž·áž‘áŸ’áž™áž¶áž›áŸáž™):</strong> ážáŸ’áž˜áŸ‚ážš/áž‚ážŽáž·áž <strong>/100</strong> â€¢ ážšáž¼áž”/áž‚áž¸áž˜áž¸/áž‡áž¸ážœ/áž•áŸ‚áž“ážŠáž¸/áž”áŸ’ážšážœážáŸ’ážáž·/áž—áž¼áž˜áž·/áž–áž›ážšážŠáŸ’áž‹/áž¢áž„áŸ‹áž‚áŸ’áž›áŸážŸ/ICT/áž€áž¸áž¡áž¶ <strong>/50</strong>
+                <strong className="text-blue-800">ទី៧–ទី៨ (អនុវិទ្យាល័យ):</strong> ខ្មែរ/គណិត <strong>/100</strong> • រូប/គីមី/ជីវ/ផែនដី/ប្រវត្តិ/ភូមិ/ពលរដ្ឋ/អង់គ្លេស/ICT/កីឡា <strong>/50</strong>
               </div>
               <div className="rounded-lg bg-white/80 px-2.5 py-1.5 border border-indigo-100">
                 <strong className="text-indigo-800">ទី៩ (វិញ្ញាបនបត្រ):</strong> ខ្មែរ/គណិត <strong>/100</strong> • រូប/គីមី/ជីវ/ផែនដី/ប្រវត្តិ/ភូមិ/ពលរដ្ឋ/អង់គ្លេស <strong>/50</strong>
               </div>
               <div className="rounded-lg bg-white/80 px-2.5 py-1.5 border border-emerald-100">
-                <strong className="text-emerald-800">áž‘áž¸áŸ¡áŸ¡â€“áŸ¡áŸ¢ ážœáž·áž‘áŸ’áž™áž¶ážŸáž¶ážŸáŸ’ážáŸ’ážš (áž”áž¶áž€áŸ‹ážŒáž»áž”):</strong> áž‚ážŽáž·áž <strong>/125</strong> â€¢ ážšáž¼áž”/áž‚áž¸áž˜áž¸/áž‡áž¸ážœ/ážáŸ’áž˜áŸ‚ážš <strong>/75</strong> â€¢ áž”áŸ’ážšážœážáŸ’ážáž·/áž¢áž„áŸ‹áž‚áŸ’áž›áŸážŸ <strong>/50</strong>
+                <strong className="text-emerald-800">ទី១១–១២ វិទ្យាសាស្ត្រ (បាក់ឌុប):</strong> គណិត <strong>/125</strong> • រូប/គីមី/ជីវ/ខ្មែរ <strong>/75</strong> • ប្រវត្តិ/អង់គ្លេស <strong>/50</strong>
               </div>
               <div className="rounded-lg bg-white/80 px-2.5 py-1.5 border border-amber-100">
-                <strong className="text-amber-800">áž‘áž¸áŸ¡áŸ¡â€“áŸ¡áŸ¢ ážŸáž„áŸ’áž‚áž˜ (áž”áž¶áž€áŸ‹ážŒáž»áž”):</strong> ážáŸ’áž˜áŸ‚ážš <strong>/125</strong> â€¢ áž”áŸ’ážšážœážáŸ’ážáž·/áž—áž¼áž˜áž·/áž–áž›ážšážŠáŸ’áž‹/áž‚ážŽáž·áž <strong>/75</strong> â€¢ áž•áŸ‚áž“ážŠáž¸/áž¢áž„áŸ‹áž‚áŸ’áž›áŸážŸ <strong>/50</strong>
+                <strong className="text-amber-800">ទី១១–១២ សង្គម (បាក់ឌុប):</strong> ខ្មែរ <strong>/125</strong> • ប្រវត្តិ/ភូមិ/ពលរដ្ឋ/គណិត <strong>/75</strong> • ផែនដី/អង់គ្លេស <strong>/50</strong>
               </div>
             </div>
           </div>
@@ -323,29 +323,29 @@ export default function GradesView() {
             <div className="flex flex-wrap items-center gap-3">
               <div>
                 <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
-                  {locale === 'km' ? 'ážáŸ’áž“áž¶áž€áŸ‹ážšáŸ€áž“ (Class)' : 'Filter by Class'}
+                  {locale === 'km' ? 'ថ្នាក់រៀន (Class)' : 'Filter by Class'}
                 </label>
                 <select
                   value={selectedClassId}
                   onChange={(e) => setSelectedClassId(Number(e.target.value))}
                   className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 focus:border-blue-500 focus:outline-none"
                 >
-                  <option value={0}>{locale === 'km' ? 'áž‘áž¶áŸ†áž„áž¢ážŸáŸ‹ (áž‚áŸ’ážšáž”áŸ‹ážáŸ’áž“áž¶áž€áŸ‹)' : 'All Classes'}</option>
+                  <option value={0}>{locale === 'km' ? 'ទាំងអស់ (គ្រប់ថ្នាក់)' : 'All Classes'}</option>
                   {classes.map(c => (
-                    <option key={c.id} value={c.id}>{c.name} â€” {c.gradeLevel}</option>
+                    <option key={c.id} value={c.id}>{c.name} — {c.gradeLevel}</option>
                   ))}
                 </select>
               </div>
 
               <div className="min-w-[210px]">
                 <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
-                  {locale === 'km' ? 'ážŸáŸ’ážœáŸ‚áž„ážšáž€ážŸáž·ážŸáŸ’ážŸ' : 'Search Student'}
+                  {locale === 'km' ? 'ស្វែងរកសិស្ស' : 'Search Student'}
                 </label>
                 <div className="relative">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
                   <input
                     type="text"
-                    placeholder={locale === 'km' ? 'ážˆáŸ’áž˜áŸ„áŸ‡ áž¬áž¢ážáŸ’ážáž›áŸážážŸáž·ážŸáŸ’ážŸ...' : 'Student name or ID...'}
+                    placeholder={locale === 'km' ? 'ឈ្មោះ ឬអត្តលេខសិស្ស...' : 'Student name or ID...'}
                     value={studentSearch}
                     onChange={e => setStudentSearch(e.target.value)}
                     className="w-full rounded-xl border border-slate-200 py-2 pl-8 pr-3 text-xs focus:border-blue-500 focus:outline-none"
@@ -370,7 +370,7 @@ export default function GradesView() {
                 className="inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100"
               >
                 <Plus className="h-3.5 w-3.5" />
-                <span>{locale === 'km' ? 'áž”áž“áŸ’ážáŸ‚áž˜áž˜áž»ážážœáž·áž‡áŸ’áž‡áž¶' : 'Add Subject'}</span>
+                <span>{locale === 'km' ? 'បន្ថែមមុខវិជ្ជា' : 'Add Subject'}</span>
               </button>
               <button
                 onClick={handleSaveAllScores}
@@ -380,9 +380,9 @@ export default function GradesView() {
                 <Save className="h-4 w-4" />
                 <span>
                   {saving
-                    ? (locale === 'km' ? 'áž€áŸ†áž–áž»áž„ážšáž€áŸ’ážŸáž¶áž‘áž»áž€...' : 'Saving...')
+                    ? (locale === 'km' ? 'កំពុងរក្សាទុក...' : 'Saving...')
                     : dirtyCount > 0
-                      ? (locale === 'km' ? `ážšáž€áŸ’ážŸáž¶áž‘áž»áž€áž–áž·áž“áŸ’áž‘áž» (${dirtyCount})` : `Save Scores (${dirtyCount})`)
+                      ? (locale === 'km' ? `រក្សាទុកពិន្ទុ (${dirtyCount})` : `Save Scores (${dirtyCount})`)
                       : t.save}
                 </span>
               </button>
@@ -398,7 +398,7 @@ export default function GradesView() {
                       #
                     </th>
                     <th className="sticky left-10 z-20 bg-slate-900 px-4 py-3.5 border-r border-slate-700 min-w-[200px]">
-                      {locale === 'km' ? 'ážˆáŸ’áž˜áŸ„áŸ‡ážŸáž·ážŸáŸ’ážŸ (Student Name)' : 'Student Name'}
+                      {locale === 'km' ? 'ឈ្មោះសិស្ស (Student Name)' : 'Student Name'}
                     </th>
                     {sheetSubjects.map(subj => (
                       <th
@@ -416,16 +416,16 @@ export default function GradesView() {
                       </th>
                     ))}
                     <th className="px-3 py-3.5 text-center border-r border-slate-700 bg-slate-800 whitespace-nowrap">
-                      {locale === 'km' ? 'áž–áž·áž“áŸ’áž‘áž»ážŸážšáž»áž”' : 'Total'}
+                      {locale === 'km' ? 'ពិន្ទុសរុប' : 'Total'}
                     </th>
                     <th className="px-3 py-3.5 text-center border-r border-slate-700 bg-slate-800 whitespace-nowrap">
-                      {locale === 'km' ? 'áž˜áž’áŸ’áž™áž˜ (%)' : 'Avg (%)'}
+                      {locale === 'km' ? 'មធ្យម (%)' : 'Avg (%)'}
                     </th>
                     <th className="px-3 py-3.5 text-center border-r border-slate-700 bg-slate-800 whitespace-nowrap">
-                      {locale === 'km' ? 'áž“áž·áž‘áŸ’áž‘áŸážŸ' : 'Grade'}
+                      {locale === 'km' ? 'និទ្ទេស' : 'Grade'}
                     </th>
                     <th className="px-3 py-3.5 text-center bg-slate-800 whitespace-nowrap">
-                      {locale === 'km' ? 'áž›áž˜áŸ’áž¢áž·áž' : 'Card'}
+                      {locale === 'km' ? 'លម្អិត' : 'Card'}
                     </th>
                   </tr>
                 </thead>
@@ -436,7 +436,7 @@ export default function GradesView() {
                         <Users className="mx-auto h-8 w-8 text-slate-300 mb-2" />
                         <p className="font-semibold">
                           {locale === 'km'
-                            ? 'áž˜áž·áž“áž‘áž¶áž“áŸ‹áž˜áž¶áž“ážŸáž·ážŸáŸ’ážŸáž€áŸ’áž“áž»áž„ážáŸ’áž“áž¶áž€áŸ‹áž“áŸáŸ‡áž‘áŸáŸ” ážŸáž¼áž˜áž…áž»áŸ‡ážˆáŸ’áž˜áŸ„áŸ‡ážŸáž·ážŸáŸ’ážŸáž€áŸ’áž“áž»áž„áž‘áŸ†áž–áŸážš "ážŸáž·ážŸáŸ’ážŸáž¶áž“áž»ážŸáž·ážŸáŸ’ážŸ" áž‡áž¶áž˜áž»áž“ážŸáž·áž“!'
+                            ? 'មិនទាន់មានសិស្សក្នុងថ្នាក់នេះទេ។ សូមចុះឈ្មោះសិស្សក្នុងទំព័រ "សិស្សានុសិស្ស" ជាមុនសិន!'
                             : 'No active students found in this class.'}
                         </p>
                       </td>
@@ -499,10 +499,10 @@ export default function GradesView() {
                             );
                           })}
                           <td className="px-3 py-3 text-center font-black text-slate-900 border-r border-slate-200 bg-slate-50/60 whitespace-nowrap">
-                            {stats.count > 0 ? `${stats.total.toFixed(1).replace(/\.0$/, '')} / ${stats.totalMax}` : 'â€”'}
+                            {stats.count > 0 ? `${stats.total.toFixed(1).replace(/\.0$/, '')} / ${stats.totalMax}` : '—'}
                           </td>
                           <td className="px-3 py-3 text-center font-black text-blue-700 border-r border-slate-200 bg-slate-50/60">
-                            {stats.count > 0 ? `${stats.avg.toFixed(1)}%` : 'â€”'}
+                            {stats.count > 0 ? `${stats.avg.toFixed(1)}%` : '—'}
                           </td>
                           <td className="px-3 py-3 text-center border-r border-slate-200 bg-slate-50/60">
                             {stats.count > 0 ? (
@@ -513,7 +513,7 @@ export default function GradesView() {
                                 <span className="text-[10px] font-bold text-slate-500">#{stats.rank}</span>
                               </div>
                             ) : (
-                              'â€”'
+                              '—'
                             )}
                           </td>
                           <td className="px-3 py-3 text-center bg-slate-50/60">
@@ -525,7 +525,7 @@ export default function GradesView() {
                               }}
                               className="rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-[11px] font-bold text-blue-700 hover:bg-blue-50"
                             >
-                              {locale === 'km' ? 'áž–áŸ’ážšáž¹ážáŸ’ážáž·áž”ážáŸ’ážš' : 'View'}
+                              {locale === 'km' ? 'ព្រឹត្តិបត្រ' : 'View'}
                             </button>
                           </td>
                         </tr>
@@ -539,14 +539,14 @@ export default function GradesView() {
         </div>
       ) : !currentStudent ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center text-sm text-slate-400">
-          {locale === 'km' ? 'áž˜áž·áž“áž‘áž¶áž“áŸ‹áž˜áž¶áž“ážŸáž·ážŸáŸ’ážŸáž€áŸ’áž“áž»áž„ Database áž“áŸ…áž¡áž¾áž™áž‘áŸáŸ”' : 'No students in database yet.'}
+          {locale === 'km' ? 'មិនទាន់មានសិស្សក្នុង Database នៅឡើយទេ។' : 'No students in database yet.'}
         </div>
       ) : (
         /* REPORT CARD & CLASS RANK TRANSCRIPT */
         <div className="space-y-6">
           <div className="flex flex-wrap items-center gap-2 bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-sm">
             <span className="text-xs font-bold text-slate-500 mr-1">
-              {locale === 'km' ? 'ážŸáž·ážŸáŸ’ážŸáž‘áž¶áŸ†áž„áž¢ážŸáŸ‹áž€áŸ’áž“áž»áž„ DatabaseáŸ–' : 'Database Students:'}
+              {locale === 'km' ? 'សិស្សទាំងអស់ក្នុង Database៖' : 'Database Students:'}
             </span>
             {students.map((st) => (
               <button
@@ -573,7 +573,7 @@ export default function GradesView() {
                       <span>{reportCard?.gradeLevel || currentStudent.currentGradeLevel || currentStudent.currentClassName}</span>
                     </div>
                     <h2 className="text-xl font-black text-slate-900">{currentStudent.khmerName}</h2>
-                    <p className="text-xs text-slate-500 font-semibold">{currentStudent.englishName} â€¢ áž¢ážáŸ’ážáž›áŸáž: {currentStudent.admissionNumber}</p>
+                    <p className="text-xs text-slate-500 font-semibold">{currentStudent.englishName} • អត្តលេខ: {currentStudent.admissionNumber}</p>
                   </div>
                 </div>
 
@@ -582,31 +582,31 @@ export default function GradesView() {
                   className="flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-slate-800"
                 >
                   <Printer className="h-4 w-4" />
-                  <span>{locale === 'km' ? 'áž”áŸ„áŸ‡áž–áž»áž˜áŸ’áž–áž–áŸ’ážšáž¹ážáŸ’ážáž·áž”ážáŸ’ážšáž–áž·áž“áŸ’áž‘áž»' : 'Print Official Report Card'}</span>
+                  <span>{locale === 'km' ? 'បោះពុម្ពព្រឹត្តិបត្រពិន្ទុ' : 'Print Official Report Card'}</span>
                 </button>
               </div>
 
               <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                 <div className="rounded-xl bg-slate-50 p-3 border border-slate-100">
-                  <span className="text-slate-400 font-medium">ážáŸ’áž“áž¶áž€áŸ‹ážšáŸ€áž“ (Class):</span>
-                  <div className="font-bold text-blue-600 mt-0.5">{reportCard?.className || currentStudent.currentClassName || 'â€”'}</div>
+                  <span className="text-slate-400 font-medium">ថ្នាក់រៀន (Class):</span>
+                  <div className="font-bold text-blue-600 mt-0.5">{reportCard?.className || currentStudent.currentClassName || '—'}</div>
                 </div>
                 <div className="rounded-xl bg-slate-50 p-3 border border-slate-100">
-                  <span className="text-slate-400 font-medium">áž–áž·áž“áŸ’áž‘áž»ážŸážšáž»áž” (MoEYS Scale):</span>
+                  <span className="text-slate-400 font-medium">ពិន្ទុសរុប (MoEYS Scale):</span>
                   <div className="font-bold text-slate-900 mt-0.5">
-                    {reportCard ? `${reportCard.totalScore} / ${reportCard.totalMaxScore}` : 'â€”'}
+                    {reportCard ? `${reportCard.totalScore} / ${reportCard.totalMaxScore}` : '—'}
                   </div>
                 </div>
                 <div className="rounded-xl bg-slate-50 p-3 border border-slate-100">
-                  <span className="text-slate-400 font-medium">ážœážáŸ’ážáž˜áž¶áž“ážŸážšáž»áž” (Attendance):</span>
+                  <span className="text-slate-400 font-medium">វត្តមានសរុប (Attendance):</span>
                   <div className="font-bold text-slate-800 mt-0.5">
-                    áž˜áž€ {reportCard?.attendancePresentDays ?? 0} ážáŸ’áž„áŸƒ â€¢ áž¢ážœážáŸ’ážáž˜áž¶áž“ {reportCard?.attendanceAbsentDays ?? 0} ážáŸ’áž„áŸƒ
+                    មក {reportCard?.attendancePresentDays ?? 0} ថ្ងៃ • អវត្តមាន {reportCard?.attendanceAbsentDays ?? 0} ថ្ងៃ
                   </div>
                 </div>
               </div>
               {reportCard?.gradingRuleLabel && (
                 <div className="mt-3 rounded-xl bg-blue-50/70 border border-blue-100 px-3 py-2 text-[11px] font-semibold text-blue-800">
-                  ðŸ“˜ {reportCard.gradingRuleLabel}
+                  📘 {reportCard.gradingRuleLabel}
                 </div>
               )}
             </div>
@@ -614,24 +614,24 @@ export default function GradesView() {
             <div className="rounded-2xl border border-slate-200/80 bg-gradient-to-br from-white to-blue-50/50 p-6 shadow-sm flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">áž…áŸ†ážŽáž¶ážáŸ‹ážáŸ’áž“áž¶áž€áŸ‹áž”áŸ’ážšáž…áž¶áŸ†áž†áž˜áž¶ážŸ</span>
+                  <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">ចំណាត់ថ្នាក់ប្រចាំឆមាស</span>
                   <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700 border border-emerald-200">
                     Database Live
                   </span>
                 </div>
                 <div className="mt-3 flex items-baseline gap-2">
-                  <span className="text-4xl font-black text-blue-900">áž›áŸáž {reportCard?.classRank ?? 1}</span>
-                  <span className="text-sm font-bold text-slate-400">/ {reportCard?.totalStudentsInClass ?? 1} áž“áž¶áž€áŸ‹</span>
+                  <span className="text-4xl font-black text-blue-900">លេខ {reportCard?.classRank ?? 1}</span>
+                  <span className="text-sm font-bold text-slate-400">/ {reportCard?.totalStudentsInClass ?? 1} នាក់</span>
                 </div>
                 <div className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 border border-slate-200 text-xs font-bold">
                   <Star className="h-4 w-4 text-amber-500 fill-amber-500" />
-                  <span className="text-slate-800">áž“áž·áž‘áŸ’áž‘áŸážŸ {overallGrade.mention}</span> â€¢ <span className="text-blue-700">{overallGrade.mentionKhmer.split('(')[0]}</span>
+                  <span className="text-slate-800">និទ្ទេស {overallGrade.mention}</span> • <span className="text-blue-700">{overallGrade.mentionKhmer.split('(')[0]}</span>
                 </div>
               </div>
 
               <div className="mt-6 pt-4 border-t border-slate-200/60">
                 <div className="flex items-center justify-between text-xs font-bold mb-1.5">
-                  <span className="text-slate-700">áž—áž¶áž‚ážšáž™áž˜áž’áŸ’áž™áž˜áž—áž¶áž‚ (MoEYS)</span>
+                  <span className="text-slate-700">ភាគរយមធ្យមភាគ (MoEYS)</span>
                   <span className="text-blue-600 text-sm font-black">{averageScore.toFixed(2)}%</span>
                 </div>
                 <div className="h-3 w-full rounded-full bg-slate-200 overflow-hidden">
@@ -643,25 +643,25 @@ export default function GradesView() {
 
           <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
             <div className="p-5 border-b border-slate-100 flex items-center justify-between">
-              <h3 className="text-base font-bold text-slate-900">áž›áž‘áŸ’áž’áž•áž›áž–áž·áž“áŸ’áž‘áž»ážáž¶áž˜áž˜áž»ážážœáž·áž‡áŸ’áž‡áž¶ (Saved in Database)</h3>
-              <span className="text-xs font-bold text-blue-600 bg-blue-50 px-3 py-1 rounded-xl">{scoresList.length} áž˜áž»ážážœáž·áž‡áŸ’áž‡áž¶</span>
+              <h3 className="text-base font-bold text-slate-900">លទ្ធផលពិន្ទុតាមមុខវិជ្ជា (Saved in Database)</h3>
+              <span className="text-xs font-bold text-blue-600 bg-blue-50 px-3 py-1 rounded-xl">{scoresList.length} មុខវិជ្ជា</span>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm text-slate-600">
                 <thead className="border-b border-slate-100 bg-slate-50 text-xs font-semibold text-slate-500 uppercase">
                   <tr>
-                    <th className="px-6 py-4">áž€áž¼ážŠ</th>
-                    <th className="px-6 py-4">áž˜áž»ážážœáž·áž‡áŸ’áž‡áž¶</th>
-                    <th className="px-6 py-4 text-center">áž–áž·áž“áŸ’áž‘áž» / áž¢ážáž·áž”ážšáž˜áž¶</th>
-                    <th className="px-6 py-4 text-center">áž“áž·áž‘áŸ’áž‘áŸážŸ</th>
-                    <th className="px-6 py-4 text-right">áž€áž¶ážšážœáž¶áž™ážáž˜áŸ’áž›áŸƒ</th>
+                    <th className="px-6 py-4">កូដ</th>
+                    <th className="px-6 py-4">មុខវិជ្ជា</th>
+                    <th className="px-6 py-4 text-center">ពិន្ទុ / អតិបរមា</th>
+                    <th className="px-6 py-4 text-center">និទ្ទេស</th>
+                    <th className="px-6 py-4 text-right">ការវាយតម្លៃ</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {scoresList.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="p-8 text-center text-slate-400">
-                        áž˜áž·áž“áž‘áž¶áž“áŸ‹áž˜áž¶áž“áž–áž·áž“áŸ’áž‘áž»ážŸáž˜áŸ’ážšáž¶áž”áŸ‹ážŸáž·ážŸáŸ’ážŸáž“áŸáŸ‡áž‘áŸ â€” ážŸáž¼áž˜áž…áž¼áž› Tab "áž”áž‰áŸ’áž…áž¼áž›áž–áž·áž“áŸ’áž‘áž»" ážŠáž¾áž˜áŸ’áž”áž¸áž€ážáŸ‹ážáŸ’ážšáž¶!
+                        មិនទាន់មានពិន្ទុសម្រាប់សិស្សនេះទេ — សូមចូល Tab "បញ្ចូលពិន្ទុ" ដើម្បីកត់ត្រា!
                       </td>
                     </tr>
                   ) : (
@@ -702,31 +702,31 @@ export default function GradesView() {
             </button>
 
             <div className="text-center pb-5 border-b-2 border-slate-900">
-              <div className="font-bold text-slate-900 text-sm">áž–áŸ’ážšáŸ‡ážšáž¶áž‡áž¶ážŽáž¶áž…áž€áŸ’ážšáž€áž˜áŸ’áž–áž»áž‡áž¶ â€¢ áž‡áž¶ážáž· ážŸáž¶ážŸáž“áž¶ áž–áŸ’ážšáŸ‡áž˜áž áž¶áž€áŸ’ážŸážáŸ’ážš</div>
+              <div className="font-bold text-slate-900 text-sm">ព្រះរាជាណាចក្រកម្ពុជា • ជាតិ សាសនា ព្រះមហាក្សត្រ</div>
               <div className="font-bold text-blue-900 text-xs uppercase tracking-wider mt-1">
-                áž€áŸ’ážšážŸáž½áž„áž¢áž”áŸ‹ážšáŸ† áž™áž»ážœáž‡áž“ áž“áž·áž„áž€áž¸áž¡áž¶ â€¢ áž¢áž“áž»ážœáž·áž‘áŸ’áž™áž¶áž›áŸáž™ áž“áž·áž„ážœáž·áž‘áŸ’áž™áž¶áž›áŸáž™
+                ក្រសួងអប់រំ យុវជន និងកីឡា • អនុវិទ្យាល័យ និងវិទ្យាល័យ
               </div>
               <div className="mt-3 inline-block rounded-md bg-blue-950 px-6 py-1.5 text-xs font-black text-white uppercase">
-                áž–áŸ’ážšáž¹ážáŸ’ážáž·áž”ážáŸ’ážšáž–áž·áž“áŸ’áž‘áž» áž“áž·áž„áž…áŸ†ážŽáž¶ážáŸ‹ážáŸ’áž“áž¶áž€áŸ‹ážŸáž·ážŸáŸ’ážŸáž•áŸ’áž›áž¼ážœáž€áž¶ážš â€¢ OFFICIAL REPORT CARD
+                ព្រឹត្តិបត្រពិន្ទុ និងចំណាត់ថ្នាក់សិស្សផ្លូវការ • OFFICIAL REPORT CARD
               </div>
             </div>
 
             <div className="mt-5 rounded-xl bg-slate-50 p-4 border border-slate-200 grid grid-cols-2 gap-x-6 gap-y-2 text-xs">
-              <div>áž‚áŸ„ážáŸ’ážáž“áž¶áž˜ áž“áž·áž„áž“áž¶áž˜: <strong className="text-slate-900">{currentStudent.khmerName} ({currentStudent.englishName})</strong></div>
-              <div>áž¢ážáŸ’ážáž›áŸážážŸáž·ážŸáŸ’ážŸ: <strong className="font-mono text-blue-700">{currentStudent.admissionNumber}</strong></div>
-              <div>ážáŸ’áž“áž¶áž€áŸ‹ áž“áž·áž„áž€áž˜áŸ’ážšáž·áž: <strong className="text-slate-800">{reportCard?.className || currentStudent.currentClassName}</strong></div>
-              <div>áž†áŸ’áž“áž¶áŸ†ážŸáž·áž€áŸ’ážŸáž¶: <strong className="text-slate-800">áŸ¢áŸ áŸ¢áŸ¥ - áŸ¢áŸ áŸ¢áŸ¦ (áž†áž˜áž¶ážŸáž‘áž¸áŸ¡)</strong></div>
+              <div>គោត្តនាម និងនាម: <strong className="text-slate-900">{currentStudent.khmerName} ({currentStudent.englishName})</strong></div>
+              <div>អត្តលេខសិស្ស: <strong className="font-mono text-blue-700">{currentStudent.admissionNumber}</strong></div>
+              <div>ថ្នាក់ និងកម្រិត: <strong className="text-slate-800">{reportCard?.className || currentStudent.currentClassName}</strong></div>
+              <div>ឆ្នាំសិក្សា: <strong className="text-slate-800">២០២៥ - ២០២៦ (ឆមាសទី១)</strong></div>
             </div>
 
             <div className="mt-5 border border-slate-300 rounded-xl overflow-hidden">
               <table className="w-full text-xs text-left">
                 <thead className="bg-slate-100 font-bold text-slate-800 border-b border-slate-300">
                   <tr>
-                    <th className="p-3">áž›.ážš</th>
-                    <th className="p-3">áž˜áž»ážážœáž·áž‡áŸ’áž‡áž¶ (Subject)</th>
-                    <th className="p-3 text-center">áž–áž·áž“áŸ’áž‘áž» / áž¢ážáž·áž”ážšáž˜áž¶</th>
-                    <th className="p-3 text-center">áž“áž·áž‘áŸ’áž‘áŸážŸ</th>
-                    <th className="p-3">áž€áž¶ážšážœáž¶áž™ážáž˜áŸ’áž›áŸƒ</th>
+                    <th className="p-3">ល.រ</th>
+                    <th className="p-3">មុខវិជ្ជា (Subject)</th>
+                    <th className="p-3 text-center">ពិន្ទុ / អតិបរមា</th>
+                    <th className="p-3 text-center">និទ្ទេស</th>
+                    <th className="p-3">ការវាយតម្លៃ</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
@@ -749,25 +749,25 @@ export default function GradesView() {
 
             <div className="mt-5 grid grid-cols-3 gap-3 text-center text-xs">
               <div className="rounded-xl bg-blue-50 p-3.5 border border-blue-200">
-                <span className="text-blue-700 font-bold">áž–áž·áž“áŸ’áž‘áž»ážŸážšáž»áž” & áž˜áž’áŸ’áž™áž˜</span>
+                <span className="text-blue-700 font-bold">ពិន្ទុសរុប & មធ្យម</span>
                 <div className="text-xl font-black text-blue-950 mt-1">
                   {reportCard?.totalScore ?? 0}/{reportCard?.totalMaxScore ?? 0} ({averageScore.toFixed(1)}%)
                 </div>
               </div>
               <div className="rounded-xl bg-emerald-50 p-3.5 border border-emerald-200">
-                <span className="text-emerald-700 font-bold">áž…áŸ†ážŽáž¶ážáŸ‹ážáŸ’áž“áž¶áž€áŸ‹</span>
-                <div className="text-2xl font-black text-emerald-950 mt-1">áž›áŸáž {reportCard?.classRank ?? 1} / {reportCard?.totalStudentsInClass ?? 1}</div>
+                <span className="text-emerald-700 font-bold">ចំណាត់ថ្នាក់</span>
+                <div className="text-2xl font-black text-emerald-950 mt-1">លេខ {reportCard?.classRank ?? 1} / {reportCard?.totalStudentsInClass ?? 1}</div>
               </div>
               <div className="rounded-xl bg-amber-50 p-3.5 border border-amber-200">
-                <span className="text-amber-800 font-bold">áž“áž·áž‘áŸ’áž‘áŸážŸážšáž½áž˜</span>
-                <div className="text-xl font-black text-amber-950 mt-1">áž“áž·áž‘áŸ’áž‘áŸážŸ {overallGrade.mention}</div>
+                <span className="text-amber-800 font-bold">និទ្ទេសរួម</span>
+                <div className="text-xl font-black text-amber-950 mt-1">និទ្ទេស {overallGrade.mention}</div>
               </div>
             </div>
 
             <div className="mt-6 flex justify-end gap-3 pt-4 border-t border-slate-100">
               <button onClick={() => window.print()} className="flex items-center gap-2 rounded-xl bg-blue-600 px-6 py-2.5 text-xs font-bold text-white shadow-md hover:bg-blue-700">
                 <Printer className="h-4 w-4" />
-                <span>áž”áŸ„áŸ‡áž–áž»áž˜áŸ’áž–áž–áŸ’ážšáž¹ážáŸ’ážáž·áž”ážáŸ’ážšáž–áž·áž“áŸ’áž‘áž»</span>
+                <span>បោះពុម្ពព្រឹត្តិបត្រពិន្ទុ</span>
               </button>
             </div>
           </div>
