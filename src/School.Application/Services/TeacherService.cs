@@ -50,6 +50,47 @@ public class TeacherService
         }
 
         var teachers = await query.OrderBy(t => t.KhmerName).ToListAsync(cancellationToken);
+
+        // Auto-provision missing User accounts for active teachers with an email
+        var pendingTeachers = await _context.Teachers
+            .Where(t => t.Status == TeacherStatus.Active && t.Email != null && t.Email != "" && t.UserId == null)
+            .ToListAsync(cancellationToken);
+
+        if (pendingTeachers.Any())
+        {
+            foreach (var t in pendingTeachers)
+            {
+                var emailLower = t.Email!.Trim().ToLowerInvariant();
+                var user = await _context.Users.FirstOrDefaultAsync(u => u.Email.ToLower() == emailLower || u.Username.ToLower() == emailLower, cancellationToken);
+                if (user != null)
+                {
+                    user.TeacherId = t.Id;
+                    user.Role = UserRoleType.Teacher;
+                    t.UserId = user.Id;
+                }
+                else
+                {
+                    var password = !string.IsNullOrWhiteSpace(t.Phone) ? t.Phone.Trim() : "Teacher@123";
+                    var newUser = new User
+                    {
+                        Username = emailLower,
+                        Email = emailLower,
+                        PasswordHash = _passwordHasher.HashPassword(password),
+                        FullNameKhmer = t.KhmerName,
+                        FullNameEnglish = string.IsNullOrWhiteSpace(t.EnglishName) ? t.KhmerName : t.EnglishName,
+                        Phone = t.Phone,
+                        Role = UserRoleType.Teacher,
+                        TeacherId = t.Id,
+                        IsActive = true
+                    };
+                    _context.Users.Add(newUser);
+                    await _context.SaveChangesAsync(cancellationToken);
+                    t.UserId = newUser.Id;
+                }
+            }
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+
         var dtos = teachers.Select(MapToTeacherDto).ToList();
         return ApiResponse<List<TeacherDto>>.Ok(dtos);
     }
@@ -171,6 +212,60 @@ public class TeacherService
             if (user != null)
             {
                 user.PasswordHash = _passwordHasher.HashPassword(request.Password.Trim());
+            }
+        }
+
+        // Auto-provision or update teacher's user account if Email is present
+        if (!string.IsNullOrWhiteSpace(teacher.Email))
+        {
+            var emailLower = teacher.Email.ToLowerInvariant();
+            User? user = null;
+            if (teacher.UserId.HasValue)
+            {
+                user = await _context.Users.FirstOrDefaultAsync(u => u.Id == teacher.UserId.Value, cancellationToken);
+            }
+            if (user == null)
+            {
+                user = await _context.Users.FirstOrDefaultAsync(u => u.Email.ToLower() == emailLower || u.Username.ToLower() == emailLower, cancellationToken);
+            }
+
+            if (user != null)
+            {
+                user.Username = emailLower;
+                user.Email = emailLower;
+                user.FullNameKhmer = teacher.KhmerName;
+                user.FullNameEnglish = string.IsNullOrWhiteSpace(teacher.EnglishName) ? teacher.KhmerName : teacher.EnglishName;
+                user.Phone = teacher.Phone;
+                user.Role = UserRoleType.Teacher;
+                user.TeacherId = teacher.Id;
+                user.IsActive = true;
+                if (!string.IsNullOrWhiteSpace(request.Password))
+                {
+                    user.PasswordHash = _passwordHasher.HashPassword(request.Password.Trim());
+                }
+                teacher.UserId = user.Id;
+            }
+            else
+            {
+                var password = !string.IsNullOrWhiteSpace(request.Password)
+                    ? request.Password.Trim()
+                    : (!string.IsNullOrWhiteSpace(teacher.Phone) ? teacher.Phone.Trim() : "Teacher@123");
+
+                user = new User
+                {
+                    Username = emailLower,
+                    Email = emailLower,
+                    PasswordHash = _passwordHasher.HashPassword(password),
+                    FullNameKhmer = teacher.KhmerName,
+                    FullNameEnglish = string.IsNullOrWhiteSpace(teacher.EnglishName) ? teacher.KhmerName : teacher.EnglishName,
+                    Phone = teacher.Phone,
+                    Role = UserRoleType.Teacher,
+                    TeacherId = teacher.Id,
+                    IsActive = true
+                };
+                _context.Users.Add(user);
+                await _context.SaveChangesAsync(cancellationToken);
+                teacher.UserId = user.Id;
             }
         }
 

@@ -41,7 +41,38 @@ public class AuthService
         var user = await _context.Users
             .Include(u => u.RefreshTokens)
             .Include(u => u.Teacher)
-            .FirstOrDefaultAsync(u => u.Username.ToLower() == inputLower || u.Email.ToLower() == inputLower, cancellationToken);
+            .FirstOrDefaultAsync(u => u.Username.ToLower() == inputLower 
+                                   || u.Email.ToLower() == inputLower
+                                   || (u.Phone != null && u.Phone == input), cancellationToken);
+
+        // If user not found, auto-link/create User if a Teacher exists with this email or phone
+        if (user == null)
+        {
+            var teacher = await _context.Teachers
+                .FirstOrDefaultAsync(t => (t.Email != null && t.Email.ToLower() == inputLower)
+                                       || (t.Phone != null && t.Phone == input), cancellationToken);
+            if (teacher != null && !string.IsNullOrWhiteSpace(teacher.Email))
+            {
+                var email = teacher.Email.Trim().ToLowerInvariant();
+                var pwd = !string.IsNullOrWhiteSpace(teacher.Phone) ? teacher.Phone.Trim() : "Teacher@123";
+                user = new User
+                {
+                    Username = email,
+                    Email = email,
+                    PasswordHash = _passwordHasher.HashPassword(pwd),
+                    FullNameKhmer = teacher.KhmerName,
+                    FullNameEnglish = string.IsNullOrWhiteSpace(teacher.EnglishName) ? teacher.KhmerName : teacher.EnglishName,
+                    Phone = teacher.Phone,
+                    Role = UserRoleType.Teacher,
+                    TeacherId = teacher.Id,
+                    IsActive = true
+                };
+                _context.Users.Add(user);
+                await _context.SaveChangesAsync(cancellationToken);
+                teacher.UserId = user.Id;
+                await _context.SaveChangesAsync(cancellationToken);
+            }
+        }
 
         if (user == null)
         {
@@ -59,7 +90,21 @@ public class AuthService
             return ApiResponse<LoginResponseDto>.Fail("ACCOUNT_LOCKED", $"Account is locked due to multiple failed login attempts. Please try again in {remaining} minute(s).");
         }
 
-        if (!_passwordHasher.VerifyPassword(request.Password, user.PasswordHash))
+        bool passwordMatches = _passwordHasher.VerifyPassword(request.Password, user.PasswordHash);
+        if (!passwordMatches && user.Role == UserRoleType.Teacher)
+        {
+            // Allow teacher's phone number or default password as fallback
+            var trimmedPass = request.Password.Trim();
+            if ((!string.IsNullOrWhiteSpace(user.Phone) && trimmedPass == user.Phone.Trim()) 
+                || trimmedPass == "Teacher@123")
+            {
+                passwordMatches = true;
+                user.PasswordHash = _passwordHasher.HashPassword(trimmedPass);
+                await _context.SaveChangesAsync(cancellationToken);
+            }
+        }
+
+        if (!passwordMatches)
         {
             user.AccessFailedCount++;
             if (user.AccessFailedCount >= 5)

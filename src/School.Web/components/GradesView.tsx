@@ -40,6 +40,57 @@ export function calculateHighSchoolGrade(percentage: number): {
   return { mention: 'F', mentionKhmer: 'ធ្លាក់ (Fail)', mentionEnglish: 'Grade F - Fail', color: 'bg-red-50 text-red-700 border-red-200' };
 }
 
+export function isSubjectApplicable(
+  className?: string,
+  gradeLevel?: string,
+  subjectCode?: string
+): boolean {
+  if (!subjectCode) return false;
+  const code = subjectCode.trim().toUpperCase();
+  const label = `${className || ''} ${gradeLevel || ''}`.toLowerCase();
+
+  const isUpperSecondary =
+    label.includes('10') ||
+    label.includes('11') ||
+    label.includes('12') ||
+    label.includes('១០') ||
+    label.includes('១១') ||
+    label.includes('១២');
+
+  const isLowerSecondary =
+    label.includes('7') ||
+    label.includes('8') ||
+    label.includes('9') ||
+    label.includes('៧') ||
+    label.includes('៨') ||
+    label.includes('៩');
+
+  // Lower secondary subjects (e.g. BIO09, CHEM09, PHYS09, MATH09, KHM09, etc.)
+  if (code.endsWith('09')) {
+    if (isUpperSecondary) return false;
+  }
+
+  // Upper secondary subjects (e.g. BIO12, CHEM12, PHYS12, MATH12, KHM12, etc.)
+  if (code.endsWith('12') && code !== 'PE712' && code !== 'ICT12') {
+    if (isLowerSecondary) return false;
+  }
+
+  // Upper secondary track checks (Science vs Social)
+  const isSocial = label.includes('soc') || label.includes('សង្គម');
+  const isScience =
+    label.includes('sci') ||
+    label.includes('វិទ្យាសាស្ត្រ') ||
+    (isUpperSecondary && !isSocial && (label.includes('11') || label.includes('12') || label.includes('១១') || label.includes('១២')));
+
+  if (isScience) {
+    if (code === 'GEO12' || code === 'CIV12' || code === 'ES12') return false;
+  } else if (isSocial) {
+    if (code === 'PHYS12' || code === 'CHEM12' || code === 'BIO12') return false;
+  }
+
+  return true;
+}
+
 export default function GradesView() {
   const { t, locale } = useLanguage();
   const [activeTab, setActiveTab] = useState<'grading' | 'transcript'>('grading');
@@ -85,14 +136,19 @@ export default function GradesView() {
         setAllSubjects(subjRes.data);
         if (subjRes.data.length > 0) setExtraSubjectId(subjRes.data[0].id);
       }
+      let initialClassId = 0;
       if (clsRes.success && clsRes.data) {
         setClasses(clsRes.data);
+        if (clsRes.data.length > 0) {
+          initialClassId = clsRes.data[0].id;
+          setSelectedClassId(initialClassId);
+        }
       }
       if (stRes.success && stRes.data && stRes.data.items.length > 0) {
         setStudents(stRes.data.items);
         setSelectedStudentId(stRes.data.items[0].id);
       }
-      await loadScoreSheet(0);
+      await loadScoreSheet(initialClassId);
       setLoading(false);
     }
     init();
@@ -220,7 +276,9 @@ export default function GradesView() {
     Object.entries(row.scores).forEach(([subIdStr, val]) => {
       if (val !== null && val !== undefined) {
         const subId = Number(subIdStr);
-        const subjFallback = sheetSubjects.find(s => s.subjectId === subId)?.maxScore ?? 100;
+        const subj = sheetSubjects.find(s => s.subjectId === subId);
+        if (subj && !isSubjectApplicable(row.className, row.gradeLevel, subj.code)) return;
+        const subjFallback = subj?.maxScore ?? 100;
         const maxVal = row.maxScores?.[subId] ?? subjFallback;
         total += val;
         totalMax += maxVal;
@@ -394,17 +452,16 @@ export default function GradesView() {
               <table className="w-full text-left text-xs text-slate-700 border-collapse">
                 <thead>
                   <tr className="bg-slate-900 text-white font-bold">
-                    <th className="sticky left-0 z-20 bg-slate-900 px-3 py-3.5 text-center border-r border-slate-700 w-10">
+                    <th className="sticky left-0 z-30 bg-slate-900 w-12 min-w-[48px] max-w-[48px] px-1 py-3.5 text-center border-r border-slate-700">
                       #
                     </th>
-                    <th className="sticky left-10 z-20 bg-slate-900 px-4 py-3.5 border-r border-slate-700 min-w-[200px]">
+                    <th className="sticky left-[48px] z-30 bg-slate-900 min-w-[220px] max-w-[260px] px-4 py-3.5 border-r border-slate-700 shadow-[2px_0_6px_-2px_rgba(0,0,0,0.4)]">
                       {locale === 'km' ? 'ឈ្មោះសិស្ស (Student Name)' : 'Student Name'}
                     </th>
                     {sheetSubjects.map(subj => (
                       <th
                         key={subj.subjectId}
                         className="px-2.5 py-3 text-center border-r border-slate-700 min-w-[115px]"
-                        title={subj.khmerName}
                       >
                         <div className="text-[10px] font-mono text-blue-300">{subj.code}</div>
                         <div className="font-bold text-white leading-tight mt-0.5 line-clamp-2">
@@ -447,21 +504,32 @@ export default function GradesView() {
                       const rowGrade = calculateHighSchoolGrade(stats.avg);
                       return (
                         <tr key={row.studentId} className="hover:bg-blue-50/30 transition-colors">
-                          <td className="sticky left-0 z-10 bg-white px-3 py-3 text-center font-mono font-bold text-slate-400 border-r border-slate-200">
+                          <td className="sticky left-0 z-20 bg-white w-12 min-w-[48px] max-w-[48px] px-1 py-3 text-center font-mono font-bold text-slate-400 border-r border-slate-200">
                             {idx + 1}
                           </td>
-                          <td className="sticky left-10 z-10 bg-white px-4 py-3 border-r border-slate-200">
-                            <div className="font-bold text-slate-900">{row.khmerName}</div>
+                          <td className="sticky left-[48px] z-20 bg-white min-w-[220px] max-w-[260px] px-4 py-3 border-r border-slate-200 shadow-[2px_0_6px_-2px_rgba(0,0,0,0.08)]">
+                            <div className="font-bold text-slate-900 truncate" title={row.khmerName}>{row.khmerName}</div>
                             <div className="flex items-center gap-1.5 mt-0.5 text-[10px]">
-                              <span className="font-mono font-semibold text-blue-600">{row.admissionNumber}</span>
+                              <span className="font-mono font-semibold text-blue-600 whitespace-nowrap">{row.admissionNumber}</span>
                               {row.className && (
-                                <span className="rounded bg-slate-100 px-1.5 py-0.2 font-bold text-slate-600">
+                                <span className="rounded bg-slate-100 px-1.5 py-0.5 font-bold text-slate-600 whitespace-nowrap truncate max-w-[140px]">
                                   {row.className}
                                 </span>
                               )}
                             </div>
                           </td>
                           {sheetSubjects.map(subj => {
+                            const isApp = isSubjectApplicable(row.className, row.gradeLevel, subj.code);
+                            if (!isApp) {
+                              return (
+                                <td
+                                  key={subj.subjectId}
+                                  className="px-2 py-2.5 text-center border-r border-slate-200 bg-slate-50/70 select-none"
+                                >
+                                  <span className="text-slate-300 font-bold text-sm">—</span>
+                                </td>
+                              );
+                            }
                             const cellMax = row.maxScores?.[subj.subjectId] ?? subj.maxScore ?? 100;
                             const val = row.scores[subj.subjectId];
                             const hasScore = val !== null && val !== undefined;
@@ -479,7 +547,7 @@ export default function GradesView() {
                                     min="0"
                                     max={cellMax}
                                     step="0.5"
-                                    placeholder={`/${cellMax}`}
+                                    placeholder="—"
                                     value={hasScore ? val : ''}
                                     onChange={e => handleCellChange(row.studentId, subj.subjectId, e.target.value, cellMax)}
                                     className={`w-16 rounded-lg border px-2 py-1.5 text-center text-xs font-bold focus:border-blue-500 focus:outline-none ${
