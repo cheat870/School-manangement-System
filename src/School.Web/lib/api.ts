@@ -20,7 +20,7 @@ import {
   UserRole
 } from './types';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api/v1';
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'https://school-api-jpx1.onrender.com/api/v1';
 
 interface ApiResult<T> {
   success: boolean;
