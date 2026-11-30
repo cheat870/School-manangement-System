@@ -11,11 +11,13 @@ public class TeacherService
 {
     private readonly IApplicationDbContext _context;
     private readonly IAuditService _auditService;
+    private readonly IPasswordHasher _passwordHasher;
 
-    public TeacherService(IApplicationDbContext context, IAuditService auditService)
+    public TeacherService(IApplicationDbContext context, IAuditService auditService, IPasswordHasher passwordHasher)
     {
         _context = context;
         _auditService = auditService;
+        _passwordHasher = passwordHasher;
     }
 
     public async Task<ApiResponse<List<TeacherDto>>> GetTeachersAsync(string? search = null, TeacherStatus? status = null, CancellationToken cancellationToken = default)
@@ -101,6 +103,41 @@ public class TeacherService
         _context.Teachers.Add(teacher);
         await _context.SaveChangesAsync(cancellationToken);
 
+        // Auto-create User account for Teacher if Email is provided
+        if (!string.IsNullOrWhiteSpace(teacher.Email))
+        {
+            var emailLower = teacher.Email.ToLowerInvariant();
+            var existingUser = await _context.Users.FirstOrDefaultAsync(u => u.Email.ToLower() == emailLower || u.Username.ToLower() == emailLower, cancellationToken);
+            if (existingUser == null)
+            {
+                var password = string.IsNullOrWhiteSpace(request.Password) ? "Teacher@123" : request.Password.Trim();
+                var user = new User
+                {
+                    Username = emailLower,
+                    Email = emailLower,
+                    PasswordHash = _passwordHasher.HashPassword(password),
+                    FullNameKhmer = teacher.KhmerName,
+                    FullNameEnglish = string.IsNullOrWhiteSpace(teacher.EnglishName) ? teacher.KhmerName : teacher.EnglishName,
+                    Phone = teacher.Phone,
+                    Role = UserRoleType.Teacher,
+                    TeacherId = teacher.Id,
+                    IsActive = true
+                };
+                _context.Users.Add(user);
+                await _context.SaveChangesAsync(cancellationToken);
+
+                teacher.UserId = user.Id;
+                await _context.SaveChangesAsync(cancellationToken);
+            }
+            else
+            {
+                existingUser.TeacherId = teacher.Id;
+                existingUser.Role = UserRoleType.Teacher;
+                teacher.UserId = existingUser.Id;
+                await _context.SaveChangesAsync(cancellationToken);
+            }
+        }
+
         await _auditService.LogAsync("Create", "Teacher", teacher.Id.ToString(), $"Registered teacher {teacher.KhmerName} ({teacher.EmployeeNumber}).", cancellationToken);
 
         return await GetTeacherByIdAsync(teacher.Id, cancellationToken);
@@ -150,6 +187,15 @@ public class TeacherService
             c.HomeroomTeacherId = null;
         }
 
+        if (teacher.UserId.HasValue)
+        {
+            var linkedUser = await _context.Users.FirstOrDefaultAsync(u => u.Id == teacher.UserId.Value, cancellationToken);
+            if (linkedUser != null)
+            {
+                _context.Users.Remove(linkedUser);
+            }
+        }
+
         _context.Teachers.Remove(teacher);
         await _context.SaveChangesAsync(cancellationToken);
 
@@ -181,7 +227,8 @@ public class TeacherService
             HireDate = teacher.HireDate,
             AssignedClasses = classes,
             AssignedSubjects = subjects,
-            ActiveWorkloadHours = workload
+            ActiveWorkloadHours = workload,
+            HasUserAccount = teacher.UserId.HasValue
         };
     }
 }

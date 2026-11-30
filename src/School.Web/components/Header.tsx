@@ -62,7 +62,9 @@ export default function Header({ onOpenMobile, title }: HeaderProps) {
           <Shield className="h-4 w-4 text-blue-600" />
           <span className="text-slate-500 font-medium">Role:</span>
           <span className="font-bold text-blue-700">
-            {locale === 'km' ? 'អ្នកគ្រប់គ្រងប្រព័ន្ធ' : 'SuperAdmin'}
+            {user?.role === 'Teacher' 
+              ? (locale === 'km' ? 'លោកគ្រូ / អ្នកគ្រូ' : 'Teacher')
+              : (locale === 'km' ? 'អ្នកគ្រប់គ្រងប្រព័ន្ធ' : 'SuperAdmin')}
           </span>
         </div>
 

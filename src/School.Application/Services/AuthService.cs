@@ -31,9 +31,17 @@ public class AuthService
 
     public async Task<ApiResponse<LoginResponseDto>> LoginAsync(LoginRequestDto request, CancellationToken cancellationToken = default)
     {
+        var input = request.Username?.Trim();
+        if (string.IsNullOrWhiteSpace(input) || string.IsNullOrWhiteSpace(request.Password))
+        {
+            return ApiResponse<LoginResponseDto>.Fail("INVALID_CREDENTIALS", "Username or email and password are required.");
+        }
+
+        var inputLower = input.ToLowerInvariant();
         var user = await _context.Users
             .Include(u => u.RefreshTokens)
-            .FirstOrDefaultAsync(u => u.Username == request.Username, cancellationToken);
+            .Include(u => u.Teacher)
+            .FirstOrDefaultAsync(u => u.Username.ToLower() == inputLower || u.Email.ToLower() == inputLower, cancellationToken);
 
         if (user == null)
         {

@@ -15,6 +15,7 @@ import AttendanceView from '@/components/AttendanceView';
 import GradesView from '@/components/GradesView';
 import AnnouncementsView from '@/components/AnnouncementsView';
 import ReportsView from '@/components/ReportsView';
+import TeacherPortalView from '@/components/TeacherPortalView';
 import { Sparkles, Globe, Lock, User as UserIcon, ArrowRight, ShieldCheck } from 'lucide-react';
 
 export default function Home() {
@@ -102,7 +103,7 @@ export default function Home() {
             <form onSubmit={handleLoginSubmit} className="mt-6 space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-400 mb-1.5">
-                  {locale === 'km' ? 'ឈ្មោះគណនី (Username)' : 'Username'}
+                  {locale === 'km' ? 'ឈ្មោះគណនី ឬ Gmail (Username / Gmail)' : 'Username or Gmail'}
                 </label>
                 <div className="relative">
                   <UserIcon className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
@@ -112,7 +113,7 @@ export default function Home() {
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     className="w-full rounded-xl border border-slate-800 bg-slate-950/80 py-2.5 pl-10 pr-4 text-sm text-white placeholder-slate-600 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                    placeholder="admin"
+                    placeholder={locale === 'km' ? 'admin ឬ teacher@gmail.com' : 'admin or teacher@gmail.com'}
                   />
                 </div>
               </div>
@@ -144,10 +145,10 @@ export default function Home() {
               </button>
             </form>
 
-            {/* Admin Credentials */}
-            <div className="mt-6 border-t border-slate-800 pt-5">
-              <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block text-center mb-2.5">
-                {locale === 'km' ? 'គណនីគ្រប់គ្រងប្រព័ន្ធ (System Admin):' : 'System Administrator Account:'}
+            {/* Credentials Info */}
+            <div className="mt-6 border-t border-slate-800 pt-5 space-y-3">
+              <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block text-center mb-1">
+                {locale === 'km' ? 'ជម្រើសនៃការចូលប្រើប្រាស់ (Login Accounts):' : 'Available Login Portals:'}
               </span>
               <button
                 type="button"
@@ -155,11 +156,23 @@ export default function Home() {
                 className="w-full rounded-xl bg-slate-800/80 p-3 text-left hover:bg-slate-800 border border-slate-700/60 text-slate-300 transition-all flex items-center justify-between"
               >
                 <div>
-                  <div className="font-bold text-blue-400">SuperAdmin (អ្នកគ្រប់គ្រងទូទៅ)</div>
+                  <div className="font-bold text-blue-400">SuperAdmin (អ្នកគ្រប់គ្រងប្រព័ន្ធ)</div>
                   <div className="text-[11px] text-slate-400">admin / Admin@123</div>
                 </div>
-                <span className="text-xs text-blue-400 font-semibold">{locale === 'km' ? 'បំពេញស្វ័យប្រវត្តិ ➔' : 'Auto-fill ➔'}</span>
+                <span className="text-xs text-blue-400 font-semibold">{locale === 'km' ? 'បំពេញ Admin ➔' : 'Fill Admin ➔'}</span>
               </button>
+
+              <div className="rounded-xl bg-slate-900/60 p-3 border border-slate-800 text-xs text-slate-400">
+                <div className="font-semibold text-emerald-400 flex items-center gap-1.5 mb-1">
+                  <span>🎓</span>
+                  <span>{locale === 'km' ? 'សម្រាប់លោកគ្រូ-អ្នកគ្រូ (Teacher Portal)' : 'For Teachers (Teacher Portal)'}</span>
+                </div>
+                <p className="text-[11px] text-slate-500 leading-relaxed">
+                  {locale === 'km'
+                    ? 'សូមបញ្ចូល Gmail និង Password ដែលអ្នកគ្រប់គ្រងបានបង្កើតជូន ដើម្បីចូលកាន់ទំព័រគ្រូ។'
+                    : 'Please enter your registered Gmail and Password to access your teacher portal.'}
+                </p>
+              </div>
             </div>
           </div>
         </div>
@@ -167,14 +180,16 @@ export default function Home() {
     );
   }
 
+  const isTeacher = user?.role === 'Teacher';
+
   // MAIN LOGGED-IN PORTAL
   const getTabTitle = () => {
     switch (currentTab) {
-      case 'dashboard': return t.dashboard;
+      case 'dashboard': return isTeacher ? (locale === 'km' ? 'ទំព័រដើមលោកគ្រូ-អ្នកគ្រូ' : 'Teacher Portal') : t.dashboard;
       case 'students': return t.students;
       case 'teachers': return t.teachers;
       case 'academics': return t.academics;
-      case 'schedule': return t.scheduleBuildings;
+      case 'schedule': return isTeacher ? (locale === 'km' ? 'កាលវិភាគបង្រៀន' : 'Teaching Timetable') : t.scheduleBuildings;
       case 'registration': return t.courseRegistration;
       case 'attendance': return t.attendance;
       case 'grades': return t.grades;
@@ -202,7 +217,7 @@ export default function Home() {
         />
 
         <main className="flex-1 p-6 sm:p-8 max-w-7xl w-full mx-auto">
-          {currentTab === 'dashboard' && <DashboardView />}
+          {currentTab === 'dashboard' && (isTeacher ? <TeacherPortalView onNavigate={setCurrentTab} /> : <DashboardView />)}
           {currentTab === 'students' && <StudentsView />}
           {currentTab === 'teachers' && <TeachersView />}
           {currentTab === 'academics' && <AcademicsView />}

@@ -19,6 +19,7 @@ export default function TeachersView() {
     khmerName: '',
     englishName: '',
     email: '',
+    password: '',
     phone: '',
     department: 'ក្រុមបច្ចេកទេសគណិតវិទ្យា',
     specialization: 'គណិតវិទ្យាថ្នាក់ទី៧-១២'
@@ -41,7 +42,7 @@ export default function TeachersView() {
 
   const showNotice = (type: 'success' | 'error', text: string) => {
     setFeedback({ type, text });
-    setTimeout(() => setFeedback(null), 4000);
+    setTimeout(() => setFeedback(null), 6000);
   };
 
   const openAddModal = () => {
@@ -50,6 +51,7 @@ export default function TeachersView() {
       khmerName: '',
       englishName: '',
       email: '',
+      password: '',
       phone: '',
       department: 'ក្រុមបច្ចេកទេសគណិតវិទ្យា',
       specialization: 'គណិតវិទ្យាថ្នាក់ទី៧-១២'
@@ -63,6 +65,7 @@ export default function TeachersView() {
       khmerName: teacher.khmerName,
       englishName: teacher.englishName || '',
       email: teacher.email || '',
+      password: '',
       phone: teacher.phone || '',
       department: teacher.department || '',
       specialization: teacher.specialization || ''
@@ -88,7 +91,9 @@ export default function TeachersView() {
         'success',
         editingTeacher
           ? (locale === 'km' ? 'បានកែប្រែព័ត៌មានគ្រូបង្រៀនក្នុងមូលដ្ឋានទិន្នន័យ!' : 'Teacher updated in database!')
-          : (locale === 'km' ? 'បានរក្សាទុកគ្រូបង្រៀនថ្មីចូលមូលដ្ឋានទិន្នន័យ!' : 'Teacher saved to database!')
+          : (locale === 'km' 
+              ? `បានបន្ថែមគ្រូជោគជ័យ! Gmail Login: ${formData.email || '(គ្មាន)'} | Pass: ${formData.password || 'Teacher@123'}`
+              : `Teacher created! Gmail: ${formData.email || '(none)'} | Pass: ${formData.password || 'Teacher@123'}`)
       );
     } else {
       showNotice('error', res.error?.message || 'Failed to save teacher to database');
@@ -202,6 +207,12 @@ export default function TeachersView() {
 
             <div className="mt-5 space-y-2 border-t border-slate-100 pt-4 text-xs text-slate-600">
               <div className="flex items-center justify-between">
+                <span className="text-slate-400 font-medium">Gmail Login:</span>
+                <span className="font-mono font-bold text-blue-700 bg-blue-50 border border-blue-200/60 px-2 py-0.5 rounded-md text-[11px]">
+                  {teacher.email || '—'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
                 <span className="text-slate-400 font-medium">{t.department}:</span>
                 <span className="font-semibold text-slate-800">{teacher.department || '—'}</span>
               </div>
@@ -297,26 +308,65 @@ export default function TeachersView() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Email</label>
-                  <input
-                    type="email"
-                    placeholder="teacher@school.gov.kh"
-                    value={formData.email}
-                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
-                  />
+              {/* Teacher Portal Login Section */}
+              <div className="rounded-xl bg-gradient-to-r from-blue-50 to-indigo-50 p-4 border border-blue-200/70 space-y-3">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-blue-600 text-white text-xs font-bold">
+                    🔑
+                  </span>
+                  <div>
+                    <div className="text-xs font-bold text-blue-900">
+                      {locale === 'km' ? 'គណនីសម្រាប់គ្រូ Login ចូល Webpage (Teacher Account)' : 'Teacher Portal Login Credentials'}
+                    </div>
+                    <div className="text-[11px] text-blue-700">
+                      {locale === 'km'
+                        ? 'គ្រូអាចប្រើប្រាស់ Gmail និង Password នេះដើម្បី Login ចូលទំព័រគ្រូបានដោយផ្ទាល់'
+                        : 'Teacher will use this Gmail and Password to sign in to their dedicated portal.'}
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">{t.specialization}</label>
-                  <input
-                    type="text"
-                    value={formData.specialization}
-                    onChange={(e) => setFormData({ ...formData, specialization: e.target.value })}
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
-                  />
+
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      {locale === 'km' ? 'Gmail / អ៊ីមែលគ្រូ' : 'Gmail / Email'} <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      placeholder="e.g. socheat@gmail.com"
+                      value={formData.email}
+                      onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      {locale === 'km' ? 'លេខសម្ងាត់ (Password)' : 'Password'} <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required={!editingTeacher}
+                      placeholder="Teacher@123"
+                      value={formData.password}
+                      onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none font-mono"
+                    />
+                    {!editingTeacher && (
+                      <span className="text-[10px] text-slate-500 mt-1 block">Default: Teacher@123</span>
+                    )}
+                  </div>
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">{t.specialization}</label>
+                <input
+                  type="text"
+                  value={formData.specialization}
+                  onChange={(e) => setFormData({ ...formData, specialization: e.target.value })}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                />
               </div>
 
               <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">

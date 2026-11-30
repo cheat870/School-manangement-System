@@ -318,7 +318,7 @@ export const api = {
     return res;
   },
 
-  async createTeacher(data: Partial<Teacher>): Promise<ApiResult<Teacher>> {
+  async createTeacher(data: Partial<Teacher> & { password?: string }): Promise<ApiResult<Teacher>> {
     const res = await apiFetch<any>('/teachers', {
       method: 'POST',
       body: JSON.stringify({
@@ -326,6 +326,7 @@ export const api = {
         khmerName: data.khmerName || '',
         englishName: data.englishName || null,
         email: data.email || null,
+        password: data.password || null,
         phone: data.phone || null,
         department: data.department || null,
         specialization: data.specialization || null,
@@ -338,13 +339,14 @@ export const api = {
     return res;
   },
 
-  async updateTeacher(id: number, data: Partial<Teacher>): Promise<ApiResult<Teacher>> {
+  async updateTeacher(id: number, data: Partial<Teacher> & { password?: string }): Promise<ApiResult<Teacher>> {
     const res = await apiFetch<any>(`/teachers/${id}`, {
       method: 'PUT',
       body: JSON.stringify({
         khmerName: data.khmerName || '',
         englishName: data.englishName || null,
         email: data.email || null,
+        password: data.password || null,
         phone: data.phone || null,
         department: data.department || null,
         specialization: data.specialization || null,

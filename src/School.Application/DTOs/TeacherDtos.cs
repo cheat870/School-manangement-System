@@ -18,6 +18,7 @@ public class TeacherDto
     public List<string> AssignedClasses { get; set; } = new();
     public List<string> AssignedSubjects { get; set; } = new();
     public int ActiveWorkloadHours { get; set; }
+    public bool HasUserAccount { get; set; }
 }
 
 public class CreateTeacherDto
@@ -26,6 +27,7 @@ public class CreateTeacherDto
     public string KhmerName { get; set; } = string.Empty;
     public string? EnglishName { get; set; }
     public string? Email { get; set; }
+    public string? Password { get; set; }
     public string? Phone { get; set; }
     public string? Department { get; set; }
     public string? Specialization { get; set; }
@@ -37,6 +39,7 @@ public class UpdateTeacherDto
     public string KhmerName { get; set; } = string.Empty;
     public string? EnglishName { get; set; }
     public string? Email { get; set; }
+    public string? Password { get; set; }
     public string? Phone { get; set; }
     public string? Department { get; set; }
     public string? Specialization { get; set; }

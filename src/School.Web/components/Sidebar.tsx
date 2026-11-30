@@ -29,18 +29,29 @@ export default function Sidebar({ currentTab, onSelectTab, isMobileOpen, onClose
   const { t, locale } = useLanguage();
   const { user, logout } = useAuth();
 
-  const navItems = [
-    { id: 'dashboard', label: t.dashboard, icon: LayoutDashboard },
-    { id: 'students', label: t.students, icon: Users },
-    { id: 'teachers', label: t.teachers, icon: GraduationCap },
-    { id: 'academics', label: t.academics, icon: BookOpen },
-    { id: 'schedule', label: t.scheduleBuildings, icon: CalendarDays },
-    { id: 'registration', label: t.courseRegistration, icon: ClipboardList },
-    { id: 'attendance', label: t.attendance, icon: CalendarCheck },
-    { id: 'grades', label: t.grades, icon: Award },
-    { id: 'announcements', label: t.announcements, icon: Megaphone },
-    { id: 'reports', label: t.reports, icon: FileSpreadsheet },
-  ];
+  const isTeacher = user?.role === 'Teacher';
+
+  const navItems = isTeacher
+    ? [
+        { id: 'dashboard', label: locale === 'km' ? 'ទំព័រដើមគ្រូ' : 'Teacher Dashboard', icon: LayoutDashboard },
+        { id: 'schedule', label: locale === 'km' ? 'កាលវិភាគបង្រៀន' : 'Teaching Schedule', icon: CalendarDays },
+        { id: 'attendance', label: t.attendance, icon: CalendarCheck },
+        { id: 'grades', label: t.grades, icon: Award },
+        { id: 'students', label: locale === 'km' ? 'បញ្ជីសិស្ស' : 'Students', icon: Users },
+        { id: 'announcements', label: t.announcements, icon: Megaphone },
+      ]
+    : [
+        { id: 'dashboard', label: t.dashboard, icon: LayoutDashboard },
+        { id: 'students', label: t.students, icon: Users },
+        { id: 'teachers', label: t.teachers, icon: GraduationCap },
+        { id: 'academics', label: t.academics, icon: BookOpen },
+        { id: 'schedule', label: t.scheduleBuildings, icon: CalendarDays },
+        { id: 'registration', label: t.courseRegistration, icon: ClipboardList },
+        { id: 'attendance', label: t.attendance, icon: CalendarCheck },
+        { id: 'grades', label: t.grades, icon: Award },
+        { id: 'announcements', label: t.announcements, icon: Megaphone },
+        { id: 'reports', label: t.reports, icon: FileSpreadsheet },
+      ];
 
   return (
     <>
@@ -84,7 +95,7 @@ export default function Sidebar({ currentTab, onSelectTab, isMobileOpen, onClose
                   {locale === 'km' ? user.fullNameKhmer : user.fullNameEnglish}
                 </div>
                 <div className="inline-flex items-center rounded-full bg-blue-500/10 px-2 py-0.5 text-xs font-medium text-blue-400 border border-blue-500/20">
-                  {user.role}
+                  {user.role === 'Teacher' ? (locale === 'km' ? 'លោកគ្រូ-អ្នកគ្រូ' : 'Teacher') : user.role}
                 </div>
               </div>
             </div>
