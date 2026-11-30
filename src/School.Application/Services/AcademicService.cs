@@ -618,6 +618,22 @@ public class AcademicService
             return ApiResponse<TimetableDto>.Fail("SLOT_OCCUPIED", "ថ្នាក់នេះមានម៉ោងសិក្សានៅពេលនេះរួចហើយ! សូមចុចកែប្រែប្រអប់ដែលមានស្រាប់។");
         }
 
+        // Prevent single teacher from teaching 2 classes simultaneously
+        var teacherConflict = await _context.Timetables
+            .Include(t => t.Class)
+            .Include(t => t.Teacher)
+            .FirstOrDefaultAsync(
+                t => t.TeacherId == request.TeacherId &&
+                     t.DayOfWeek == request.DayOfWeek &&
+                     t.StartTime == request.StartTime,
+                cancellationToken);
+        if (teacherConflict != null)
+        {
+            var tName = teacherConflict.Teacher?.KhmerName ?? "លោកគ្រូ/អ្នកគ្រូ";
+            var cName = teacherConflict.Class?.Name ?? "ថ្នាក់ផ្សេង";
+            return ApiResponse<TimetableDto>.Fail("TEACHER_BUSY", $"{tName} មានម៉ោងបង្រៀននៅ {cName} ក្នុងពេលនេះរួចហើយ! មិនអាចបង្រៀនជាន់ម៉ោងគ្នាបានទេ។");
+        }
+
         var slot = new Timetable
         {
             ClassId = request.ClassId,
@@ -644,6 +660,24 @@ public class AcademicService
         var oldDay = slot.DayOfWeek;
         var oldStart = slot.StartTime;
         var oldEnd = slot.EndTime;
+
+        // Prevent teacher overlap across different classes
+        var teacherConflict = await _context.Timetables
+            .Include(t => t.Class)
+            .Include(t => t.Teacher)
+            .FirstOrDefaultAsync(
+                t => t.Id != id &&
+                     t.ClassId != slot.ClassId &&
+                     t.TeacherId == request.TeacherId &&
+                     t.DayOfWeek == request.DayOfWeek &&
+                     t.StartTime == request.StartTime,
+                cancellationToken);
+        if (teacherConflict != null)
+        {
+            var tName = teacherConflict.Teacher?.KhmerName ?? "លោកគ្រូ/អ្នកគ្រូ";
+            var cName = teacherConflict.Class?.Name ?? "ថ្នាក់ផ្សេង";
+            return ApiResponse<TimetableDto>.Fail("TEACHER_BUSY", $"{tName} មានម៉ោងបង្រៀននៅ {cName} ក្នុងពេលនេះរួចហើយ! មិនអាចបង្រៀនជាន់ម៉ោងគ្នាបានទេ។");
+        }
 
         // If moved into an occupied slot of the same class, swap the two slots cleanly
         var targetConflict = await _context.Timetables.FirstOrDefaultAsync(
