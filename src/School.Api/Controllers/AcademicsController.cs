@@ -19,6 +19,7 @@ public class AcademicsController : ControllerBase
     }
 
     [HttpGet("years")]
+    [HttpGet("academic-years")]
     public async Task<ActionResult<ApiResponse<List<AcademicYearDto>>>> GetAcademicYears(CancellationToken cancellationToken)
     {
         var result = await _academicService.GetAcademicYearsAsync(cancellationToken);
@@ -95,6 +96,13 @@ public class AcademicsController : ControllerBase
 
     [HttpGet("classes/{classId:long}/timetable")]
     public async Task<ActionResult<ApiResponse<List<TimetableDto>>>> GetTimetable(long classId, CancellationToken cancellationToken)
+    {
+        var result = await _academicService.GetTimetableAsync(classId, cancellationToken);
+        return Ok(result);
+    }
+
+    [HttpGet("timetables")]
+    public async Task<ActionResult<ApiResponse<List<TimetableDto>>>> GetTimetablesByQuery([FromQuery] long classId, CancellationToken cancellationToken)
     {
         var result = await _academicService.GetTimetableAsync(classId, cancellationToken);
         return Ok(result);

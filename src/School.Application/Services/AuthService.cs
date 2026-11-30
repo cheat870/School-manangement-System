@@ -271,7 +271,7 @@ public class AuthService
             .ThenInclude(rp => rp.Permission)
             .FirstOrDefaultAsync(r => r.Name == role.ToString(), cancellationToken);
 
-        if (roleEntity != null)
+        if (roleEntity != null && roleEntity.RolePermissions.Any())
         {
             return roleEntity.RolePermissions.Select(rp => rp.Permission.Code).ToList();
         }

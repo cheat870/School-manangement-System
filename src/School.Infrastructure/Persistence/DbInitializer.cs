@@ -12,7 +12,7 @@ public static class DbInitializer
         // Check if database already initialized
         if (await context.Users.AnyAsync())
         {
-            await EnsureSupplementalSecondaryDataAsync(context);
+            await EnsureSupplementalSecondaryDataAsync(context, passwordHasher);
             return;
         }
 
@@ -69,6 +69,22 @@ public static class DbInitializer
         {
             context.RolePermissions.Add(new RolePermission { RoleId = roles[UserRoleType.SuperAdmin.ToString()].Id, PermissionId = p.Id });
             context.RolePermissions.Add(new RolePermission { RoleId = roles[UserRoleType.SchoolAdmin.ToString()].Id, PermissionId = p.Id });
+        }
+
+        // Map teacher-specific permissions to Teacher role
+        var teacherPermCodes = new HashSet<string>
+        {
+            "students.view",
+            "attendance.view",
+            "attendance.mark",
+            "grades.view",
+            "grades.entry",
+            "academics.view",
+            "announcements.manage"
+        };
+        foreach (var p in permissions.Where(x => teacherPermCodes.Contains(x.Code)))
+        {
+            context.RolePermissions.Add(new RolePermission { RoleId = roles[UserRoleType.Teacher.ToString()].Id, PermissionId = p.Id });
         }
         await context.SaveChangesAsync();
 
@@ -165,7 +181,7 @@ public static class DbInitializer
         });
         await context.SaveChangesAsync();
 
-        await EnsureSupplementalSecondaryDataAsync(context);
+        await EnsureSupplementalSecondaryDataAsync(context, passwordHasher);
     }
 
     public static async Task PurgeSampleDataAsync(ApplicationDbContext context)
@@ -299,14 +315,107 @@ public static class DbInitializer
         }
     }
 
-    public static async Task EnsureSupplementalSecondaryDataAsync(ApplicationDbContext context)
+    public static async Task EnsureSupplementalSecondaryDataAsync(ApplicationDbContext context, IPasswordHasher passwordHasher)
     {
-        // 1. Purge all demo/sample data so user can input their own data from scratch
-        await PurgeSampleDataAsync(context);
-
         var academicYear = await context.AcademicYears.FirstOrDefaultAsync(y => y.IsActive)
             ?? await context.AcademicYears.FirstOrDefaultAsync();
-        if (academicYear == null) return;
+
+        if (academicYear == null)
+        {
+            academicYear = new AcademicYear
+            {
+                Name = "2025-2026",
+                StartDate = new DateTime(2025, 10, 1, 0, 0, 0, DateTimeKind.Utc),
+                EndDate = new DateTime(2026, 8, 31, 0, 0, 0, DateTimeKind.Utc),
+                IsActive = true
+            };
+            context.AcademicYears.Add(academicYear);
+            await context.SaveChangesAsync();
+        }
+
+        // 1. Ensure standard secondary classes exist if none exist
+        if (!await context.SchoolClasses.AnyAsync())
+        {
+            var defaultClasses = new List<SchoolClass>
+            {
+                new SchoolClass { Name = "ថ្នាក់ទី ៧A", GradeLevel = "ថ្នាក់ទី៧ (Grade 7)", AcademicYearId = academicYear.Id, RoomNumber = "A-101", Capacity = 45 },
+                new SchoolClass { Name = "ថ្នាក់ទី ៨A", GradeLevel = "ថ្នាក់ទី៨ (Grade 8)", AcademicYearId = academicYear.Id, RoomNumber = "A-102", Capacity = 45 },
+                new SchoolClass { Name = "ថ្នាក់ទី ៩A", GradeLevel = "ថ្នាក់ទី៩ (Grade 9)", AcademicYearId = academicYear.Id, RoomNumber = "A-103", Capacity = 45 },
+                new SchoolClass { Name = "ថ្នាក់ទី ១០A", GradeLevel = "ថ្នាក់ទី១០ (Grade 10)", AcademicYearId = academicYear.Id, RoomNumber = "B-201", Capacity = 45 },
+                new SchoolClass { Name = "ថ្នាក់ទី ១១ វិទ្យាសាស្ត្រ (11Sc-A)", GradeLevel = "ថ្នាក់ទី១១ វិទ្យាសាស្ត្រ", AcademicYearId = academicYear.Id, RoomNumber = "B-202", Capacity = 40 },
+                new SchoolClass { Name = "ថ្នាក់ទី ១១ សង្គម (11Soc-A)", GradeLevel = "ថ្នាក់ទី១១ សង្គម", AcademicYearId = academicYear.Id, RoomNumber = "B-203", Capacity = 40 },
+                new SchoolClass { Name = "ថ្នាក់ទី ១២ វិទ្យាសាស្ត្រ (12Sc-A)", GradeLevel = "ថ្នាក់ទី១២ វិទ្យាសាស្ត្រ", AcademicYearId = academicYear.Id, RoomNumber = "C-301", Capacity = 40 },
+                new SchoolClass { Name = "ថ្នាក់ទី ១២ សង្គម (12Soc-A)", GradeLevel = "ថ្នាក់ទី១២ សង្គម", AcademicYearId = academicYear.Id, RoomNumber = "C-302", Capacity = 40 },
+            };
+            context.SchoolClasses.AddRange(defaultClasses);
+            await context.SaveChangesAsync();
+        }
+
+        // 2. Ensure Teacher role permissions exist
+        var teacherRole = await context.Roles
+            .Include(r => r.RolePermissions)
+            .FirstOrDefaultAsync(r => r.Name == UserRoleType.Teacher.ToString());
+        if (teacherRole != null && !teacherRole.RolePermissions.Any())
+        {
+            var teacherPermCodes = new HashSet<string>
+            {
+                "students.view",
+                "attendance.view",
+                "attendance.mark",
+                "grades.view",
+                "grades.entry",
+                "academics.view",
+                "announcements.manage"
+            };
+            var permissions = await context.Permissions
+                .Where(p => teacherPermCodes.Contains(p.Code))
+                .ToListAsync();
+            foreach (var p in permissions)
+            {
+                context.RolePermissions.Add(new RolePermission { RoleId = teacherRole.Id, PermissionId = p.Id });
+            }
+            await context.SaveChangesAsync();
+        }
+
+        // 3. Ensure default Teacher exists if none exist
+        if (!await context.Teachers.AnyAsync())
+        {
+            var defaultTeacher = new Teacher
+            {
+                EmployeeNumber = "TEA-2026-0001",
+                KhmerName = "សុភាព សុជាតិ",
+                EnglishName = "SOPHEAP SOCHEAT",
+                Email = "sopheapsocheat4@gmail.com",
+                Phone = "0973262369",
+                Department = "គណិតវិទ្យា",
+                Specialization = "គណិតវិទ្យាថ្នាក់ទី៧-១២",
+                HireDate = DateTime.UtcNow,
+                Status = TeacherStatus.Active
+            };
+            context.Teachers.Add(defaultTeacher);
+            await context.SaveChangesAsync();
+
+            var teacherUser = await context.Users.FirstOrDefaultAsync(u => u.Email == "sopheapsocheat4@gmail.com" || u.Username == "sopheapsocheat4@gmail.com");
+            if (teacherUser == null)
+            {
+                teacherUser = new User
+                {
+                    Username = "sopheapsocheat4@gmail.com",
+                    Email = "sopheapsocheat4@gmail.com",
+                    PasswordHash = passwordHasher.HashPassword("0973262369"),
+                    FullNameKhmer = "សុភាព សុជាតិ",
+                    FullNameEnglish = "SOPHEAP SOCHEAT",
+                    Phone = "0973262369",
+                    Role = UserRoleType.Teacher,
+                    TeacherId = defaultTeacher.Id,
+                    IsActive = true
+                };
+                context.Users.Add(teacherUser);
+                await context.SaveChangesAsync();
+            }
+            defaultTeacher.UserId = teacherUser.Id;
+            await context.SaveChangesAsync();
+        }
 
         // 2. Ensure complete Grades 7-12 Individual Curriculum Subjects exist for selection
         var desiredSubjects = new List<(string Code, string Khmer, string English, int Credits)>

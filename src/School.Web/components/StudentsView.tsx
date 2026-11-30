@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useRef } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
+import { useAuth } from '@/context/AuthContext';
 import { api } from '@/lib/api';
 import { Student, SchoolClass } from '@/lib/types';
 import {
@@ -26,6 +27,8 @@ import {
 
 export default function StudentsView() {
   const { t, locale } = useLanguage();
+  const { user } = useAuth();
+  const canManageStudents = user?.role !== 'Teacher';
   const [students, setStudents] = useState<Student[]>([]);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [search, setSearch] = useState('');
@@ -320,13 +323,15 @@ export default function StudentsView() {
           />
         </div>
 
-        <button
-          onClick={openAddModal}
-          className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-600/20 hover:bg-blue-700 transition-all active:scale-95"
-        >
-          <Plus className="h-4 w-4" />
-          <span>{locale === 'km' ? 'ចុះឈ្មោះសិស្សថ្មី' : 'Enroll New Student'}</span>
-        </button>
+        {canManageStudents && (
+          <button
+            onClick={openAddModal}
+            className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-600/20 hover:bg-blue-700 transition-all active:scale-95"
+          >
+            <Plus className="h-4 w-4" />
+            <span>{locale === 'km' ? 'ចុះឈ្មោះសិស្សថ្មី' : 'Enroll New Student'}</span>
+          </button>
+        )}
       </div>
 
       {/* Secondary Level Filter Tabs: អនុវិទ្យាល័យ (៧-៩) & វិទ្យាល័យ (១០-១២) ជាមួយទី១២ វិទ្យាសាស្ត្រ / សង្គម */}
@@ -488,20 +493,24 @@ export default function StudentsView() {
                           <Eye className="h-3.5 w-3.5 text-blue-600" />
                           <span>{t.view}</span>
                         </button>
-                        <button
-                          onClick={() => openEditModal(student)}
-                          className="inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-blue-50/70 px-2.5 py-1.5 text-xs font-bold text-blue-700 shadow-sm hover:bg-blue-100 transition-all"
-                          title={locale === 'km' ? 'កែប្រែ' : 'Edit'}
-                        >
-                          <Edit2 className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          onClick={() => handleDeleteStudent(student)}
-                          className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50/70 px-2.5 py-1.5 text-xs font-bold text-rose-700 shadow-sm hover:bg-rose-100 transition-all"
-                          title={locale === 'km' ? 'លុប' : 'Delete'}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        {canManageStudents && (
+                          <>
+                            <button
+                              onClick={() => openEditModal(student)}
+                              className="inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-blue-50/70 px-2.5 py-1.5 text-xs font-bold text-blue-700 shadow-sm hover:bg-blue-100 transition-all"
+                              title={locale === 'km' ? 'កែប្រែ' : 'Edit'}
+                            >
+                              <Edit2 className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              onClick={() => handleDeleteStudent(student)}
+                              className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50/70 px-2.5 py-1.5 text-xs font-bold text-rose-700 shadow-sm hover:bg-rose-100 transition-all"
+                              title={locale === 'km' ? 'លុប' : 'Delete'}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>

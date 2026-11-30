@@ -2,12 +2,15 @@
 
 import React, { useEffect, useState } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
+import { useAuth } from '@/context/AuthContext';
 import { api } from '@/lib/api';
 import { Announcement } from '@/lib/types';
 import { Megaphone, Pin, Plus, X, Calendar, User, Trash2, CheckCircle2, AlertCircle } from 'lucide-react';
 
 export default function AnnouncementsView() {
   const { t, locale } = useLanguage();
+  const { user } = useAuth();
+  const canManage = user?.role !== 'Teacher';
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -82,13 +85,15 @@ export default function AnnouncementsView() {
           </p>
         </div>
 
-        <button
-          onClick={() => setIsAddOpen(true)}
-          className="flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-600/20 hover:bg-blue-700 transition-all active:scale-95"
-        >
-          <Plus className="h-4 w-4" />
-          <span>{t.postAnnouncement}</span>
-        </button>
+        {canManage && (
+          <button
+            onClick={() => setIsAddOpen(true)}
+            className="flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-600/20 hover:bg-blue-700 transition-all active:scale-95"
+          >
+            <Plus className="h-4 w-4" />
+            <span>{t.postAnnouncement}</span>
+          </button>
+        )}
       </div>
 
       {feedback && (
@@ -138,13 +143,15 @@ export default function AnnouncementsView() {
                   {locale === 'km' ? item.contentKhmer : item.contentEnglish || item.contentKhmer}
                 </p>
               </div>
-              <button
-                onClick={() => handleDelete(item.id)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
-                title="Delete notice"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
+                {canManage && (
+                  <button
+                    onClick={() => handleDelete(item.id)}
+                    className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                    title="Delete notice"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                )}
             </div>
 
             <div className="mt-4 flex items-center gap-2 pt-3 border-t border-slate-100 text-xs text-slate-400">
