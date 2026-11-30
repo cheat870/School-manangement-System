@@ -182,11 +182,32 @@ if (app.Environment.IsDevelopment() || app.Environment.IsProduction())
     });
 }
 
-app.MapGet("/", () => Results.Ok(new { status = "healthy", service = "School Management System API", timestamp = DateTime.UtcNow }))
-   .AllowAnonymous();
+// 8. Health Check and Monitoring Endpoints (Supporting both GET and HEAD for Uptime Monitors)
+var healthCheckHandler = () => Results.Ok(new 
+{ 
+    status = "healthy", 
+    service = "School Management System API", 
+    timestamp = DateTime.UtcNow 
+});
 
-app.MapGet("/api/v1/health", () => Results.Ok(new { status = "healthy", timestamp = DateTime.UtcNow }))
-   .AllowAnonymous();
+var healthEndpoints = new[] 
+{ 
+    "/", 
+    "/health", 
+    "/healthz", 
+    "/healthcheck", 
+    "/api/health", 
+    "/api/v1/health", 
+    "/ping", 
+    "/status", 
+    "/live", 
+    "/ready" 
+};
+
+foreach (var ep in healthEndpoints)
+{
+    app.MapMethods(ep, new[] { "GET", "HEAD" }, healthCheckHandler).AllowAnonymous();
+}
 
 app.UseCors("CorsPolicy");
 app.UseAuthentication();
