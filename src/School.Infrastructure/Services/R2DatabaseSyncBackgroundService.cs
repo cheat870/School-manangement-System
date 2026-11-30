@@ -32,8 +32,8 @@ public class R2DatabaseSyncBackgroundService : BackgroundService
         }
         _localDbPath = dataSource;
 
-        // Sync interval in minutes (default 2 minutes)
-        var intervalMinutes = configuration.GetValue<int?>("R2:SyncIntervalMinutes") ?? 2;
+        // Sync interval in minutes (default 1 minute for fast auto sync)
+        var intervalMinutes = configuration.GetValue<int?>("R2:SyncIntervalMinutes") ?? 1;
         _syncInterval = TimeSpan.FromMinutes(Math.Max(1, intervalMinutes));
     }
 
@@ -45,11 +45,11 @@ public class R2DatabaseSyncBackgroundService : BackgroundService
             return;
         }
 
-        _logger.LogInformation("R2 database sync background service started. Interval: {Interval} minutes. Target DB: {Path}",
+        _logger.LogInformation("R2 database sync background service started. Auto-Sync Interval: {Interval} minutes. Target DB: {Path}",
             _syncInterval.TotalMinutes, _localDbPath);
 
-        // Initial small delay before starting periodic sync loop
-        await Task.Delay(TimeSpan.FromSeconds(30), stoppingToken);
+        // Initial 10s delay then auto-sync
+        await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken);
 
         while (!stoppingToken.IsCancellationRequested)
         {
