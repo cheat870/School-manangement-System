@@ -144,45 +144,22 @@ export default function Home() {
               </button>
             </form>
 
-            {/* Quick Demo Credentials */}
+            {/* Admin Credentials */}
             <div className="mt-6 border-t border-slate-800 pt-5">
               <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block text-center mb-2.5">
-                Quick Demo Accounts (Click to Fill):
+                {locale === 'km' ? 'គណនីគ្រប់គ្រងប្រព័ន្ធ (System Admin):' : 'System Administrator Account:'}
               </span>
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <button
-                  type="button"
-                  onClick={() => selectDemoAccount('admin', 'Admin@123')}
-                  className="rounded-lg bg-slate-800/60 p-2 text-left hover:bg-slate-800 border border-slate-700/50 text-slate-300"
-                >
-                  <div className="font-bold text-blue-400">SuperAdmin</div>
-                  <div className="text-[10px] text-slate-500">admin / Admin@123</div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => selectDemoAccount('accountant', 'Accountant@123')}
-                  className="rounded-lg bg-slate-800/60 p-2 text-left hover:bg-slate-800 border border-slate-700/50 text-slate-300"
-                >
-                  <div className="font-bold text-emerald-400">Accountant</div>
-                  <div className="text-[10px] text-slate-500">accountant / Acc...</div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => selectDemoAccount('teacher.sok', 'Teacher@123')}
-                  className="rounded-lg bg-slate-800/60 p-2 text-left hover:bg-slate-800 border border-slate-700/50 text-slate-300"
-                >
-                  <div className="font-bold text-indigo-400">Teacher</div>
-                  <div className="text-[10px] text-slate-500">teacher.sok / Tea...</div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => selectDemoAccount('student.dara', 'Student@123')}
-                  className="rounded-lg bg-slate-800/60 p-2 text-left hover:bg-slate-800 border border-slate-700/50 text-slate-300"
-                >
-                  <div className="font-bold text-amber-400">Student</div>
-                  <div className="text-[10px] text-slate-500">student.dara / Stu...</div>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => selectDemoAccount('admin', 'Admin@123')}
+                className="w-full rounded-xl bg-slate-800/80 p-3 text-left hover:bg-slate-800 border border-slate-700/60 text-slate-300 transition-all flex items-center justify-between"
+              >
+                <div>
+                  <div className="font-bold text-blue-400">SuperAdmin (អ្នកគ្រប់គ្រងទូទៅ)</div>
+                  <div className="text-[11px] text-slate-400">admin / Admin@123</div>
+                </div>
+                <span className="text-xs text-blue-400 font-semibold">{locale === 'km' ? 'បំពេញស្វ័យប្រវត្តិ ➔' : 'Auto-fill ➔'}</span>
+              </button>
             </div>
           </div>
         </div>

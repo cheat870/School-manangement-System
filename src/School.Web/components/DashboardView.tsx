@@ -106,7 +106,7 @@ export default function DashboardView() {
             </div>
           </div>
           <div className="mt-4 flex items-baseline gap-2">
-            <span className="text-3xl font-black text-slate-900">{stats?.totalStudents || 6}</span>
+            <span className="text-3xl font-black text-slate-900">{stats?.totalStudents ?? 0}</span>
             <span className="inline-flex items-center text-xs font-semibold text-emerald-600">
               <ArrowUpRight className="h-3.5 w-3.5" /> 100% {locale === 'km' ? 'កំពុងសិក្សា' : 'Active Students'}
             </span>
@@ -122,7 +122,7 @@ export default function DashboardView() {
             </div>
           </div>
           <div className="mt-4 flex items-baseline gap-2">
-            <span className="text-3xl font-black text-slate-900">{stats?.totalTeachers || 4}</span>
+            <span className="text-3xl font-black text-slate-900">{stats?.totalTeachers ?? 0}</span>
             <span className="text-xs text-indigo-600 font-semibold">{locale === 'km' ? 'គ្រូបង្រៀនកម្រិតឧត្តម' : 'High School Teachers'}</span>
           </div>
         </div>
@@ -136,7 +136,7 @@ export default function DashboardView() {
             </div>
           </div>
           <div className="mt-4 flex items-baseline gap-2">
-            <span className="text-3xl font-black text-slate-900">{stats?.totalClasses || 8}</span>
+            <span className="text-3xl font-black text-slate-900">{stats?.totalClasses ?? 0}</span>
             <span className="text-xs text-sky-600 font-semibold">{locale === 'km' ? 'ថ្នាក់ទី៧ ដល់ ទី១២' : 'Grades 7 to 12'}</span>
           </div>
         </div>
@@ -150,7 +150,7 @@ export default function DashboardView() {
             </div>
           </div>
           <div className="mt-4 flex items-baseline gap-2">
-            <span className="text-3xl font-black text-emerald-600">98.4%</span>
+            <span className="text-3xl font-black text-emerald-600">{stats?.todayAttendanceRate != null && (stats?.totalStudents ?? 0) > 0 ? `${stats.todayAttendanceRate}%` : '0%'}</span>
             <span className="text-xs text-slate-400 font-medium">{locale === 'km' ? 'វត្តមានក្នុងថ្នាក់រៀន' : 'Daily Classroom Turnout'}</span>
           </div>
         </div>
@@ -268,7 +268,7 @@ export default function DashboardView() {
             <div className="mt-4">
               <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">{t.totalRevenue}</span>
               <div className="mt-1 text-xl font-black text-blue-900">
-                ${(stats?.schoolBudgetTotal && stats.schoolBudgetTotal > 0 ? stats.schoolBudgetTotal : 30500).toLocaleString()} / ឆ្នាំ (PB)
+                ${(stats?.schoolBudgetTotal ?? 0).toLocaleString()} / {locale === 'km' ? 'ឆ្នាំ' : 'Year'} (PB)
               </div>
               <p className="mt-1 text-xs text-slate-500 leading-relaxed">
                 {locale === 'km'
