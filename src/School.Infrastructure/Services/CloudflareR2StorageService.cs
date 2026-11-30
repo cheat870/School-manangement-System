@@ -107,7 +107,9 @@ public class CloudflareR2StorageService : ICloudStorageService, IDisposable
                 BucketName = _bucketName,
                 Key = _databaseKey,
                 InputStream = fileStream,
-                ContentType = "application/x-sqlite3"
+                ContentType = "application/x-sqlite3",
+                DisablePayloadSigning = true,
+                DisableDefaultChecksumValidation = true
             };
 
             var response = await client.PutObjectAsync(putRequest, cancellationToken);
@@ -123,7 +125,7 @@ public class CloudflareR2StorageService : ICloudStorageService, IDisposable
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to upload database to Cloudflare R2.");
+            _logger.LogError(ex, "Failed to upload database to Cloudflare R2: {Message}", ex.Message);
             return false;
         }
         finally
@@ -202,7 +204,9 @@ public class CloudflareR2StorageService : ICloudStorageService, IDisposable
                 BucketName = _bucketName,
                 Key = uniqueKey,
                 InputStream = stream,
-                ContentType = string.IsNullOrWhiteSpace(contentType) ? "application/octet-stream" : contentType
+                ContentType = string.IsNullOrWhiteSpace(contentType) ? "application/octet-stream" : contentType,
+                DisablePayloadSigning = true,
+                DisableDefaultChecksumValidation = true
             };
 
             var response = await client.PutObjectAsync(putRequest, cancellationToken);
@@ -225,7 +229,7 @@ public class CloudflareR2StorageService : ICloudStorageService, IDisposable
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to upload file '{FileName}' to Cloudflare R2.", fileName);
+            _logger.LogError(ex, "Failed to upload file '{FileName}' to Cloudflare R2: {Message}", fileName, ex.Message);
             return null;
         }
     }
@@ -242,7 +246,8 @@ public class CloudflareR2StorageService : ICloudStorageService, IDisposable
             var s3Config = new AmazonS3Config
             {
                 ServiceURL = $"https://{_accountId}.r2.cloudflarestorage.com",
-                ForcePathStyle = true
+                ForcePathStyle = true,
+                AuthenticationRegion = "auto"
             };
             _s3Client = new AmazonS3Client(credentials, s3Config);
             return _s3Client;
