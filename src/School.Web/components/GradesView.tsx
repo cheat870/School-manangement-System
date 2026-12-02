@@ -172,13 +172,33 @@ export default function GradesView() {
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [showClassReportModal, setShowClassReportModal] = useState(false);
+  const [absentMap, setAbsentMap] = useState<Record<number, number>>({});
+  const [reportSortBy, setReportSortBy] = useState<'name' | 'rank'>('name');
 
   const loadScoreSheet = async (clsId?: number, period?: string) => {
-    const res = await api.getClassScoreSheet(clsId && clsId > 0 ? clsId : undefined, period || selectedPeriod);
+    const activePeriod = period || selectedPeriod;
+    const [res, attRes] = await Promise.all([
+      api.getClassScoreSheet(clsId && clsId > 0 ? clsId : undefined, activePeriod),
+      api.getAttendance(clsId && clsId > 0 ? clsId : undefined)
+    ]);
     if (res.success && res.data) {
       setSheetSubjects(res.data.subjects);
       setSheetRows(res.data.students);
       setDirtyCells({});
+    }
+    if (attRes.success && attRes.data) {
+      const counts: Record<number, number> = {};
+      const monthMatch = activePeriod.startsWith('month-') ? activePeriod.slice(6) : null;
+      const monthFiltered = monthMatch
+        ? attRes.data.filter(r => (r.attendanceDate || '').slice(5, 7) === monthMatch)
+        : attRes.data;
+      const sourceRecords = monthMatch && monthFiltered.length > 0 ? monthFiltered : attRes.data;
+      sourceRecords.forEach(r => {
+        if (r.status === 'Absent') {
+          counts[r.studentId] = (counts[r.studentId] || 0) + 1;
+        }
+      });
+      setAbsentMap(counts);
     }
   };
 
@@ -423,10 +443,25 @@ export default function GradesView() {
   });
 
   const sortedForReport = [...filteredRows].sort((a, b) => {
+    if (reportSortBy === 'name') {
+      return a.khmerName.localeCompare(b.khmerName, 'km');
+    }
     const statA = computedStatsByStudent.get(a.studentId)?.avg ?? 0;
     const statB = computedStatsByStudent.get(b.studentId)?.avg ?? 0;
     return statB - statA;
   });
+
+  const studentMetaById = new Map(students.map(s => [s.id, s]));
+  const femaleCount = filteredRows.filter(r => studentMetaById.get(r.studentId)?.gender === 'Female').length;
+  const maleCount = filteredRows.filter(r => studentMetaById.get(r.studentId)?.gender === 'Male').length;
+  const passCount = filteredRows.filter(r => {
+    const s = computedStatsByStudent.get(r.studentId);
+    return s && s.count > 0 && s.avg >= 50;
+  }).length;
+  const failCount = filteredRows.filter(r => {
+    const s = computedStatsByStudent.get(r.studentId);
+    return s && s.count > 0 && s.avg < 50;
+  }).length;
 
   const currentPeriodObj = GRADE_PERIODS.find(p => p.id === selectedPeriod) || GRADE_PERIODS[0];
   const currentPeriodLabelKm = currentPeriodObj.labelKm;
@@ -471,8 +506,8 @@ export default function GradesView() {
     // Build CSV with UTF-8 BOM so Excel opens with perfect Khmer font
     let csv = '\uFEFF';
     csv += `"ព្រះរាជាណាចក្រកម្ពុជា • ជាតិ សាសនា ព្រះមហាក្សត្រ"\n`;
-    csv += `"ក្រសួងអប់រំ យុវជន និងកីឡា • តារាងលទ្ធផលពិន្ទុ និងចំណាត់ថ្នាក់សិស្ស (${currentPeriodLabelKm})"\n`;
-    csv += `"ថ្នាក់រៀន: ${currentClassName}","ប្រភេទតារាង: ${currentPeriodLabelKm}","ឆ្នាំសិក្សា: ២០២៥-២០២៦","កាលបរិច្ឆេទនាំចេញ: ${dateStr}"\n\n`;
+    csv += `"ក្រសួងអប់រំ យុវជន និងកីឡា • តារាងស្រង់ពិន្ទុ និងចំណាត់ថ្នាក់សិស្ស (${currentPeriodLabelKm})"\n`;
+    csv += `"ថ្នាក់រៀន: ${currentClassName}","ប្រភេទតារាង: ${currentPeriodLabelKm}","សិស្សសរុប: ${filteredRows.length} នាក់ (ស្រី ${femaleCount} • ប្រុស ${maleCount})","កាលបរិច្ឆេទនាំចេញ: ${dateStr}"\n\n`;
 
     if (topFiveStudents.length > 0) {
       csv += `"តារាងកិត្តិយស • ចំណាត់ថ្នាក់លេខ ១ ដល់ លេខ ៥ (Top 1 - 5)"\n`;
@@ -485,20 +520,23 @@ export default function GradesView() {
     }
 
     // Headers
-    const headers = ['"ល.រ"', '"អត្តលេខ"', '"គោត្តនាម និងនាម"', '"ថ្នាក់"'];
+    const headers = ['"ល.រ"', '"អត្តលេខ"', '"គោត្តនាម និងនាម"', '"ភេទ"', '"ថ្នាក់"'];
     displaySubjects.forEach(s => {
       headers.push(`"${s.khmerName.replace(/"/g, '""')} (/${s.maxScore})"`);
     });
-    headers.push('"ពិន្ទុសរុប"', '"ពិន្ទុពេញ"', '"មធ្យម (%)"', '"និទ្ទេស"', '"ចំណាត់ថ្នាក់"');
+    headers.push('"ពិន្ទុសរុប"', '"ពិន្ទុពេញ"', '"មធ្យម (%)"', '"ចំណាត់ថ្នាក់"', '"និទ្ទេស"', '"លទ្ធផល"', '"អវត្តមាន"');
     csv += headers.join(',') + '\n';
 
     sortedForReport.forEach((row, idx) => {
       const stats = computedStatsByStudent.get(row.studentId) || { total: 0, totalMax: 0, count: 0, avg: 0, rank: idx + 1 };
       const grade = calculateHighSchoolGrade(stats.avg);
+      const genderKm = studentMetaById.get(row.studentId)?.gender === 'Female' ? 'ស្រី' : 'ប្រុស';
+      const passResult = stats.count > 0 ? (stats.avg >= 50 ? 'ជាប់' : 'ធ្លាក់') : 'គ្មាន';
       const rowCols = [
         (idx + 1).toString(),
         `"${row.admissionNumber}"`,
         `"${row.khmerName}"`,
+        `"${genderKm}"`,
         `"${row.className}"`
       ];
 
@@ -515,9 +553,11 @@ export default function GradesView() {
       rowCols.push(
         stats.count > 0 ? stats.total.toFixed(1).replace(/\.0$/, '') : '"—"',
         stats.count > 0 ? stats.totalMax.toString() : '"—"',
-        stats.count > 0 ? `${stats.avg.toFixed(1)}%` : '"—"',
-        stats.count > 0 ? `"${grade.mention}"` : '"—"',
-        stats.count > 0 ? `"${stats.rank}"` : '"—"'
+        stats.count > 0 ? `${stats.avg.toFixed(2)}%` : '"—"',
+        stats.count > 0 ? `"${stats.rank}"` : '"—"',
+        stats.count > 0 ? `"${grade.mention}"` : '"គ្មាន"',
+        `"${passResult}"`,
+        (absentMap[row.studentId] ?? 0).toString()
       );
 
       csv += rowCols.join(',') + '\n';
@@ -794,10 +834,10 @@ export default function GradesView() {
                 type="button"
                 onClick={() => setShowClassReportModal(true)}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-300 bg-indigo-50 px-3.5 py-2.5 text-xs font-bold text-indigo-800 hover:bg-indigo-100 shadow-xs transition-all active:scale-95"
-                title={locale === 'km' ? 'ទាញយករបាយការណ៍ និងបោះពុម្ពតារាងពិន្ទុផ្លូវការ' : 'Download Report / Print Class Score Sheet'}
+                title={locale === 'km' ? 'បើកតារាងស្រង់ពិន្ទុប្រចាំខែ/ឆមាស/ឆ្នាំ និងបោះពុម្ព' : 'Download Monthly/Semester/Annual Score Sheet Report'}
               >
                 <Printer className="h-4 w-4 text-indigo-700" />
-                <span>{locale === 'km' ? 'ទាញយក Report' : 'Class Report'}</span>
+                <span>{locale === 'km' ? 'តារាងពិន្ទុប្រចាំខែ / Report' : 'Monthly Sheet / Report'}</span>
               </button>
             </div>
           </div>
@@ -1659,21 +1699,30 @@ export default function GradesView() {
         </div>
       )}
 
-      {/* PRINTABLE OFFICIAL CLASS GRADE REPORT MODAL */}
+      {/* PRINTABLE OFFICIAL CLASS GRADE REPORT MODAL (MoEYS Monthly/Semester/Annual Blue Register) */}
       {showClassReportModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm overflow-y-auto">
-          <div className="relative w-full max-w-6xl rounded-2xl bg-white p-6 shadow-2xl border-4 border-double border-blue-900/30 my-8 max-h-[92vh] overflow-y-auto">
+          <div className="relative w-full max-w-6xl rounded-2xl bg-white p-6 shadow-2xl border-4 border-double border-sky-800/30 my-8 max-h-[92vh] overflow-y-auto">
             {/* Action Bar (hidden on print) */}
-            <div className="flex items-center justify-between pb-4 mb-4 border-b border-slate-200 no-print">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-4 border-b border-slate-200 no-print">
               <div className="flex items-center gap-2">
-                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-100 text-blue-700">
+                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-100 text-sky-700">
                   <Printer className="h-4 w-4" />
                 </span>
                 <span className="text-sm font-bold text-slate-800">
-                  {locale === 'km' ? 'របាយការណ៍លទ្ធផលពិន្ទុសិស្សផ្លូវការតាមថ្នាក់' : 'Official Class Academic Score Sheet Report'}
+                  {locale === 'km' ? `តារាងស្រង់ពិន្ទុ${currentPeriodLabelKm} • ទម្រង់ផ្លូវការក្រសួង` : 'Official Monthly / Semester Score Register'}
                 </span>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setReportSortBy(prev => prev === 'name' ? 'rank' : 'name')}
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                >
+                  {reportSortBy === 'name'
+                    ? '🔀 តម្រៀប៖ តាមឈ្មោះ (ចុចប្ដូរតាមចំណាត់ថ្នាក់)'
+                    : '🏆 តម្រៀប៖ តាមចំណាត់ថ្នាក់ (ចុចប្ដូរតាមឈ្មោះ)'}
+                </button>
                 <button
                   type="button"
                   onClick={handleExportExcel}
@@ -1702,110 +1751,133 @@ export default function GradesView() {
 
             {/* Printable Content Area */}
             <div id="class-report-printable" className="p-2 sm:p-4 bg-white text-slate-900">
-              {/* MoEYS Official Letterhead */}
-              <div className="text-center pb-4 border-b-2 border-slate-900">
-                <div className="font-bold text-slate-900 text-base">ព្រះរាជាណាចក្រកម្ពុជា</div>
-                <div className="font-bold text-slate-900 text-xs tracking-wider">ជាតិ សាសនា ព្រះមហាក្សត្រ</div>
-                <div className="font-bold text-blue-900 text-xs uppercase tracking-wider mt-2">
-                  ក្រសួងអប់រំ យុវជន និងកីឡា • អនុវិទ្យាល័យ និងវិទ្យាល័យ
-                </div>
-                <div className="mt-3 inline-block rounded-md bg-blue-950 px-6 py-1.5 text-xs sm:text-sm font-black text-white uppercase tracking-wide">
-                  តារាងលទ្ធផលពិន្ទុ និងចំណាត់ថ្នាក់សិស្ស ({currentPeriodLabelKm}) • CLASS SCORE SHEET
+              {/* Official Top Summary Strip Matching MoEYS Monthly Register */}
+              <div className="text-center pb-2 mb-2 border-b border-sky-700/40">
+                <div className="text-[11px] font-bold text-blue-950">
+                  ព្រះរាជាណាចក្រកម្ពុជា • ជាតិ សាសនា ព្រះមហាក្សត្រ • ក្រសួងអប់រំ យុវជន និងកីឡា
                 </div>
               </div>
 
-              {/* Class Metadata */}
-              <div className="mt-4 rounded-xl bg-slate-50 p-3.5 border border-slate-200 grid grid-cols-2 md:grid-cols-4 gap-3 text-xs font-medium text-slate-700">
-                <div>ថ្នាក់រៀន: <strong className="text-slate-900 text-sm">{currentClass?.name || (selectedClassId === 0 ? 'គ្រប់ថ្នាក់ទាំងអស់' : 'ថ្នាក់រៀន')}</strong></div>
-                <div>កម្រិតសិក្សា: <strong className="text-slate-900">{currentClass?.gradeLevel || 'វិទ្យាល័យ / អនុវិទ្យាល័យ'}</strong></div>
-                <div>ឆ្នាំសិក្សា: <strong className="text-slate-900">២០២៥ - ២០២៦ ({currentPeriodLabelKm})</strong></div>
-                <div>សិស្សសរុប: <strong className="font-mono text-blue-700 text-sm">{filteredRows.length} នាក់</strong></div>
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 text-xs font-black text-slate-900">
+                <div>
+                  {currentClass?.name || (selectedClassId === 0 ? 'គ្រប់ថ្នាក់ទាំងអស់' : 'ថ្នាក់រៀន')}
+                  {' • '}
+                  <span className="text-blue-900">
+                    តារាងស្រង់ពិន្ទុ{currentPeriodLabelKm} ឆ្នាំសិក្សា ២០២៥-២០២៦
+                  </span>
+                </div>
+                <div className="text-[11px] font-bold text-slate-800">
+                  សិស្សសរុប <span className="text-blue-700">{filteredRows.length}</span> នាក់
+                  {' • '}សិស្សស្រីចំនួន <span className="text-pink-700">{femaleCount}</span> នាក់
+                  {' • '}សិស្សប្រុសចំនួន <span className="text-blue-700">{maleCount}</span> នាក់
+                </div>
               </div>
 
-              {/* Top 1 - Top 5 Honor Roll in Printable Report */}
-              {topFiveStudents.length > 0 && (
-                <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50/50 p-3.5">
-                  <div className="text-xs font-black text-amber-950 mb-2">
-                    🏆 តារាងកិត្តិយស • ចំណាត់ថ្នាក់លេខ ១ ដល់ លេខ ៥ ({currentPeriodLabelKm})
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 text-[11px]">
-                    {topFiveStudents.map(({ row, stats }) => {
-                      const g = calculateHighSchoolGrade(stats.avg);
-                      return (
-                        <div key={row.studentId} className="rounded-lg bg-white border border-amber-200 p-2">
-                          <div className="font-black text-blue-900">
-                            {stats.rank === 1 ? '🥇' : stats.rank === 2 ? '🥈' : stats.rank === 3 ? '🥉' : '🏅'} លេខ {stats.rank}
-                          </div>
-                          <div className="font-bold text-slate-900 truncate">{row.khmerName}</div>
-                          <div className="text-slate-600">{stats.avg.toFixed(1)}% • និទ្ទេស {g.mention}</div>
+              {/* Exact Blue-Bordered MoEYS Score Register Table */}
+              <div className="overflow-x-auto border border-sky-700/80">
+                <table className="w-full text-[11px] border-collapse">
+                  <thead>
+                    <tr className="bg-sky-100/80 text-blue-950 font-bold">
+                      <th colSpan={3} className="border border-sky-700/70 px-2 py-1.5 text-center text-[10px]">
+                        បង្រៀនដោយ៖ {currentClass?.homeroomTeacherName || 'គ្រូបន្ទុកថ្នាក់'}
+                      </th>
+                      <th colSpan={displaySubjects.length} className="border border-sky-700/70 px-2 py-1.5 text-center">
+                        ពិន្ទុតាមមុខវិជ្ជា (MoEYS Scale)
+                      </th>
+                      <th colSpan={5} className="border border-sky-700/70 px-2 py-1.5 text-center">
+                        លទ្ធផល{currentPeriodLabelKm}
+                      </th>
+                      <th rowSpan={2} className="border border-sky-700/70 px-1.5 py-2 text-center w-12">
+                        <div className="mx-auto [writing-mode:vertical-rl] rotate-180 whitespace-nowrap py-1">
+                          អវត្តមាន
                         </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* Score Sheet Table */}
-              <div className="mt-4 border border-slate-300 rounded-xl overflow-x-auto">
-                <table className="w-full text-[11px] text-left border-collapse">
-                  <thead className="bg-slate-900 text-white font-bold">
-                    <tr>
-                      <th className="p-2.5 text-center border-r border-slate-700 w-10">ល.រ</th>
-                      <th className="p-2.5 border-r border-slate-700 min-w-[85px]">អត្តលេខ</th>
-                      <th className="p-2.5 border-r border-slate-700 min-w-[140px]">គោត្តនាម និងនាម</th>
-                      <th className="p-2.5 text-center border-r border-slate-700 min-w-[65px]">ថ្នាក់</th>
+                      </th>
+                    </tr>
+                    <tr className="bg-sky-50 text-blue-950 font-bold">
+                      <th className="border border-sky-700/70 px-1.5 py-2 text-center w-8">ល.រ</th>
+                      <th className="border border-sky-700/70 px-2 py-2 text-left min-w-[130px]">គោត្តនាម នាម</th>
+                      <th className="border border-sky-700/70 px-1.5 py-2 text-center w-10">ភេទ</th>
                       {displaySubjects.map(s => (
-                        <th key={s.subjectId} className="p-2 text-center border-r border-slate-700 min-w-[70px]">
-                          <div>{s.khmerName.replace(/\s*\([^)]*\)\s*/g, '').trim()}</div>
-                          <div className="text-[10px] text-amber-300">/{s.maxScore}</div>
+                        <th key={s.subjectId} className="border border-sky-700/70 px-1 py-1.5 text-center align-bottom min-w-[34px]">
+                          <div className="mx-auto [writing-mode:vertical-rl] rotate-180 whitespace-nowrap text-[10px] leading-tight py-1">
+                            {s.khmerName.replace(/\s*\([^)]*\)\s*/g, '').trim()}
+                          </div>
+                          <div className="text-[9px] text-blue-700 border-t border-sky-200 pt-0.5">/{s.maxScore}</div>
                         </th>
                       ))}
-                      <th className="p-2 text-center border-r border-slate-700 bg-slate-800 whitespace-nowrap">សរុប</th>
-                      <th className="p-2 text-center border-r border-slate-700 bg-slate-800 whitespace-nowrap">មធ្យម (%)</th>
-                      <th className="p-2 text-center border-r border-slate-700 bg-slate-800 whitespace-nowrap">និទ្ទេស</th>
-                      <th className="p-2 text-center bg-slate-800 whitespace-nowrap">ចំណាត់ថ្នាក់</th>
+                      <th className="border border-sky-700/70 px-1 py-1.5 text-center align-bottom min-w-[38px]">
+                        <div className="mx-auto [writing-mode:vertical-rl] rotate-180 whitespace-nowrap py-1">ពិន្ទុសរុប</div>
+                      </th>
+                      <th className="border border-sky-700/70 px-1 py-1.5 text-center align-bottom min-w-[42px]">
+                        <div className="mx-auto [writing-mode:vertical-rl] rotate-180 whitespace-nowrap py-1">មធ្យមភាគ</div>
+                      </th>
+                      <th className="border border-sky-700/70 px-1 py-1.5 text-center align-bottom min-w-[36px]">
+                        <div className="mx-auto [writing-mode:vertical-rl] rotate-180 whitespace-nowrap py-1">ចំណាត់ថ្នាក់</div>
+                      </th>
+                      <th className="border border-sky-700/70 px-1 py-1.5 text-center align-bottom min-w-[32px]">
+                        <div className="mx-auto [writing-mode:vertical-rl] rotate-180 whitespace-nowrap py-1">និទ្ទេស</div>
+                      </th>
+                      <th className="border border-sky-700/70 px-1 py-1.5 text-center align-bottom min-w-[36px]">
+                        <div className="mx-auto [writing-mode:vertical-rl] rotate-180 whitespace-nowrap py-1">លទ្ធផល</div>
+                      </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200">
+                  <tbody>
                     {sortedForReport.map((row, idx) => {
                       const stats = computedStatsByStudent.get(row.studentId) || { total: 0, totalMax: 0, count: 0, avg: 0, rank: idx + 1 };
                       const grade = calculateHighSchoolGrade(stats.avg);
+                      const genderKm = studentMetaById.get(row.studentId)?.gender === 'Female' ? 'ស្រី' : 'ប្រុស';
+                      const absCount = absentMap[row.studentId] ?? 0;
+                      const isPass = stats.avg >= 50;
+                      const mentionColorClass =
+                        grade.mention === 'A'
+                          ? 'text-red-600'
+                          : grade.mention === 'B'
+                            ? 'text-pink-600'
+                            : grade.mention === 'C'
+                              ? 'text-blue-700'
+                              : grade.mention === 'D'
+                                ? 'text-emerald-700'
+                                : grade.mention === 'E'
+                                  ? 'text-amber-700'
+                                  : 'text-red-700';
                       return (
-                        <tr key={row.studentId} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/60'}>
-                          <td className="p-2 text-center font-mono font-bold text-slate-500 border-r border-slate-200">{idx + 1}</td>
-                          <td className="p-2 font-mono font-semibold text-blue-700 border-r border-slate-200">{row.admissionNumber}</td>
-                          <td className="p-2 font-bold text-slate-900 border-r border-slate-200">{row.khmerName}</td>
-                          <td className="p-2 text-center text-slate-600 border-r border-slate-200">{row.className}</td>
+                        <tr key={row.studentId} className={idx % 2 === 0 ? 'bg-white hover:bg-sky-50/40' : 'bg-sky-50/25 hover:bg-sky-50/60'}>
+                          <td className="border border-sky-700/60 px-1.5 py-1 text-center font-mono text-slate-700">{idx + 1}</td>
+                          <td className="border border-sky-700/60 px-2 py-1 font-bold text-slate-900 whitespace-nowrap">{row.khmerName}</td>
+                          <td className="border border-sky-700/60 px-1.5 py-1 text-center text-slate-700">{genderKm}</td>
                           {displaySubjects.map(s => {
                             const isApp = isSubjectApplicable(row.className, row.gradeLevel, s.code);
                             const val = row.scores[s.subjectId];
                             return (
-                              <td key={s.subjectId} className="p-2 text-center border-r border-slate-200">
+                              <td key={s.subjectId} className="border border-sky-700/60 px-1 py-1 text-center font-semibold text-slate-800">
                                 {!isApp ? (
-                                  <span className="text-slate-300 font-bold">—</span>
-                                ) : val !== null && val !== undefined ? (
-                                  <span className="font-bold text-slate-800">{val}</span>
-                                ) : (
                                   <span className="text-slate-300">—</span>
+                                ) : val !== null && val !== undefined ? (
+                                  <span>{val}</span>
+                                ) : (
+                                  <span className="text-slate-300">0</span>
                                 )}
                               </td>
                             );
                           })}
-                          <td className="p-2 text-center font-black text-slate-900 border-r border-slate-200 bg-slate-50/50">
-                            {stats.count > 0 ? stats.total.toFixed(1).replace(/\.0$/, '') : '—'}
+                          <td className="border border-sky-700/60 px-1.5 py-1 text-center font-black text-slate-900">
+                            {stats.count > 0 ? stats.total.toFixed(1).replace(/\.0$/, '') : '0'}
                           </td>
-                          <td className="p-2 text-center font-black text-blue-700 border-r border-slate-200 bg-slate-50/50">
-                            {stats.count > 0 ? `${stats.avg.toFixed(1)}%` : '—'}
+                          <td className="border border-sky-700/60 px-1.5 py-1 text-center font-black text-blue-900">
+                            {stats.count > 0 ? `${stats.avg.toFixed(2)}%` : 'គ្មាន'}
                           </td>
-                          <td className="p-2 text-center border-r border-slate-200 bg-slate-50/50">
-                            {stats.count > 0 ? (
-                              <span className={`inline-block rounded-full border px-2 py-0 text-[10px] font-bold ${grade.color}`}>
-                                {grade.mention}
-                              </span>
-                            ) : '—'}
+                          <td className="border border-sky-700/60 px-1.5 py-1 text-center font-black text-red-600">
+                            {stats.count > 0 ? stats.rank : 'គ្មាន'}
                           </td>
-                          <td className="p-2 text-center font-black text-slate-800 bg-slate-50/50">
-                            {stats.count > 0 ? `លេខ ${stats.rank}` : '—'}
+                          <td className={`border border-sky-700/60 px-1.5 py-1 text-center font-black ${stats.count > 0 ? mentionColorClass : 'text-red-500'}`}>
+                            {stats.count > 0 ? grade.mention : 'គ្មាន'}
+                          </td>
+                          <td className={`border border-sky-700/60 px-1.5 py-1 text-center font-bold ${stats.count === 0 ? 'text-slate-500' : isPass ? 'text-emerald-700' : 'text-red-600'}`}>
+                            {stats.count > 0 ? (isPass ? 'ជាប់' : 'ធ្លាក់') : 'គ្មាន'}
+                          </td>
+                          <td className="border border-sky-700/60 px-1.5 py-1 text-center font-mono text-slate-700">
+                            {absCount}
                           </td>
                         </tr>
                       );
@@ -1814,40 +1886,69 @@ export default function GradesView() {
                 </table>
               </div>
 
-              {/* Performance Statistics Overview */}
-              <div className="mt-4 grid grid-cols-2 md:grid-cols-6 gap-2 text-center text-xs">
-                <div className="rounded-xl bg-emerald-50 p-2.5 border border-emerald-200">
-                  <span className="text-emerald-700 font-bold">និទ្ទេស A (≥90%)</span>
-                  <div className="text-base font-black text-emerald-950 mt-0.5">{gradeStats.A} នាក់</div>
-                </div>
-                <div className="rounded-xl bg-teal-50 p-2.5 border border-teal-200">
-                  <span className="text-teal-700 font-bold">និទ្ទេស B (≥80%)</span>
-                  <div className="text-base font-black text-teal-950 mt-0.5">{gradeStats.B} នាក់</div>
-                </div>
-                <div className="rounded-xl bg-blue-50 p-2.5 border border-blue-200">
-                  <span className="text-blue-700 font-bold">និទ្ទេស C (≥70%)</span>
-                  <div className="text-base font-black text-blue-950 mt-0.5">{gradeStats.C} នាក់</div>
-                </div>
-                <div className="rounded-xl bg-indigo-50 p-2.5 border border-indigo-200">
-                  <span className="text-indigo-700 font-bold">និទ្ទេស D (≥60%)</span>
-                  <div className="text-base font-black text-indigo-950 mt-0.5">{gradeStats.D} នាក់</div>
-                </div>
-                <div className="rounded-xl bg-amber-50 p-2.5 border border-amber-200">
-                  <span className="text-amber-800 font-bold">និទ្ទេស E (≥50%)</span>
-                  <div className="text-base font-black text-amber-950 mt-0.5">{gradeStats.E} នាក់</div>
-                </div>
-                <div className="rounded-xl bg-red-50 p-2.5 border border-red-200">
-                  <span className="text-red-700 font-bold">ធ្លាក់ F (&lt;50%)</span>
-                  <div className="text-base font-black text-red-950 mt-0.5">{gradeStats.F} នាក់</div>
+              {/* Top 1 - Top 5 Honor Roll & Pass/Fail Statistics */}
+              <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+                {topFiveStudents.length > 0 && (
+                  <div className="rounded-xl border border-amber-300 bg-amber-50/50 p-3">
+                    <div className="text-xs font-black text-amber-950 mb-2">
+                      🏆 តារាងកិត្តិយស • ចំណាត់ថ្នាក់លេខ ១ ដល់ លេខ ៥ ({currentPeriodLabelKm})
+                    </div>
+                    <div className="grid grid-cols-5 gap-1.5 text-[10px]">
+                      {topFiveStudents.map(({ row, stats }) => {
+                        const g = calculateHighSchoolGrade(stats.avg);
+                        return (
+                          <div key={row.studentId} className="rounded-lg bg-white border border-amber-200 p-1.5">
+                            <div className="font-black text-blue-900">
+                              {stats.rank === 1 ? '🥇' : stats.rank === 2 ? '🥈' : stats.rank === 3 ? '🥉' : '🏅'} លេខ {stats.rank}
+                            </div>
+                            <div className="font-bold text-slate-900 truncate">{row.khmerName}</div>
+                            <div className="text-slate-600">{stats.avg.toFixed(1)}% ({g.mention})</div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="rounded-xl border border-sky-200 bg-sky-50/40 p-3 flex flex-col justify-between">
+                  <div className="flex items-center justify-between text-xs font-bold text-slate-800 mb-2">
+                    <span>សង្ខេបលទ្ធផល៖ <strong className="text-emerald-700">ជាប់ {passCount} នាក់</strong> • <strong className="text-red-600">ធ្លាក់ {failCount} នាក់</strong></span>
+                  </div>
+                  <div className="grid grid-cols-6 gap-1.5 text-center text-[10px]">
+                    <div className="rounded-lg bg-emerald-50 p-1.5 border border-emerald-200">
+                      <span className="text-emerald-700 font-bold">A</span>
+                      <div className="font-black text-emerald-950">{gradeStats.A}</div>
+                    </div>
+                    <div className="rounded-lg bg-teal-50 p-1.5 border border-teal-200">
+                      <span className="text-teal-700 font-bold">B</span>
+                      <div className="font-black text-teal-950">{gradeStats.B}</div>
+                    </div>
+                    <div className="rounded-lg bg-blue-50 p-1.5 border border-blue-200">
+                      <span className="text-blue-700 font-bold">C</span>
+                      <div className="font-black text-blue-950">{gradeStats.C}</div>
+                    </div>
+                    <div className="rounded-lg bg-indigo-50 p-1.5 border border-indigo-200">
+                      <span className="text-indigo-700 font-bold">D</span>
+                      <div className="font-black text-indigo-950">{gradeStats.D}</div>
+                    </div>
+                    <div className="rounded-lg bg-amber-50 p-1.5 border border-amber-200">
+                      <span className="text-amber-800 font-bold">E</span>
+                      <div className="font-black text-amber-950">{gradeStats.E}</div>
+                    </div>
+                    <div className="rounded-lg bg-red-50 p-1.5 border border-red-200">
+                      <span className="text-red-700 font-bold">F</span>
+                      <div className="font-black text-red-950">{gradeStats.F}</div>
+                    </div>
+                  </div>
                 </div>
               </div>
 
               {/* Signatures & Approvals */}
-              <div className="mt-8 grid grid-cols-3 gap-6 text-center text-xs text-slate-800 pt-4">
+              <div className="mt-6 grid grid-cols-3 gap-6 text-center text-xs text-slate-800 pt-2">
                 <div>
                   <div className="font-bold">គ្រូបន្ទុកថ្នាក់</div>
                   <div className="text-[10px] text-slate-500 mt-0.5">ហត្ថលេខា និងឈ្មោះ</div>
-                  <div className="mt-14 font-bold text-slate-900 border-t border-dotted border-slate-400 pt-1 mx-6">
+                  <div className="mt-12 font-bold text-slate-900 border-t border-dotted border-slate-400 pt-1 mx-6">
                     {currentClass?.homeroomTeacherName || '...................................................'}
                   </div>
                 </div>
@@ -1855,7 +1956,7 @@ export default function GradesView() {
                 <div>
                   <div className="font-bold">ការិយាល័យសិក្សាធិការ</div>
                   <div className="text-[10px] text-slate-500 mt-0.5">បានត្រួតពិនិត្យ និងផ្ទៀងផ្ទាត់</div>
-                  <div className="mt-14 font-bold text-slate-900 border-t border-dotted border-slate-400 pt-1 mx-6">
+                  <div className="mt-12 font-bold text-slate-900 border-t border-dotted border-slate-400 pt-1 mx-6">
                     ...................................................
                   </div>
                 </div>
@@ -1864,7 +1965,7 @@ export default function GradesView() {
                   <div className="text-[11px] text-slate-600">ថ្ងៃ.................. ខែ......... ឆ្នាំ២០២...</div>
                   <div className="font-bold text-slate-900 mt-0.5">បានឃើញ និងឯកភាព • នាយកសាលា</div>
                   <div className="text-[10px] text-slate-500">ហត្ថលេខា និងត្រា</div>
-                  <div className="mt-12 font-bold text-slate-900 border-t border-dotted border-slate-400 pt-1 mx-6">
+                  <div className="mt-10 font-bold text-slate-900 border-t border-dotted border-slate-400 pt-1 mx-6">
                     ...................................................
                   </div>
                 </div>
