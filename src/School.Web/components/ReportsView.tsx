@@ -5,11 +5,13 @@ import { useLanguage } from '@/context/LanguageContext';
 import { api } from '@/lib/api';
 import { SchoolClass } from '@/lib/types';
 import { Download, Printer, Users, DollarSign, CalendarCheck, CheckCircle2, AlertCircle, Award, FileSpreadsheet } from 'lucide-react';
+import { GRADE_PERIODS } from './GradesView';
 
 export default function ReportsView() {
   const { t, locale } = useLanguage();
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [selectedClassId, setSelectedClassId] = useState<number>(0);
+  const [gradePeriod, setGradePeriod] = useState<string>('sem1');
   const [attendanceClassId, setAttendanceClassId] = useState<number>(0);
   const [attendanceDate, setAttendanceDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -27,7 +29,7 @@ export default function ReportsView() {
   const handleDownload = async (type: 'students' | 'finance' | 'attendance' | 'grades') => {
     let res;
     if (type === 'grades') {
-      res = await api.downloadReportCsv(type, selectedClassId > 0 ? selectedClassId : undefined);
+      res = await api.downloadReportCsv(type, selectedClassId > 0 ? selectedClassId : undefined, undefined, gradePeriod);
     } else if (type === 'attendance') {
       res = await api.downloadReportCsv(
         type,
@@ -214,20 +216,36 @@ export default function ReportsView() {
               : 'Export class score sheets to Excel and print official MoEYS student ranking reports.'}
           </p>
 
-          <div className="mt-3">
-            <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
-              {locale === 'km' ? 'ជ្រើសរើសថ្នាក់រៀន' : 'Select Class'}
-            </label>
-            <select
-              value={selectedClassId}
-              onChange={(e) => setSelectedClassId(Number(e.target.value))}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 focus:border-blue-500 focus:outline-none"
-            >
-              <option value={0}>{locale === 'km' ? 'ទាំងអស់ (គ្រប់ថ្នាក់)' : 'All Classes'}</option>
-              {classes.map(c => (
-                <option key={c.id} value={c.id}>{c.name} — {c.gradeLevel}</option>
-              ))}
-            </select>
+          <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                {locale === 'km' ? 'ជ្រើសរើសថ្នាក់រៀន' : 'Select Class'}
+              </label>
+              <select
+                value={selectedClassId}
+                onChange={(e) => setSelectedClassId(Number(e.target.value))}
+                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800 focus:border-blue-500 focus:outline-none"
+              >
+                <option value={0}>{locale === 'km' ? 'ទាំងអស់ (គ្រប់ថ្នាក់)' : 'All Classes'}</option>
+                {classes.map(c => (
+                  <option key={c.id} value={c.id}>{c.name} — {c.gradeLevel}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                {locale === 'km' ? 'ប្រភេទតារាង (ខែ/ឆមាស/ឆ្នាំ)' : 'Period'}
+              </label>
+              <select
+                value={gradePeriod}
+                onChange={(e) => setGradePeriod(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800 focus:border-blue-500 focus:outline-none"
+              >
+                {GRADE_PERIODS.map(p => (
+                  <option key={p.id} value={p.id}>{locale === 'km' ? p.labelKm : p.labelEn}</option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div className="mt-4 flex items-center gap-3">

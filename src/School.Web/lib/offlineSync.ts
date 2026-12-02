@@ -123,7 +123,7 @@ export function enqueueOfflineMutation(
       try {
         const a = JSON.parse(existing.body || '{}');
         const b = JSON.parse(body || '{}');
-        return a.classId !== b.classId;
+        return !(a.classId === b.classId && (a.period || 'sem1') === (b.period || 'sem1'));
       } catch {
         return true;
       }
@@ -201,10 +201,18 @@ function applyOptimisticCacheUpdate(path: string, method: string, bodyStr?: stri
 
     if (path === '/grades/class-sheet' && method === 'POST') {
       const classId = body.classId;
-      const cacheKeys = [
+      const period = body.period || 'sem1';
+      const params = new URLSearchParams();
+      if (classId && classId > 0) params.set('classId', String(classId));
+      if (period) params.set('period', period);
+      const exactKey = params.toString() ? `/grades/class-sheet?${params.toString()}` : '/grades/class-sheet';
+      const fallbackKey = `/grades/class-sheet?period=${encodeURIComponent(period)}`;
+      const cacheKeys = Array.from(new Set([
+        exactKey,
+        fallbackKey,
         classId ? `/grades/class-sheet?classId=${classId}` : '/grades/class-sheet',
         '/grades/class-sheet'
-      ];
+      ]));
       for (const key of cacheKeys) {
         const cached = getCachedApiResponse<any>(key);
         if (cached?.success && cached?.data?.students) {

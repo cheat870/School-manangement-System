@@ -61,9 +61,9 @@ public class GradesController : ControllerBase
     }
 
     [HttpGet("students/{studentId:long}/report-card")]
-    public async Task<ActionResult<ApiResponse<StudentReportCardDto>>> GetStudentReportCard(long studentId, CancellationToken cancellationToken)
+    public async Task<ActionResult<ApiResponse<StudentReportCardDto>>> GetStudentReportCard(long studentId, [FromQuery] string? period, CancellationToken cancellationToken)
     {
-        var result = await _gradeService.GetStudentReportCardAsync(studentId, cancellationToken);
+        var result = await _gradeService.GetStudentReportCardAsync(studentId, period, cancellationToken);
         if (!result.Success)
         {
             return NotFound(result);
@@ -84,9 +84,9 @@ public class GradesController : ControllerBase
     }
 
     [HttpGet("class-sheet")]
-    public async Task<ActionResult<ApiResponse<ClassScoreSheetDto>>> GetClassScoreSheet([FromQuery] long? classId, CancellationToken cancellationToken)
+    public async Task<ActionResult<ApiResponse<ClassScoreSheetDto>>> GetClassScoreSheet([FromQuery] long? classId, [FromQuery] string? period, CancellationToken cancellationToken)
     {
-        var result = await _gradeService.GetClassScoreSheetAsync(classId, cancellationToken);
+        var result = await _gradeService.GetClassScoreSheetAsync(classId, period, cancellationToken);
         return Ok(result);
     }
 

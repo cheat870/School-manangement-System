@@ -191,8 +191,53 @@ public class GradeService
         return ApiResponse<int>.Ok(affected, $"Grades saved for {affected} students.");
     }
 
-    public async Task<ApiResponse<StudentReportCardDto>> GetStudentReportCardAsync(long studentId, CancellationToken cancellationToken = default)
+    public static string NormalizePeriod(string? period)
     {
+        if (string.IsNullOrWhiteSpace(period)) return "sem1";
+        return period.Trim().ToLowerInvariant();
+    }
+
+    public static string ExtractPeriodKey(string? examName)
+    {
+        if (string.IsNullOrWhiteSpace(examName)) return "sem1";
+        const string prefix = "[PERIOD:";
+        if (examName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            var endIdx = examName.IndexOf(']');
+            if (endIdx > prefix.Length)
+            {
+                return examName.Substring(prefix.Length, endIdx - prefix.Length).Trim().ToLowerInvariant();
+            }
+        }
+        return "sem1";
+    }
+
+    public static bool MatchesPeriod(string? examName, string normalizedPeriod)
+    {
+        if (normalizedPeriod == "annual") return true;
+        return string.Equals(ExtractPeriodKey(examName), normalizedPeriod, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static string GetPeriodDisplayKhmer(string period) => NormalizePeriod(period) switch
+    {
+        "sem1" => "ប្រឡងឆមាសទី១",
+        "sem2" => "ប្រឡងឆមាសទី២",
+        "annual" => "លទ្ធផលប្រចាំឆ្នាំ",
+        "month-01" => "ប្រចាំខែមករា",
+        "month-02" => "ប្រចាំខែកុម្ភៈ",
+        "month-03" => "ប្រចាំខែមីនា",
+        "month-04" => "ប្រចាំខែមេសា",
+        "month-05" => "ប្រចាំខែឧសភា",
+        "month-06" => "ប្រចាំខែមិថុនា",
+        "month-07" => "ប្រចាំខែកក្កដា",
+        "month-11" => "ប្រចាំខែវិច្ឆិកា",
+        "month-12" => "ប្រចាំខែធ្នូ",
+        _ => period
+    };
+
+    public async Task<ApiResponse<StudentReportCardDto>> GetStudentReportCardAsync(long studentId, string? period = null, CancellationToken cancellationToken = default)
+    {
+        var normalizedPeriod = NormalizePeriod(period);
         var student = await _context.Students
             .Include(s => s.Enrollments)
                 .ThenInclude(e => e.Class)
@@ -213,13 +258,23 @@ public class GradeService
         var gradeLevel = activeClass?.GradeLevel;
         var classId = activeEnrollment?.ClassId;
 
+        // Filter grades by period (sem1, sem2, month-XX, or annual across all periods)
+        var periodRecords = student.GradeRecords
+            .Where(g => MatchesPeriod(g.Exam.Name, normalizedPeriod))
+            .ToList();
+
         // Group grades by subject using official MoEYS Grade 7-12 maximum scores
-        var subjectGrades = student.GradeRecords
+        var subjectGrades = periodRecords
             .GroupBy(g => g.Exam.SubjectId)
             .Select(group =>
             {
                 var first = group.First();
-                var avgScore = group.Average(x => x.Score);
+                var explicitAnnual = normalizedPeriod == "annual"
+                    ? group.Where(x => ExtractPeriodKey(x.Exam.Name) == "annual").ToList()
+                    : new List<GradeRecord>();
+                var avgScore = explicitAnnual.Any()
+                    ? explicitAnnual.Average(x => x.Score)
+                    : group.Average(x => x.Score);
                 var officialMax = MoeysGradingRules.GetMaxScore(activeClass, first.Exam.Subject.Code);
                 return new SubjectGradeSummaryDto
                 {
@@ -239,7 +294,7 @@ public class GradeService
         var totalMax = subjectGrades.Sum(s => s.MaxScore);
         var averagePercentage = totalMax > 0 ? (totalScore / totalMax) * 100 : 0;
 
-        // Compute real ClassRank among active classmates using MoEYS subject weights
+        // Compute real ClassRank among active classmates for the selected period using MoEYS subject weights
         int classRank = 1;
         int totalStudentsInClass = 1;
         if (classId.HasValue)
@@ -252,6 +307,8 @@ public class GradeService
                     Records = e.Student.GradeRecords.Select(gr => new
                     {
                         gr.Score,
+                        ExamName = gr.Exam.Name,
+                        SubjectId = gr.Exam.SubjectId,
                         SubjectCode = gr.Exam.Subject.Code
                     }).ToList()
                 })
@@ -260,8 +317,21 @@ public class GradeService
             totalStudentsInClass = Math.Max(1, classmateScores.Count);
             var averages = classmateScores.Select(c =>
             {
-                var sTotal = c.Records.Sum(g => g.Score);
-                var sMax = c.Records.Sum(g => MoeysGradingRules.GetMaxScore(activeClass, g.SubjectCode));
+                var filtered = c.Records
+                    .Where(r => MatchesPeriod(r.ExamName, normalizedPeriod))
+                    .GroupBy(r => r.SubjectId)
+                    .Select(grp =>
+                    {
+                        var explicitAnnual = normalizedPeriod == "annual"
+                            ? grp.Where(x => ExtractPeriodKey(x.ExamName) == "annual").ToList()
+                            : grp.Where(_ => false).ToList();
+                        var score = explicitAnnual.Any() ? explicitAnnual.Average(x => x.Score) : grp.Average(x => x.Score);
+                        var max = MoeysGradingRules.GetMaxScore(activeClass, grp.First().SubjectCode);
+                        return new { Score = score, Max = max };
+                    })
+                    .ToList();
+                var sTotal = filtered.Sum(g => g.Score);
+                var sMax = filtered.Sum(g => g.Max);
                 var avg = sMax > 0 ? (sTotal / sMax) * 100 : 0;
                 return new { c.StudentId, Avg = avg };
             }).OrderByDescending(x => x.Avg).ToList();
@@ -279,6 +349,7 @@ public class GradeService
             ClassName = className,
             GradeLevel = gradeLevel,
             AcademicYear = "2025-2026",
+            Period = normalizedPeriod,
             SubjectGrades = subjectGrades,
             TotalScore = totalScore,
             TotalMaxScore = totalMax,
@@ -333,7 +404,7 @@ public class GradeService
             {
                 return ApiResponse<StudentReportCardDto>.Fail("VALIDATION_ERROR", $"ពិន្ទុមុខវិជ្ជា {subj.KhmerName} ({item.Score}) ត្រូវតែនៅចន្លោះ 0 ដល់ {officialMax} តាមគោលការណ៍ក្រសួង។");
             }
-            if (await UpsertSingleStudentSubjectGradeAsync(student.Id, schoolClass, term?.Id, item.SubjectId, item.Score, item.Remarks, cancellationToken))
+            if (await UpsertSingleStudentSubjectGradeAsync(student.Id, schoolClass, term?.Id, item.SubjectId, item.Score, item.Remarks, "sem1", cancellationToken))
             {
                 updated++;
             }
@@ -342,11 +413,12 @@ public class GradeService
         await _context.SaveChangesAsync(cancellationToken);
         await _auditService.LogAsync("UpsertScores", "GradeRecord", student.Id.ToString(), $"Saved {updated} subject score(s) for {student.KhmerName}.", cancellationToken);
 
-        return await GetStudentReportCardAsync(student.Id, cancellationToken);
+        return await GetStudentReportCardAsync(student.Id, null, cancellationToken);
     }
 
-    public async Task<ApiResponse<ClassScoreSheetDto>> GetClassScoreSheetAsync(long? classId = null, CancellationToken cancellationToken = default)
+    public async Task<ApiResponse<ClassScoreSheetDto>> GetClassScoreSheetAsync(long? classId = null, string? period = null, CancellationToken cancellationToken = default)
     {
+        var normalizedPeriod = NormalizePeriod(period);
         var studentsQuery = _context.Students
             .Include(s => s.Enrollments)
                 .ThenInclude(e => e.Class)
@@ -444,8 +516,18 @@ public class GradeService
             var activeEnroll = st.Enrollments.FirstOrDefault(e => e.Status == EnrollmentStatus.Active);
             var activeClass = activeEnroll?.Class;
             var scores = st.GradeRecords
+                .Where(g => MatchesPeriod(g.Exam.Name, normalizedPeriod))
                 .GroupBy(g => g.Exam.SubjectId)
-                .ToDictionary(g => g.Key, g => (decimal?)Math.Round(g.Average(x => x.Score), 2));
+                .ToDictionary(g => g.Key, g =>
+                {
+                    var explicitAnnual = normalizedPeriod == "annual"
+                        ? g.Where(x => ExtractPeriodKey(x.Exam.Name) == "annual").ToList()
+                        : new List<GradeRecord>();
+                    var val = explicitAnnual.Any()
+                        ? explicitAnnual.Average(x => x.Score)
+                        : g.Average(x => x.Score);
+                    return (decimal?)Math.Round(val, 2);
+                });
             var maxScores = sheetSubjects.ToDictionary(
                 ss => ss.SubjectId,
                 ss => MoeysGradingRules.GetMaxScore(activeClass, ss.Code));
@@ -468,6 +550,7 @@ public class GradeService
         {
             ClassId = classId,
             ClassName = targetClass?.Name ?? "ទាំងអស់ (គ្រប់ថ្នាក់)",
+            Period = normalizedPeriod,
             Subjects = sheetSubjects,
             Students = studentRows
         });
@@ -515,6 +598,7 @@ public class GradeService
             }
         }
 
+        var normalizedPeriod = NormalizePeriod(request.Period);
         int savedCount = 0;
         foreach (var entry in request.Entries)
         {
@@ -524,17 +608,20 @@ public class GradeService
 
             if (entry.Score.HasValue)
             {
-                if (await UpsertSingleStudentSubjectGradeAsync(student.Id, schoolClass, term?.Id, entry.SubjectId, entry.Score.Value, entry.Remarks, cancellationToken))
+                if (await UpsertSingleStudentSubjectGradeAsync(student.Id, schoolClass, term?.Id, entry.SubjectId, entry.Score.Value, entry.Remarks, normalizedPeriod, cancellationToken))
                 {
                     savedCount++;
                 }
             }
             else
             {
-                var examIds = await _context.Exams
+                var classExams = await _context.Exams
                     .Where(e => e.ClassId == schoolClass.Id && e.SubjectId == entry.SubjectId)
-                    .Select(e => e.Id)
                     .ToListAsync(cancellationToken);
+                var examIds = classExams
+                    .Where(e => normalizedPeriod == "annual" || ExtractPeriodKey(e.Name) == normalizedPeriod)
+                    .Select(e => e.Id)
+                    .ToList();
                 if (examIds.Any())
                 {
                     var existingGrades = await _context.GradeRecords
@@ -549,9 +636,9 @@ public class GradeService
         }
 
         await _context.SaveChangesAsync(cancellationToken);
-        await _auditService.LogAsync("SaveClassScoreSheet", "GradeRecord", request.ClassId?.ToString() ?? "ALL", $"Saved {savedCount} score entry/entries via Class Matrix.", cancellationToken);
+        await _auditService.LogAsync("SaveClassScoreSheet", "GradeRecord", request.ClassId?.ToString() ?? "ALL", $"Saved {savedCount} score entry/entries ({normalizedPeriod}) via Class Matrix.", cancellationToken);
 
-        return await GetClassScoreSheetAsync(request.ClassId, cancellationToken);
+        return await GetClassScoreSheetAsync(request.ClassId, normalizedPeriod, cancellationToken);
     }
 
     private async Task<bool> UpsertSingleStudentSubjectGradeAsync(
@@ -561,21 +648,27 @@ public class GradeService
         long subjectId,
         decimal score,
         string? remarks,
-        CancellationToken cancellationToken)
+        string period = "sem1",
+        CancellationToken cancellationToken = default)
     {
+        var normalizedPeriod = NormalizePeriod(period);
         var subject = await _context.Subjects.FindAsync(new object[] { subjectId }, cancellationToken);
         if (subject == null) return false;
 
         var officialMax = MoeysGradingRules.GetMaxScore(schoolClass, subject.Code);
-        var exam = await _context.Exams.FirstOrDefaultAsync(
-            e => e.ClassId == schoolClass.Id && e.SubjectId == subjectId,
-            cancellationToken);
+        var classSubjectExams = await _context.Exams
+            .Where(e => e.ClassId == schoolClass.Id && e.SubjectId == subjectId)
+            .ToListAsync(cancellationToken);
+        var exam = classSubjectExams.FirstOrDefault(e => ExtractPeriodKey(e.Name) == normalizedPeriod);
 
         if (exam == null)
         {
+            var periodTitle = GetPeriodDisplayKhmer(normalizedPeriod);
             exam = new Exam
             {
-                Name = $"ប្រឡងឆមាសទី១: {subject.KhmerName} ({schoolClass.Name})",
+                Name = normalizedPeriod == "sem1"
+                    ? $"ប្រឡងឆមាសទី១: {subject.KhmerName} ({schoolClass.Name})"
+                    : $"[PERIOD:{normalizedPeriod}] {periodTitle}: {subject.KhmerName} ({schoolClass.Name})",
                 ClassId = schoolClass.Id,
                 SubjectId = subjectId,
                 AcademicYearId = schoolClass.AcademicYearId,

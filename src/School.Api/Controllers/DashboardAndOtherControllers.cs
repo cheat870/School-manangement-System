@@ -108,13 +108,14 @@ public class ReportsController : ControllerBase
     }
 
     [HttpGet("grades/csv")]
-    public async Task<IActionResult> DownloadGradesCsv([FromQuery] long? classId, CancellationToken cancellationToken)
+    public async Task<IActionResult> DownloadGradesCsv([FromQuery] long? classId, [FromQuery] string? period, CancellationToken cancellationToken)
     {
-        var csv = await _reportService.GenerateClassGradesCsvAsync(classId, cancellationToken);
+        var csv = await _reportService.GenerateClassGradesCsvAsync(classId, period, cancellationToken);
         var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv)).ToArray();
+        var periodPart = string.IsNullOrWhiteSpace(period) ? "" : $"_{period}";
         var fileName = classId.HasValue 
-            ? $"class_{classId.Value}_grades_{DateTime.UtcNow:yyyyMMdd}.csv"
-            : $"all_classes_grades_{DateTime.UtcNow:yyyyMMdd}.csv";
+            ? $"class_{classId.Value}{periodPart}_grades_{DateTime.UtcNow:yyyyMMdd}.csv"
+            : $"all_classes{periodPart}_grades_{DateTime.UtcNow:yyyyMMdd}.csv";
         return File(bytes, "text/csv", fileName);
     }
 }

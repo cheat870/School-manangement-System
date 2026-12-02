@@ -312,21 +312,22 @@ public class ReportService
         return sb.ToString();
     }
 
-    public async Task<string> GenerateClassGradesCsvAsync(long? classId = null, CancellationToken cancellationToken = default)
+    public async Task<string> GenerateClassGradesCsvAsync(long? classId = null, string? period = null, CancellationToken cancellationToken = default)
     {
-        var sheetRes = await _gradeService.GetClassScoreSheetAsync(classId, cancellationToken);
+        var sheetRes = await _gradeService.GetClassScoreSheetAsync(classId, period, cancellationToken);
         if (!sheetRes.Success || sheetRes.Data == null)
         {
             return "No data found";
         }
 
         var data = sheetRes.Data;
+        var periodLabel = GradeService.GetPeriodDisplayKhmer(data.Period);
         var sb = new StringBuilder();
 
         // MoEYS Header
         sb.AppendLine("\"ព្រះរាជាណាចក្រកម្ពុជា • ជាតិ សាសនា ព្រះមហាក្សត្រ\"");
-        sb.AppendLine("\"ក្រសួងអប់រំ យុវជន និងកីឡា • តារាងលទ្ធផលពិន្ទុ និងចំណាត់ថ្នាក់សិស្ស\"");
-        sb.AppendLine($"\"ថ្នាក់រៀន: {data.ClassName}\",\"កាលបរិច្ឆេទនាំចេញ: {DateTime.UtcNow:yyyy-MM-dd HH:mm} UTC\"");
+        sb.AppendLine($"\"ក្រសួងអប់រំ យុវជន និងកីឡា • តារាងលទ្ធផលពិន្ទុ និងចំណាត់ថ្នាក់សិស្ស ({periodLabel})\"");
+        sb.AppendLine($"\"ថ្នាក់រៀន: {data.ClassName}\",\"ប្រភេទតារាង: {periodLabel}\",\"កាលបរិច្ឆេទនាំចេញ: {DateTime.UtcNow:yyyy-MM-dd HH:mm} UTC\"");
         sb.AppendLine();
 
         // Headers

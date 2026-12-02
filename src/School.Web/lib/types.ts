@@ -239,6 +239,7 @@ export interface StudentReportCard {
   className: string;
   gradeLevel?: string;
   academicYear: string;
+  period?: string;
   subjectGrades: SubjectGradeSummary[];
   totalScore: number;
   totalMaxScore: number;
@@ -274,6 +275,7 @@ export interface ClassSheetStudentRow {
 export interface ClassScoreSheet {
   classId?: number;
   className: string;
+  period?: string;
   subjects: ClassSheetSubject[];
   students: ClassSheetStudentRow[];
 }

@@ -80,6 +80,7 @@ public class StudentReportCardDto
     public string ClassName { get; set; } = string.Empty;
     public string? GradeLevel { get; set; }
     public string AcademicYear { get; set; } = string.Empty;
+    public string Period { get; set; } = "sem1";
     public List<SubjectGradeSummaryDto> SubjectGrades { get; set; } = new();
     public decimal TotalScore { get; set; }
     public decimal TotalMaxScore { get; set; }
@@ -131,6 +132,7 @@ public class ClassScoreSheetDto
 {
     public long? ClassId { get; set; }
     public string ClassName { get; set; } = string.Empty;
+    public string Period { get; set; } = "sem1";
     public List<ClassSheetSubjectDto> Subjects { get; set; } = new();
     public List<ClassSheetStudentRowDto> Students { get; set; } = new();
 }
@@ -146,5 +148,6 @@ public class SaveClassSheetEntryDto
 public class SaveClassScoreSheetDto
 {
     public long? ClassId { get; set; }
+    public string? Period { get; set; }
     public List<SaveClassSheetEntryDto> Entries { get; set; } = new();
 }

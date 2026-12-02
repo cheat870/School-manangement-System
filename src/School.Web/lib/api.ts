@@ -191,11 +191,20 @@ function handleOfflineFallback<T>(
     }
 
     if (path.startsWith('/grades/class-sheet?')) {
-      const fullCached = getCachedApiResponse<ApiResult<ClassScoreSheet>>('/grades/class-sheet');
+      const qs = path.split('?')[1] || '';
+      const params = new URLSearchParams(qs);
+      const period = params.get('period');
+      const fullCached =
+        (period ? getCachedApiResponse<ApiResult<ClassScoreSheet>>(`/grades/class-sheet?period=${encodeURIComponent(period)}`) : null) ||
+        getCachedApiResponse<ApiResult<ClassScoreSheet>>('/grades/class-sheet');
       if (fullCached?.success && fullCached.data) {
+        const clsId = params.get('classId');
+        const filteredStudents = clsId
+          ? fullCached.data.students.filter((st) => String(st.classId) === clsId)
+          : fullCached.data.students;
         return {
           success: true,
-          data: fullCached.data as unknown as T,
+          data: { ...fullCached.data, students: filteredStudents } as unknown as T,
           fromCache: true
         };
       }
@@ -217,9 +226,13 @@ function handleOfflineFallback<T>(
     if (path.startsWith('/grades/class-sheet') && bodyStr) {
       try {
         const parsed = JSON.parse(bodyStr);
-        const key = parsed.classId ? `/grades/class-sheet?classId=${parsed.classId}` : '/grades/class-sheet';
+        const params = new URLSearchParams();
+        if (parsed.classId && parsed.classId > 0) params.set('classId', String(parsed.classId));
+        if (parsed.period) params.set('period', parsed.period);
+        const key = params.toString() ? `/grades/class-sheet?${params.toString()}` : '/grades/class-sheet';
         const updatedSheet =
           getCachedApiResponse<ApiResult<ClassScoreSheet>>(key) ||
+          getCachedApiResponse<ApiResult<ClassScoreSheet>>(`/grades/class-sheet?period=${encodeURIComponent(parsed.period || 'sem1')}`) ||
           getCachedApiResponse<ApiResult<ClassScoreSheet>>('/grades/class-sheet');
         if (updatedSheet?.data) {
           return {
@@ -372,6 +385,9 @@ export async function prefetchOfflineData(): Promise<void> {
     '/academics/classes',
     '/academics/subjects',
     '/grades/class-sheet',
+    '/grades/class-sheet?period=sem1',
+    '/grades/class-sheet?period=sem2',
+    '/grades/class-sheet?period=annual',
     '/announcements'
   ];
   await Promise.allSettled(endpoints.map((ep) => apiFetch(ep)));
@@ -709,8 +725,9 @@ export const api = {
     });
   },
 
-  async getStudentReportCard(studentId: number): Promise<ApiResult<StudentReportCard>> {
-    return apiFetch<StudentReportCard>(`/grades/students/${studentId}/report-card`);
+  async getStudentReportCard(studentId: number, period?: string): Promise<ApiResult<StudentReportCard>> {
+    const qs = period ? `?period=${encodeURIComponent(period)}` : '';
+    return apiFetch<StudentReportCard>(`/grades/students/${studentId}/report-card${qs}`);
   },
 
   async upsertStudentScores(studentId: number, scores: { subjectId: number; score: number; remarks?: string }[]): Promise<ApiResult<StudentReportCard>> {
@@ -720,13 +737,17 @@ export const api = {
     });
   },
 
-  async getClassScoreSheet(classId?: number): Promise<ApiResult<ClassScoreSheet>> {
-    const qs = classId ? `?classId=${classId}` : '';
+  async getClassScoreSheet(classId?: number, period?: string): Promise<ApiResult<ClassScoreSheet>> {
+    const params = new URLSearchParams();
+    if (classId && classId > 0) params.set('classId', String(classId));
+    if (period) params.set('period', period);
+    const qs = params.toString() ? `?${params.toString()}` : '';
     return apiFetch<ClassScoreSheet>(`/grades/class-sheet${qs}`);
   },
 
   async saveClassScoreSheet(data: {
     classId?: number;
+    period?: string;
     entries: { studentId: number; subjectId: number; score: number | null; remarks?: string }[];
   }): Promise<ApiResult<ClassScoreSheet>> {
     return apiFetch<ClassScoreSheet>('/grades/class-sheet', {
@@ -791,12 +812,13 @@ export const api = {
   },
 
   // --- Reports ---
-  async downloadReportCsv(type: 'students' | 'finance' | 'attendance' | 'grades', classId?: number, date?: string): Promise<{ success: boolean; error?: string }> {
+  async downloadReportCsv(type: 'students' | 'finance' | 'attendance' | 'grades', classId?: number, date?: string, period?: string): Promise<{ success: boolean; error?: string }> {
     const token = getToken();
     try {
       const params = new URLSearchParams();
       if (classId && classId > 0) params.append('classId', classId.toString());
       if (date) params.append('date', date);
+      if (period) params.append('period', period);
       const query = params.toString() ? `?${params.toString()}` : '';
       const res = await fetch(`${API_BASE}/reports/${type}/csv${query}`, {
         headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) }
@@ -808,7 +830,7 @@ export const api = {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `${type}_${classId && classId > 0 ? `class_${classId}_` : ''}${date ? `${date}_` : ''}report_${new Date().toISOString().split('T')[0]}.csv`;
+      link.download = `${type}_${classId && classId > 0 ? `class_${classId}_` : ''}${period ? `${period}_` : ''}${date ? `${date}_` : ''}report_${new Date().toISOString().split('T')[0]}.csv`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
