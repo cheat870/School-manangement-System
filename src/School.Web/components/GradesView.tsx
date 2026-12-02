@@ -109,6 +109,7 @@ export default function GradesView() {
   const [extraSubjectId, setExtraSubjectId] = useState<number>(0);
 
   const [selectedStudentId, setSelectedStudentId] = useState<number>(0);
+  const [transcriptSearch, setTranscriptSearch] = useState('');
   const [reportCard, setReportCard] = useState<StudentReportCard | null>(null);
 
   const [loading, setLoading] = useState(true);
@@ -406,6 +407,29 @@ export default function GradesView() {
   const overallGrade = calculateHighSchoolGrade(averageScore);
   const scoresList = reportCard?.subjectGrades || [];
 
+  const matchesStudentQuery = (s: Student, rawQuery: string) => {
+    const q = rawQuery.toLowerCase().trim();
+    if (!q) return true;
+    return (
+      s.khmerName.toLowerCase().includes(q) ||
+      (s.englishName || '').toLowerCase().includes(q) ||
+      s.admissionNumber.toLowerCase().includes(q) ||
+      String(s.id).includes(q) ||
+      (s.currentClassName || '').toLowerCase().includes(q)
+    );
+  };
+
+  const filteredTranscriptStudents = students.filter(s => matchesStudentQuery(s, transcriptSearch));
+
+  const handleTranscriptSearchChange = (value: string) => {
+    setTranscriptSearch(value);
+    if (!value.trim()) return;
+    const matches = students.filter(s => matchesStudentQuery(s, value));
+    if (matches.length > 0 && !matches.some(m => m.id === selectedStudentId)) {
+      setSelectedStudentId(matches[0].id);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* View Switcher Bar */}
@@ -432,21 +456,53 @@ export default function GradesView() {
         </div>
 
         {activeTab === 'transcript' && students.length > 0 && (
-          <div className="flex items-center gap-2">
-            <label className="text-xs font-semibold text-slate-500 whitespace-nowrap">
-              {locale === 'km' ? 'ជ្រើសរើសសិស្ស៖' : 'Select Student:'}
-            </label>
-            <select
-              value={selectedStudentId}
-              onChange={(e) => setSelectedStudentId(Number(e.target.value))}
-              className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 shadow-sm focus:border-blue-500 focus:outline-none"
-            >
-              {students.map(s => (
-                <option key={s.id} value={s.id}>
-                  {s.admissionNumber} - {s.khmerName} ({s.currentClassName || 'Class'})
-                </option>
-              ))}
-            </select>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={transcriptSearch}
+                onChange={(e) => handleTranscriptSearchChange(e.target.value)}
+                placeholder={locale === 'km' ? 'ស្វែងរកឈ្មោះ ឬ អត្តលេខ (ID)...' : 'Search name or student ID...'}
+                className="w-56 sm:w-64 rounded-xl border border-slate-200 bg-slate-50/60 pl-8 pr-8 py-2 text-xs font-medium text-slate-800 shadow-xs focus:border-blue-500 focus:bg-white focus:outline-none"
+              />
+              {transcriptSearch && (
+                <button
+                  type="button"
+                  onClick={() => setTranscriptSearch('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-600"
+                  title={locale === 'km' ? 'សម្អាត' : 'Clear'}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label className="text-xs font-semibold text-slate-500 whitespace-nowrap">
+                {locale === 'km' ? 'ជ្រើសរើសសិស្ស៖' : 'Select Student:'}
+              </label>
+              <select
+                value={filteredTranscriptStudents.some(s => s.id === selectedStudentId) ? selectedStudentId : ''}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (val) setSelectedStudentId(val);
+                }}
+                className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 shadow-sm focus:border-blue-500 focus:outline-none"
+              >
+                {filteredTranscriptStudents.length === 0 ? (
+                  <option value="" disabled>
+                    {locale === 'km' ? 'រកមិនឃើញសិស្សទេ' : 'No matching students'}
+                  </option>
+                ) : (
+                  filteredTranscriptStudents.map(s => (
+                    <option key={s.id} value={s.id}>
+                      {s.admissionNumber} - {s.khmerName} ({s.currentClassName || 'Class'})
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
           </div>
         )}
       </div>
@@ -740,21 +796,45 @@ export default function GradesView() {
       ) : (
         /* REPORT CARD & CLASS RANK TRANSCRIPT */
         <div className="space-y-6">
-          <div className="flex flex-wrap items-center gap-2 bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-sm">
-            <span className="text-xs font-bold text-slate-500 mr-1">
-              {locale === 'km' ? 'សិស្សទាំងអស់ក្នុង Database៖' : 'Database Students:'}
-            </span>
-            {students.map((st) => (
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-bold text-slate-500 mr-1">
+                {locale === 'km'
+                  ? `សិស្សទាំងអស់ក្នុង Database (${filteredTranscriptStudents.length}/${students.length})៖`
+                  : `Database Students (${filteredTranscriptStudents.length}/${students.length}):`}
+              </span>
+              {filteredTranscriptStudents.length === 0 ? (
+                <span className="text-xs text-slate-400 italic">
+                  {locale === 'km'
+                    ? `រកមិនឃើញសិស្សដែលត្រូវនឹង "${transcriptSearch}" ទេ`
+                    : `No students match "${transcriptSearch}"`}
+                </span>
+              ) : (
+                filteredTranscriptStudents.map((st) => (
+                  <button
+                    key={st.id}
+                    onClick={() => setSelectedStudentId(st.id)}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
+                      selectedStudentId === st.id ? 'bg-blue-600 text-white shadow-md' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    <span className={`font-mono text-[10px] mr-1.5 ${selectedStudentId === st.id ? 'text-blue-100' : 'text-blue-600'}`}>
+                      {st.admissionNumber}
+                    </span>
+                    {st.khmerName} ({st.currentClassName || 'Class'})
+                  </button>
+                ))
+              )}
+            </div>
+            {transcriptSearch && (
               <button
-                key={st.id}
-                onClick={() => setSelectedStudentId(st.id)}
-                className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
-                  selectedStudentId === st.id ? 'bg-blue-600 text-white shadow-md' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
+                type="button"
+                onClick={() => setTranscriptSearch('')}
+                className="text-xs font-semibold text-blue-600 hover:underline whitespace-nowrap"
               >
-                {st.khmerName} ({st.currentClassName || 'Class'})
+                {locale === 'km' ? 'បង្ហាញសិស្សទាំងអស់' : 'Show all students'}
               </button>
-            ))}
+            )}
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
