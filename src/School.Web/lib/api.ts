@@ -388,6 +388,8 @@ export async function prefetchOfflineData(): Promise<void> {
     '/grades/class-sheet?period=sem1',
     '/grades/class-sheet?period=sem2',
     '/grades/class-sheet?period=annual',
+    '/finance/categories',
+    '/attendance?',
     '/announcements'
   ];
   await Promise.allSettled(endpoints.map((ep) => apiFetch(ep)));
@@ -812,32 +814,122 @@ export const api = {
   },
 
   // --- Reports ---
-  async downloadReportCsv(type: 'students' | 'finance' | 'attendance' | 'grades', classId?: number, date?: string, period?: string): Promise<{ success: boolean; error?: string }> {
+  async downloadReportCsv(
+    type: 'students' | 'teachers' | 'finance' | 'attendance' | 'grades',
+    classId?: number,
+    date?: string,
+    period?: string
+  ): Promise<{ success: boolean; offlineFallback?: boolean; error?: string }> {
     const token = getToken();
-    try {
-      const params = new URLSearchParams();
-      if (classId && classId > 0) params.append('classId', classId.toString());
-      if (date) params.append('date', date);
-      if (period) params.append('period', period);
-      const query = params.toString() ? `?${params.toString()}` : '';
-      const res = await fetch(`${API_BASE}/reports/${type}/csv${query}`, {
-        headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) }
-      });
-      if (!res.ok) {
-        return { success: false, error: `Download failed (${res.status})` };
-      }
-      const blob = await res.blob();
+    const triggerCsvDownload = (csvContent: string, filename: string) => {
+      const content = csvContent.startsWith('\uFEFF') ? csvContent : `\uFEFF${csvContent}`;
+      const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `${type}_${classId && classId > 0 ? `class_${classId}_` : ''}${period ? `${period}_` : ''}${date ? `${date}_` : ''}report_${new Date().toISOString().split('T')[0]}.csv`;
+      link.download = filename;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
       URL.revokeObjectURL(url);
-      return { success: true };
+    };
+
+    const fileName = `${type}_${classId && classId > 0 ? `class_${classId}_` : ''}${period ? `${period}_` : ''}${date ? `${date}_` : ''}report_${new Date().toISOString().split('T')[0]}.csv`;
+
+    try {
+      if (typeof navigator !== 'undefined' && navigator.onLine) {
+        const params = new URLSearchParams();
+        if (classId && classId > 0) params.append('classId', classId.toString());
+        if (date) params.append('date', date);
+        if (period) params.append('period', period);
+        const query = params.toString() ? `?${params.toString()}` : '';
+        const res = await fetch(`${API_BASE}/reports/${type}/csv${query}`, {
+          headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) }
+        });
+        if (res.ok) {
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = fileName;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          URL.revokeObjectURL(url);
+          return { success: true };
+        }
+      }
+    } catch {
+      // Fall back to local offline cache CSV generation below
+    }
+
+    // Offline / local fallback CSV generator
+    try {
+      const esc = (v?: string | null) => (v || '').replace(/"/g, '""');
+      let csv = '"ព្រះរាជាណាចក្រកម្ពុជា • ជាតិ សាសនា ព្រះមហាក្សត្រ"\n';
+      if (type === 'students') {
+        const res = await api.getStudents();
+        const items = res.data?.items || [];
+        csv += '"ក្រសួងអប់រំ យុវជន និងកីឡា • របាយការណ៍បញ្ជីរាយនាមសិស្ស (Offline)"\n\n';
+        csv += '"ល.រ","អត្តលេខ","គោត្តនាម និងនាម","ឈ្មោះឡាតាំង","ភេទ","ទូរស័ព្ទ","ថ្នាក់រៀន","អាសយដ្ឋាន","អាណាព្យាបាល"\n';
+        items.forEach((s, idx) => {
+          const g = s.gender === 'Female' ? 'ស្រី' : 'ប្រុស';
+          csv += `${idx + 1},"${esc(s.admissionNumber)}","${esc(s.khmerName)}","${esc(s.englishName)}","${g}","${esc(s.phone)}","${esc(s.currentClassName)}","${esc(s.address)}","${esc(s.guardianName)}"\n`;
+        });
+      } else if (type === 'teachers') {
+        const res = await api.getTeachers();
+        const items = res.data || [];
+        csv += '"ក្រសួងអប់រំ យុវជន និងកីឡា • របាយការណ៍បញ្ជីគ្រូបង្រៀន (Offline)"\n\n';
+        csv += '"ល.រ","អត្តលេខគ្រូ","គោត្តនាម និងនាម","ឈ្មោះឡាតាំង","អ៊ីមែល","ទូរស័ព្ទ","ផ្នែក","ឯកទេស","ម៉ោង/សប្ដាហ៍"\n';
+        items.forEach((t, idx) => {
+          csv += `${idx + 1},"${esc(t.employeeNumber)}","${esc(t.khmerName)}","${esc(t.englishName)}","${esc(t.email)}","${esc(t.phone)}","${esc(t.department)}","${esc(t.specialization)}",${t.activeWorkloadHours || 0}\n`;
+        });
+      } else if (type === 'finance') {
+        const res = await api.getFeeCategories();
+        const items = res.data || [];
+        csv += '"ក្រសួងអប់រំ យុវជន និងកីឡា • របាយការណ៍ថវិកាកម្មវិធីសាលា (Offline)"\n\n';
+        csv += '"ល.រ","លេខកូដ","ប្រភេទថវិកា","បរិយាយ","ទឹកប្រាក់ (USD)"\n';
+        items.forEach((c, idx) => {
+          csv += `${idx + 1},${c.id},"${esc(c.name)}","${esc(c.description)}",${c.defaultAmount.toFixed(2)}\n`;
+        });
+      } else if (type === 'attendance') {
+        const res = await api.getAttendance(classId, date);
+        const items = res.data || [];
+        csv += '"ក្រសួងអប់រំ យុវជន និងកីឡា • បញ្ជីស្រង់វត្តមានសិស្ស (Offline)"\n\n';
+        csv += '"ល.រ","កាលបរិច្ឆេទ","ថ្នាក់","អត្តលេខ","ឈ្មោះសិស្ស","ស្ថានភាព","ចំណាំ"\n';
+        items.forEach((r, idx) => {
+          csv += `${idx + 1},"${r.attendanceDate}","${esc(r.className)}","${esc(r.admissionNumber)}","${esc(r.studentNameKhmer)}","${esc(r.statusName || r.status)}","${esc(r.remarks)}"\n`;
+        });
+      } else if (type === 'grades') {
+        const res = await api.getClassScoreSheet(classId, period);
+        const sheet = res.data;
+        csv += `"ក្រសួងអប់រំ យុវជន និងកីឡា • តារាងពិន្ទុសិស្ស (Offline - ${period || 'sem1'})"\n\n`;
+        const subjs = sheet?.subjects || [];
+        const headers = ['"ល.រ"', '"អត្តលេខ"', '"គោត្តនាម និងនាម"', '"ថ្នាក់"', ...subjs.map(s => `"${esc(s.khmerName)} (/${s.maxScore})"`), '"សរុប"', '"មធ្យម (%)"'];
+        csv += headers.join(',') + '\n';
+        (sheet?.students || []).forEach((st, idx) => {
+          let tot = 0, mx = 0;
+          const cols = [(idx + 1).toString(), `"${esc(st.admissionNumber)}"`, `"${esc(st.khmerName)}"`, `"${esc(st.className)}"`];
+          subjs.forEach(s => {
+            const v = st.scores?.[s.subjectId];
+            if (v !== null && v !== undefined) {
+              tot += v;
+              mx += st.maxScores?.[s.subjectId] ?? s.maxScore;
+              cols.push(v.toString());
+            } else {
+              cols.push('"—"');
+            }
+          });
+          const avg = mx > 0 ? `${((tot / mx) * 100).toFixed(1)}%` : '"—"';
+          cols.push(tot.toString(), avg);
+          csv += cols.join(',') + '\n';
+        });
+      }
+
+      triggerCsvDownload(csv, fileName);
+      return { success: true, offlineFallback: true };
     } catch (err: any) {
-      return { success: false, error: err?.message || 'Failed to download report' };
+      return { success: false, error: err?.message || 'Failed to export report' };
     }
   },
 

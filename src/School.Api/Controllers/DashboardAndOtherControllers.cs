@@ -87,6 +87,14 @@ public class ReportsController : ControllerBase
         return File(bytes, "text/csv", $"students_export_{DateTime.UtcNow:yyyyMMdd}.csv");
     }
 
+    [HttpGet("teachers/csv")]
+    public async Task<IActionResult> DownloadTeachersCsv(CancellationToken cancellationToken)
+    {
+        var csv = await _reportService.GenerateTeachersCsvAsync(cancellationToken);
+        var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv)).ToArray();
+        return File(bytes, "text/csv", $"teachers_export_{DateTime.UtcNow:yyyyMMdd}.csv");
+    }
+
     [HttpGet("finance/csv")]
     [Authorize(Roles = "SuperAdmin,SchoolAdmin,Accountant")]
     public async Task<IActionResult> DownloadFinanceCsv(CancellationToken cancellationToken)

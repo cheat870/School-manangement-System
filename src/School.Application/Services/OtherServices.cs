@@ -225,6 +225,8 @@ public class ReportService
         _gradeService = gradeService;
     }
 
+    private static string EscapeCsv(string? value) => (value ?? string.Empty).Replace("\"", "\"\"");
+
     public async Task<string> GenerateStudentCsvAsync(CancellationToken cancellationToken = default)
     {
         var students = await _context.Students
@@ -234,11 +236,43 @@ public class ReportService
             .ToListAsync(cancellationToken);
 
         var sb = new StringBuilder();
-        sb.AppendLine("AdmissionNumber,KhmerName,EnglishName,Gender,Phone,Class,GradeLevel,Address,Status");
+        sb.AppendLine("\"ព្រះរាជាណាចក្រកម្ពុជា • ជាតិ សាសនា ព្រះមហាក្សត្រ\"");
+        sb.AppendLine("\"ក្រសួងអប់រំ យុវជន និងកីឡា • របាយការណ៍បញ្ជីរាយនាមសិស្ស\"");
+        sb.AppendLine($"\"សិស្សសរុប: {students.Count} នាក់\",\"កាលបរិច្ឆេទនាំចេញ: {DateTime.UtcNow:yyyy-MM-dd HH:mm} UTC\"");
+        sb.AppendLine();
+        sb.AppendLine("\"ល.រ\",\"អត្តលេខ\",\"គោត្តនាម និងនាម\",\"ឈ្មោះឡាតាំង\",\"ភេទ\",\"ទូរស័ព្ទ\",\"ថ្នាក់រៀន\",\"កម្រិត\",\"អាសយដ្ឋាន\",\"អាណាព្យាបាល\",\"ស្ថានភាព\"");
+
+        int idx = 1;
         foreach (var s in students)
         {
             var activeClass = s.Enrollments.FirstOrDefault(e => e.Status == EnrollmentStatus.Active)?.Class;
-            sb.AppendLine($"\"{s.AdmissionNumber}\",\"{s.KhmerName}\",\"{s.EnglishName}\",\"{s.Gender}\",\"{s.Phone}\",\"{activeClass?.Name ?? ""}\",\"{activeClass?.GradeLevel ?? ""}\",\"{s.Address}\",\"{s.Status}\"");
+            var genderKm = s.Gender == Gender.Female ? "ស្រី" : (s.Gender == Gender.Male ? "ប្រុស" : s.Gender.ToString());
+            sb.AppendLine($"{idx++},\"{EscapeCsv(s.AdmissionNumber)}\",\"{EscapeCsv(s.KhmerName)}\",\"{EscapeCsv(s.EnglishName)}\",\"{genderKm}\",\"{EscapeCsv(s.Phone)}\",\"{EscapeCsv(activeClass?.Name)}\",\"{EscapeCsv(activeClass?.GradeLevel)}\",\"{EscapeCsv(s.Address)}\",\"{EscapeCsv(s.GuardianName)}\",\"{s.Status}\"");
+        }
+        return sb.ToString();
+    }
+
+    public async Task<string> GenerateTeachersCsvAsync(CancellationToken cancellationToken = default)
+    {
+        var teachers = await _context.Teachers
+            .Include(t => t.HomeroomClasses)
+            .Include(t => t.Timetables)
+            .OrderBy(t => t.EmployeeNumber)
+            .ToListAsync(cancellationToken);
+
+        var sb = new StringBuilder();
+        sb.AppendLine("\"ព្រះរាជាណាចក្រកម្ពុជា • ជាតិ សាសនា ព្រះមហាក្សត្រ\"");
+        sb.AppendLine("\"ក្រសួងអប់រំ យុវជន និងកីឡា • របាយការណ៍បញ្ជីគ្រូបង្រៀន និងបន្ទុកម៉ោង\"");
+        sb.AppendLine($"\"គ្រូបង្រៀនសរុប: {teachers.Count} នាក់\",\"កាលបរិច្ឆេទនាំចេញ: {DateTime.UtcNow:yyyy-MM-dd HH:mm} UTC\"");
+        sb.AppendLine();
+        sb.AppendLine("\"ល.រ\",\"អត្តលេខគ្រូ\",\"គោត្តនាម និងនាម\",\"ឈ្មោះឡាតាំង\",\"អ៊ីមែល\",\"ទូរស័ព្ទ\",\"ក្រុមបច្ចេកទេស/ផ្នែក\",\"ឯកទេស\",\"ថ្នាក់បន្ទុក\",\"ម៉ោងបង្រៀន/សប្ដាហ៍\",\"ស្ថានភាព\"");
+
+        int idx = 1;
+        foreach (var t in teachers)
+        {
+            var classes = string.Join("; ", t.HomeroomClasses.Select(c => c.Name));
+            var hours = t.Timetables.Count;
+            sb.AppendLine($"{idx++},\"{EscapeCsv(t.EmployeeNumber)}\",\"{EscapeCsv(t.KhmerName)}\",\"{EscapeCsv(t.EnglishName)}\",\"{EscapeCsv(t.Email)}\",\"{EscapeCsv(t.Phone)}\",\"{EscapeCsv(t.Department)}\",\"{EscapeCsv(t.Specialization)}\",\"{EscapeCsv(classes)}\",{hours},\"{t.Status}\"");
         }
         return sb.ToString();
     }
@@ -251,10 +285,16 @@ public class ReportService
             .ToListAsync(cancellationToken);
 
         var sb = new StringBuilder();
-        sb.AppendLine("GrantId,CategoryName,Description,AllocatedAmountUSD,Status");
+        sb.AppendLine("\"ព្រះរាជាណាចក្រកម្ពុជា • ជាតិ សាសនា ព្រះមហាក្សត្រ\"");
+        sb.AppendLine("\"ក្រសួងអប់រំ យុវជន និងកីឡា • របាយការណ៍ថវិកាកម្មវិធីសាលា (MoEYS PB)\"");
+        sb.AppendLine($"\"ថវិកាសរុប: ${categories.Sum(c => c.DefaultAmount):F2}\",\"កាលបរិច្ឆេទនាំចេញ: {DateTime.UtcNow:yyyy-MM-dd HH:mm} UTC\"");
+        sb.AppendLine();
+        sb.AppendLine("\"ល.រ\",\"លេខកូដ\",\"ប្រភេទថវិកា/ជំនួយ\",\"បរិយាយ\",\"ទឹកប្រាក់កំណត់ (USD)\",\"ស្ថានភាព\"");
+
+        int idx = 1;
         foreach (var cat in categories)
         {
-            sb.AppendLine($"{cat.Id},\"{cat.Name}\",\"{cat.Description}\",{cat.DefaultAmount:F2},\"Active\"");
+            sb.AppendLine($"{idx++},{cat.Id},\"{EscapeCsv(cat.Name)}\",\"{EscapeCsv(cat.Description)}\",{cat.DefaultAmount:F2},\"Active\"");
         }
         return sb.ToString();
     }
@@ -322,28 +362,21 @@ public class ReportService
 
         var data = sheetRes.Data;
         var periodLabel = GradeService.GetPeriodDisplayKhmer(data.Period);
-        var sb = new StringBuilder();
+        var studentIds = data.Students.Select(s => s.StudentId).ToList();
+        var studentGenders = await _context.Students
+            .Where(s => studentIds.Contains(s.Id))
+            .Select(s => new { s.Id, s.Gender })
+            .ToDictionaryAsync(s => s.Id, s => s.Gender, cancellationToken);
 
-        // MoEYS Header
-        sb.AppendLine("\"ព្រះរាជាណាចក្រកម្ពុជា • ជាតិ សាសនា ព្រះមហាក្សត្រ\"");
-        sb.AppendLine($"\"ក្រសួងអប់រំ យុវជន និងកីឡា • តារាងលទ្ធផលពិន្ទុ និងចំណាត់ថ្នាក់សិស្ស ({periodLabel})\"");
-        sb.AppendLine($"\"ថ្នាក់រៀន: {data.ClassName}\",\"ប្រភេទតារាង: {periodLabel}\",\"កាលបរិច្ឆេទនាំចេញ: {DateTime.UtcNow:yyyy-MM-dd HH:mm} UTC\"");
-        sb.AppendLine();
+        var absentCounts = await _context.AttendanceRecords
+            .Where(a => studentIds.Contains(a.StudentId) && a.Status == AttendanceStatus.Absent)
+            .GroupBy(a => a.StudentId)
+            .Select(g => new { StudentId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.StudentId, g => g.Count, cancellationToken);
 
-        // Headers
-        var headers = new List<string> { "\"ល.រ\"", "\"អត្តលេខ\"", "\"គោត្តនាម និងនាម\"", "\"ថ្នាក់\"" };
-        foreach (var subj in data.Subjects)
-        {
-            headers.Add($"\"{subj.KhmerName.Replace("\"", "\"\"")} (/{subj.MaxScore})\"");
-        }
-        headers.Add("\"ពិន្ទុសរុប\"");
-        headers.Add("\"ពិន្ទុពេញ\"");
-        headers.Add("\"មធ្យម (%)\"");
-        headers.Add("\"និទ្ទេស\"");
-        headers.Add("\"ចំណាត់ថ្នាក់\"");
-        sb.AppendLine(string.Join(",", headers));
+        var femaleCount = data.Students.Count(s => studentGenders.TryGetValue(s.StudentId, out var g) && g == Gender.Female);
+        var maleCount = data.Students.Count(s => studentGenders.TryGetValue(s.StudentId, out var g) && g == Gender.Male);
 
-        // Rows sorted by rank
         var ranked = data.Students.Select(s =>
         {
             decimal total = 0;
@@ -363,19 +396,62 @@ public class ReportService
             return new { Student = s, Total = total, TotalMax = totalMax, Avg = avg, Count = count };
         }).OrderByDescending(x => x.Avg).ToList();
 
+        var sb = new StringBuilder();
+
+        // MoEYS Header
+        sb.AppendLine("\"ព្រះរាជាណាចក្រកម្ពុជា • ជាតិ សាសនា ព្រះមហាក្សត្រ\"");
+        sb.AppendLine($"\"ក្រសួងអប់រំ យុវជន និងកីឡា • តារាងស្រង់ពិន្ទុ និងចំណាត់ថ្នាក់សិស្ស ({periodLabel})\"");
+        sb.AppendLine($"\"ថ្នាក់រៀន: {data.ClassName}\",\"ប្រភេទតារាង: {periodLabel}\",\"សិស្សសរុប: {data.Students.Count} នាក់ (ស្រី {femaleCount} • ប្រុស {maleCount})\",\"កាលបរិច្ឆេទនាំចេញ: {DateTime.UtcNow:yyyy-MM-dd HH:mm} UTC\"");
+        sb.AppendLine();
+
+        // Top 1 to 5 Honor Roll
+        var top5 = ranked.Where(x => x.Count > 0).Take(5).ToList();
+        if (top5.Any())
+        {
+            sb.AppendLine($"\"តារាងកិត្តិយស • ចំណាត់ថ្នាក់លេខ ១ ដល់ លេខ ៥ ({periodLabel})\"");
+            sb.AppendLine("\"ចំណាត់ថ្នាក់\",\"អត្តលេខ\",\"គោត្តនាម និងនាម\",\"ថ្នាក់\",\"ពិន្ទុសរុប\",\"មធ្យម (%)\",\"និទ្ទេស\"");
+            for (int i = 0; i < top5.Count; i++)
+            {
+                var item = top5[i];
+                sb.AppendLine($"\"លេខ {i + 1}\",\"{EscapeCsv(item.Student.AdmissionNumber)}\",\"{EscapeCsv(item.Student.KhmerName)}\",\"{EscapeCsv(item.Student.ClassName)}\",\"{item.Total:0.##}/{item.TotalMax:0.##}\",\"{item.Avg:F1}%\",\"{GetMention(item.Avg)}\"");
+            }
+            sb.AppendLine();
+        }
+
+        // Headers
+        var headers = new List<string> { "\"ល.រ\"", "\"អត្តលេខ\"", "\"គោត្តនាម និងនាម\"", "\"ភេទ\"", "\"ថ្នាក់\"" };
+        foreach (var subj in data.Subjects)
+        {
+            headers.Add($"\"{EscapeCsv(subj.KhmerName)} (/{subj.MaxScore})\"");
+        }
+        headers.Add("\"ពិន្ទុសរុប\"");
+        headers.Add("\"ពិន្ទុពេញ\"");
+        headers.Add("\"មធ្យម (%)\"");
+        headers.Add("\"ចំណាត់ថ្នាក់\"");
+        headers.Add("\"និទ្ទេស\"");
+        headers.Add("\"លទ្ធផល\"");
+        headers.Add("\"អវត្តមាន\"");
+        sb.AppendLine(string.Join(",", headers));
+
         for (int i = 0; i < ranked.Count; i++)
         {
             var item = ranked[i];
             var s = item.Student;
             var rank = item.Count > 0 ? (i + 1).ToString() : "—";
             var mention = item.Count > 0 ? GetMention(item.Avg) : "—";
+            var genderKm = studentGenders.TryGetValue(s.StudentId, out var g)
+                ? (g == Gender.Female ? "ស្រី" : "ប្រុស")
+                : "ប្រុស";
+            var passResult = item.Count > 0 ? (item.Avg >= 50 ? "ជាប់" : "ធ្លាក់") : "គ្មាន";
+            var absCount = absentCounts.TryGetValue(s.StudentId, out var ac) ? ac : 0;
 
             var rowValues = new List<string>
             {
                 (i + 1).ToString(),
-                $"\"{s.AdmissionNumber}\"",
-                $"\"{s.KhmerName}\"",
-                $"\"{s.ClassName}\""
+                $"\"{EscapeCsv(s.AdmissionNumber)}\"",
+                $"\"{EscapeCsv(s.KhmerName)}\"",
+                $"\"{genderKm}\"",
+                $"\"{EscapeCsv(s.ClassName)}\""
             };
 
             foreach (var subj in data.Subjects)
@@ -392,9 +468,11 @@ public class ReportService
 
             rowValues.Add(item.Count > 0 ? item.Total.ToString("0.##") : "\"—\"");
             rowValues.Add(item.Count > 0 ? item.TotalMax.ToString("0.##") : "\"—\"");
-            rowValues.Add(item.Count > 0 ? $"{item.Avg:F1}%" : "\"—\"");
-            rowValues.Add($"\"{mention}\"");
+            rowValues.Add(item.Count > 0 ? $"{item.Avg:F2}%" : "\"—\"");
             rowValues.Add($"\"{rank}\"");
+            rowValues.Add($"\"{mention}\"");
+            rowValues.Add($"\"{passResult}\"");
+            rowValues.Add(absCount.ToString());
 
             sb.AppendLine(string.Join(",", rowValues));
         }
