@@ -35,6 +35,7 @@ yarn-error.log*
 
 # cloudflare
 /.cloudflare/
+/.wrangler/
 
 # vercel
 .vercel
