@@ -109,21 +109,29 @@ builder.Services.AddAuthentication(options =>
 builder.Services.AddAuthorization();
 
 // 6. CORS Policy
-var allowedOrigins = builder.Configuration["CORS__AllowedOrigins"]?.Split(",")
-    ?? Array.Empty<string>();
+var allowedOrigins = (builder.Configuration["CORS__AllowedOrigins"]?.Split(",", StringSplitOptions.RemoveEmptyEntries)
+    ?? Array.Empty<string>())
+    .Select(o => o.Trim().TrimEnd('/'))
+    .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("CorsPolicy", policy =>
     {
-        policy.WithOrigins(
-                  "http://localhost:3000", "http://127.0.0.1:3000",
-                  "http://localhost:3001", "http://127.0.0.1:3001",
-                  "https://school-management-kh.netlify.app",
-                  "https://*.netlify.app"
-              )
-              .WithOrigins(allowedOrigins)
-              .SetIsOriginAllowedToAllowWildcardSubdomains()
+        policy.SetIsOriginAllowed(origin =>
+              {
+                  if (string.IsNullOrWhiteSpace(origin)) return false;
+                  var normalized = origin.Trim().TrimEnd('/');
+                  if (allowedOrigins.Contains(normalized)) return true;
+                  if (!Uri.TryCreate(normalized, UriKind.Absolute, out var uri)) return false;
+                  var host = uri.Host;
+                  return host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+                      || host.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase)
+                      || host.Equals("school-management-kh.netlify.app", StringComparison.OrdinalIgnoreCase)
+                      || host.EndsWith(".netlify.app", StringComparison.OrdinalIgnoreCase)
+                      || host.EndsWith(".pages.dev", StringComparison.OrdinalIgnoreCase)
+                      || host.EndsWith(".workers.dev", StringComparison.OrdinalIgnoreCase);
+              })
               .AllowAnyMethod()
               .AllowAnyHeader()
               .AllowCredentials();

@@ -1,10 +1,12 @@
 {
-  "name": "temp-web",
+  "name": "school-management-system",
   "version": "0.1.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "build:cf": "node -e \"require('child_process').execSync('npx next build', {stdio:'inherit', env:{...process.env, CLOUDFLARE:'1'}})\"",
+    "deploy:cf": "npm run build:cf && cf deploy ./out",
     "start": "next start",
     "lint": "eslint"
   },
@@ -21,6 +23,7 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "cf": "^1.0.0-rc.7",
     "eslint": "^9",
     "eslint-config-next": "^16.4.6",
     "postcss": "^8.5.34",
