@@ -1,0 +1,21 @@
+{
+  "name": "ប្រព័ន្ធគ្រប់គ្រងសាលារៀន | Secondary School System",
+  "short_name": "School System",
+  "description": "ប្រព័ន្ធគ្រប់គ្រងអនុវិទ្យាល័យ និងវិទ្យាល័យ (ថ្នាក់ទី៧-១២) - អាចប្រើប្រាស់បានទាំង Online និង Offline",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#2563eb",
+  "icons": [
+    {
+      "src": "/favicon.ico",
+      "sizes": "48x48",
+      "type": "image/x-icon"
+    },
+    {
+      "src": "/globe.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

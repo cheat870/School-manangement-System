@@ -102,9 +102,13 @@ export default function AttendanceView() {
     if (res.success) {
       setFeedback({
         type: 'success',
-        text: locale === 'km'
-          ? `វត្តមានសិស្ស ${rows.length} នាក់ ត្រូវបានរក្សាទុកក្នុង Database ដោយជោគជ័យ!`
-          : `Saved attendance for ${rows.length} student(s) to database!`
+        text: res.offlineQueued
+          ? (locale === 'km'
+              ? `វត្តមានសិស្ស ${rows.length} នាក់ ត្រូវបានរក្សាទុកក្នុងឧបករណ៍ (Offline) — នឹង Sync ចូល Database ដោយស្វ័យប្រវត្តិពេលមាន Internet!`
+              : `Saved attendance for ${rows.length} student(s) offline — will sync automatically when online!`)
+          : (locale === 'km'
+              ? `វត្តមានសិស្ស ${rows.length} នាក់ ត្រូវបានរក្សាទុកក្នុង Database ដោយជោគជ័យ!`
+              : `Saved attendance for ${rows.length} student(s) to database!`)
       });
       await loadAttendanceSheet(selectedClassId, attendanceDate);
       setTimeout(() => setFeedback(null), 4000);

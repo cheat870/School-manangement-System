@@ -19,13 +19,22 @@ import {
   User,
   UserRole
 } from './types';
+import {
+  getCachedApiResponse,
+  setCachedApiResponse,
+  enqueueOfflineMutation,
+  getOfflineQueue,
+  removeOfflineQueueItem
+} from './offlineSync';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'https://school-api-jpx1.onrender.com/api/v1';
 
-interface ApiResult<T> {
+export interface ApiResult<T> {
   success: boolean;
   data?: T;
   message?: string;
+  fromCache?: boolean;
+  offlineQueued?: boolean;
   error?: { code?: string; message?: string };
 }
 
@@ -129,8 +138,124 @@ async function tryRefreshToken(): Promise<string | null> {
   return null;
 }
 
+const NON_QUEUEABLE_PATHS = new Set([
+  '/auth/login',
+  '/auth/logout',
+  '/auth/refresh-token',
+  '/cloud-storage/sync'
+]);
+
+function handleOfflineFallback<T>(
+  path: string,
+  method: string,
+  body?: BodyInit | null,
+  errMessage?: string
+): ApiResult<T> {
+  if (method === 'GET') {
+    const cached = getCachedApiResponse<ApiResult<T>>(path);
+    if (cached) {
+      return { ...cached, fromCache: true };
+    }
+
+    if (path.startsWith('/students?')) {
+      const fullCached = getCachedApiResponse<ApiResult<{ items: any[]; totalCount: number }>>(
+        '/students?search=&pageNumber=1&pageSize=200'
+      );
+      if (fullCached?.success && fullCached.data?.items) {
+        const qs = path.split('?')[1] || '';
+        const params = new URLSearchParams(qs);
+        const clsId = params.get('classId');
+        const q = (params.get('search') || '').toLowerCase().trim();
+        let items = fullCached.data.items;
+        if (clsId) {
+          items = items.filter((st: any) => String(st.currentClassId) === clsId);
+        }
+        if (q) {
+          items = items.filter(
+            (st: any) =>
+              (st.khmerName || '').toLowerCase().includes(q) ||
+              (st.englishName || '').toLowerCase().includes(q) ||
+              (st.admissionNumber || '').toLowerCase().includes(q)
+          );
+        }
+        return {
+          success: true,
+          data: { items, totalCount: items.length } as unknown as T,
+          fromCache: true
+        };
+      }
+    }
+
+    if (path.startsWith('/attendance?')) {
+      return { success: true, data: [] as unknown as T, fromCache: true };
+    }
+
+    if (path.startsWith('/grades/class-sheet?')) {
+      const fullCached = getCachedApiResponse<ApiResult<ClassScoreSheet>>('/grades/class-sheet');
+      if (fullCached?.success && fullCached.data) {
+        return {
+          success: true,
+          data: fullCached.data as unknown as T,
+          fromCache: true
+        };
+      }
+    }
+
+    return {
+      success: false,
+      error: {
+        code: 'NETWORK_ERROR',
+        message: errMessage || 'No internet connection and no cached data available yet.'
+      }
+    };
+  }
+
+  if (['POST', 'PUT', 'DELETE'].includes(method) && !NON_QUEUEABLE_PATHS.has(path)) {
+    const bodyStr = typeof body === 'string' ? body : undefined;
+    enqueueOfflineMutation(path, method, bodyStr);
+
+    if (path.startsWith('/grades/class-sheet') && bodyStr) {
+      try {
+        const parsed = JSON.parse(bodyStr);
+        const key = parsed.classId ? `/grades/class-sheet?classId=${parsed.classId}` : '/grades/class-sheet';
+        const updatedSheet =
+          getCachedApiResponse<ApiResult<ClassScoreSheet>>(key) ||
+          getCachedApiResponse<ApiResult<ClassScoreSheet>>('/grades/class-sheet');
+        if (updatedSheet?.data) {
+          return {
+            success: true,
+            data: updatedSheet.data as unknown as T,
+            offlineQueued: true,
+            message: 'រក្សាទុកពិន្ទុក្នុងឧបករណ៍ (Offline) — នឹង Sync ស្វ័យប្រវត្តិពេលមាន Internet!'
+          };
+        }
+      } catch {}
+    }
+
+    return {
+      success: true,
+      offlineQueued: true,
+      message: 'រក្សាទុកក្នុងឧបករណ៍ (Offline) — នឹង Sync ស្វ័យប្រវត្តិពេលមាន Internet!'
+    };
+  }
+
+  return {
+    success: false,
+    error: {
+      code: 'NETWORK_ERROR',
+      message: errMessage || 'Unable to connect to backend server.'
+    }
+  };
+}
+
 async function apiFetch<T>(path: string, options: RequestInit = {}, retried = false): Promise<ApiResult<T>> {
   const token = getToken();
+  const method = (options.method || 'GET').toUpperCase();
+
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return handleOfflineFallback<T>(path, method, options.body, 'Offline mode active');
+  }
+
   try {
     const res = await fetch(`${API_BASE}${path}`, {
       ...options,
@@ -166,16 +291,90 @@ async function apiFetch<T>(path: string, options: RequestInit = {}, retried = fa
       };
     }
 
-    return json ?? { success: true };
+    const result: ApiResult<T> = json ?? { success: true };
+    if (method === 'GET' && result.success !== false) {
+      setCachedApiResponse(path, result);
+    }
+    return result;
   } catch (err: any) {
-    return {
-      success: false,
-      error: {
-        code: 'NETWORK_ERROR',
-        message: err?.message || 'Unable to connect to backend server (http://localhost:5000).'
-      }
-    };
+    return handleOfflineFallback<T>(path, method, options.body, err?.message);
   }
+}
+
+export async function syncPendingOfflineMutations(): Promise<{
+  syncedCount: number;
+  remainingCount: number;
+  failedMessage?: string;
+}> {
+  if (typeof window === 'undefined' || !navigator.onLine) {
+    return { syncedCount: 0, remainingCount: getOfflineQueue().length };
+  }
+
+  const queue = getOfflineQueue();
+  if (queue.length === 0) {
+    return { syncedCount: 0, remainingCount: 0 };
+  }
+
+  let syncedCount = 0;
+  for (const item of queue) {
+    try {
+      const token = getToken();
+      const sendRequest = (authTok: string | null) =>
+        fetch(`${API_BASE}${item.path}`, {
+          method: item.method,
+          headers: {
+            ...(item.body ? { 'Content-Type': 'application/json' } : {}),
+            ...(authTok ? { Authorization: `Bearer ${authTok}` } : {})
+          },
+          ...(item.body ? { body: item.body } : {})
+        });
+
+      let res = await sendRequest(token);
+      if (res.status === 401) {
+        const refreshed = await tryRefreshToken();
+        if (refreshed) {
+          res = await sendRequest(refreshed);
+        }
+      }
+
+      if (res.ok || (res.status >= 400 && res.status < 500 && res.status !== 401 && res.status !== 408 && res.status !== 429)) {
+        // Remove on success, or drop permanent 4xx client validation error after syncing
+        if (res.ok) {
+          syncedCount++;
+        }
+        removeOfflineQueueItem(item.id);
+      } else {
+        return {
+          syncedCount,
+          remainingCount: getOfflineQueue().length,
+          failedMessage: `Server returned ${res.status}`
+        };
+      }
+    } catch (err: any) {
+      return {
+        syncedCount,
+        remainingCount: getOfflineQueue().length,
+        failedMessage: err?.message || 'Network unavailable'
+      };
+    }
+  }
+
+  return { syncedCount, remainingCount: getOfflineQueue().length };
+}
+
+export async function prefetchOfflineData(): Promise<void> {
+  if (typeof window === 'undefined' || !navigator.onLine) return;
+  const endpoints = [
+    '/dashboard/stats',
+    '/students?search=&pageNumber=1&pageSize=200',
+    '/teachers',
+    '/academics/years',
+    '/academics/classes',
+    '/academics/subjects',
+    '/grades/class-sheet',
+    '/announcements'
+  ];
+  await Promise.allSettled(endpoints.map((ep) => apiFetch(ep)));
 }
 
 export const api = {

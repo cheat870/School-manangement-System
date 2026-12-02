@@ -3,6 +3,7 @@ import { Inter, Kantumruy_Pro } from 'next/font/google';
 import './globals.css';
 import { LanguageProvider } from '@/context/LanguageContext';
 import { AuthProvider } from '@/context/AuthContext';
+import { OfflineProvider } from '@/context/OfflineContext';
 
 const inter = Inter({
   subsets: ['latin'],
@@ -20,6 +21,7 @@ export const metadata: Metadata = {
   title: 'Secondary School Management System | ប្រព័ន្ធគ្រប់គ្រងអនុវិទ្យាល័យ និងវិទ្យាល័យ',
   description: 'ប្រព័ន្ធគ្រប់គ្រងសាលាចំណេះទូទៅ (ថ្នាក់ទី៧ ដល់ ទី១២) - អនុវិទ្យាល័យ (ឌីប្លូម) និងវិទ្យាល័យ (បាក់ឌុប ផ្នែកវិទ្យាសាស្ត្រ និងសង្គម)',
   keywords: 'Secondary School System, អនុវិទ្យាល័យ, វិទ្យាល័យ, ថ្នាក់ទី៧, ថ្នាក់ទី៨, ថ្នាក់ទី៩, ថ្នាក់ទី១០, ថ្នាក់ទី១១, ថ្នាក់ទី១២, ឌីប្លូម, បាក់ឌុប, BACII, MoEYS',
+  manifest: '/manifest.webmanifest',
 };
 
 export default function RootLayout({
@@ -30,11 +32,13 @@ export default function RootLayout({
   return (
     <html lang="km" className={`${inter.variable} ${khmerFont.variable}`}>
       <body className="min-h-screen bg-slate-50 font-sans antialiased text-slate-800 selection:bg-blue-600 selection:text-white">
-        <LanguageProvider>
-          <AuthProvider>
-            {children}
-          </AuthProvider>
-        </LanguageProvider>
+        <OfflineProvider>
+          <LanguageProvider>
+            <AuthProvider>
+              {children}
+            </AuthProvider>
+          </LanguageProvider>
+        </OfflineProvider>
       </body>
     </html>
   );

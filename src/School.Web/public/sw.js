@@ -1,0 +1,95 @@
+const CACHE_VERSION = 'sms-offline-v1';
+const APP_SHELL_ASSETS = [
+  '/',
+  '/manifest.webmanifest',
+  '/favicon.ico',
+  '/globe.svg',
+  '/file.svg',
+  '/window.svg'
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE_VERSION).then((cache) => {
+      return Promise.allSettled(
+        APP_SHELL_ASSETS.map((url) => cache.add(url).catch(() => null))
+      );
+    })
+  );
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(
+        keys
+          .filter((key) => key !== CACHE_VERSION)
+          .map((key) => caches.delete(key))
+      )
+    )
+  );
+  self.clients.claim();
+});
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET') return;
+
+  const url = new URL(request.url);
+
+  // Never intercept backend API requests (handled by app offline cache & sync queue)
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.hostname.includes('onrender.com') ||
+    url.hostname === 'localhost' && url.port === '5000'
+  ) {
+    return;
+  }
+
+  const isSameOrigin = url.origin === self.location.origin;
+  const isGoogleFont =
+    url.hostname === 'fonts.googleapis.com' ||
+    url.hostname === 'fonts.gstatic.com';
+
+  if (!isSameOrigin && !isGoogleFont) return;
+
+  // Navigation requests: network-first, fall back to cached app shell
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_VERSION).then((cache) => cache.put('/', copy));
+          }
+          return response;
+        })
+        .catch(async () => {
+          const cached =
+            (await caches.match(request)) ||
+            (await caches.match('/')) ||
+            (await caches.match('/index.html'));
+          return cached || new Response('Offline', { status: 503 });
+        })
+    );
+    return;
+  }
+
+  // Static assets (_next/static, CSS, JS, fonts, icons): stale-while-revalidate
+  event.respondWith(
+    caches.match(request).then((cachedResponse) => {
+      const fetchPromise = fetch(request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.ok) {
+            const copy = networkResponse.clone();
+            caches.open(CACHE_VERSION).then((cache) => cache.put(request, copy));
+          }
+          return networkResponse;
+        })
+        .catch(() => cachedResponse);
+
+      return cachedResponse || fetchPromise;
+    })
+  );
+});

@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { User, UserRole } from '@/lib/types';
-import { api } from '@/lib/api';
+import { api, prefetchOfflineData } from '@/lib/api';
 
 interface AuthContextType {
   user: User | null;
@@ -29,21 +29,52 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async function initAuth() {
       try {
         const savedToken = localStorage.getItem('sms_token');
+        const savedUserRaw = localStorage.getItem('sms_user');
         const loggedOut = localStorage.getItem('sms_logged_out') === '1';
 
         if (savedToken && savedToken !== 'mock-initial-token' && savedToken !== 'mock-jwt-token') {
+          // If browser is offline and we have a cached user, restore session immediately
+          if (typeof navigator !== 'undefined' && !navigator.onLine && savedUserRaw) {
+            try {
+              const cachedUser = JSON.parse(savedUserRaw) as User;
+              if (mounted) {
+                setUser(cachedUser);
+                setToken(savedToken);
+                setIsInitializing(false);
+                return;
+              }
+            } catch {}
+          }
+
           const meRes = await api.getMe();
           if (mounted && meRes.success && meRes.data) {
             setUser(meRes.data);
             setToken(localStorage.getItem('sms_token'));
             localStorage.setItem('sms_user', JSON.stringify(meRes.data));
             setIsInitializing(false);
+            prefetchOfflineData().catch(() => {});
             return;
           }
-          // Token expired / invalid and could not refresh
-          localStorage.removeItem('sms_token');
-          localStorage.removeItem('sms_refresh_token');
-          localStorage.removeItem('sms_user');
+
+          // Preserve offline session when server cannot be reached due to network outage
+          if (meRes.error?.code === 'NETWORK_ERROR' && savedUserRaw) {
+            try {
+              const cachedUser = JSON.parse(savedUserRaw) as User;
+              if (mounted) {
+                setUser(cachedUser);
+                setToken(savedToken);
+                setIsInitializing(false);
+                return;
+              }
+            } catch {}
+          }
+
+          // Token expired / invalid and could not refresh (401/403)
+          if (meRes.error?.code !== 'NETWORK_ERROR') {
+            localStorage.removeItem('sms_token');
+            localStorage.removeItem('sms_refresh_token');
+            localStorage.removeItem('sms_user');
+          }
         }
 
         // First-visit / auto-connect with real backend DB JWT if user did not log out
@@ -57,6 +88,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               localStorage.setItem('sms_refresh_token', loginRes.data.refreshToken);
             }
             localStorage.setItem('sms_user', JSON.stringify(loginRes.data.user));
+            prefetchOfflineData().catch(() => {});
+          } else if (savedUserRaw && savedToken) {
+            try {
+              const cachedUser = JSON.parse(savedUserRaw) as User;
+              if (mounted) {
+                setUser(cachedUser);
+                setToken(savedToken);
+              }
+            } catch {}
           }
         }
       } finally {
@@ -83,6 +123,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         localStorage.setItem('sms_user', JSON.stringify(res.data.user));
         setUser(res.data.user);
         setToken(res.data.accessToken);
+        prefetchOfflineData().catch(() => {});
         setIsLoading(false);
         return { success: true };
       } else {

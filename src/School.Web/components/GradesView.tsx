@@ -241,12 +241,16 @@ export default function GradesView() {
       setSheetSubjects(res.data.subjects);
       setSheetRows(res.data.students);
       setDirtyCells({});
-      if (selectedStudentId) await loadReportCard(selectedStudentId);
+      if (selectedStudentId && !res.offlineQueued) await loadReportCard(selectedStudentId);
       setFeedback({
         type: 'success',
-        text: locale === 'km'
-          ? `បានរក្សាទុកពិន្ទុ ${entries.length} មុខវិជ្ជា-សិស្ស ចូល SQLite Database ដោយជោគជ័យ!`
-          : `Saved ${entries.length} score entry/entries cleanly to SQLite database!`
+        text: res.offlineQueued
+          ? (locale === 'km'
+              ? `បានរក្សាទុកពិន្ទុ ${entries.length} មុខវិជ្ជា-សិស្ស ក្នុងឧបករណ៍ (Offline) — នឹង Sync ស្វ័យប្រវត្តិពេលមាន Internet!`
+              : `Saved ${entries.length} score entry/entries offline — will sync automatically when online!`)
+          : (locale === 'km'
+              ? `បានរក្សាទុកពិន្ទុ ${entries.length} មុខវិជ្ជា-សិស្ស ចូល SQLite Database ដោយជោគជ័យ!`
+              : `Saved ${entries.length} score entry/entries cleanly to SQLite database!`)
       });
       setTimeout(() => setFeedback(null), 4000);
     } else {
