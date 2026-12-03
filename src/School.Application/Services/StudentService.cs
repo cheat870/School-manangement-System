@@ -151,6 +151,161 @@ public class StudentService
         return await GetStudentByIdAsync(student.Id, cancellationToken);
     }
 
+    public async Task<ApiResponse<BulkStudentImportResultDto>> BulkCreateStudentsAsync(BulkStudentImportRequestDto request, CancellationToken cancellationToken = default)
+    {
+        if (request.Students == null || request.Students.Count == 0)
+        {
+            return ApiResponse<BulkStudentImportResultDto>.Fail("VALIDATION_ERROR", "មិនមានទិន្នន័យសិស្សសម្រាប់បញ្ចូលទេ (No student rows submitted).");
+        }
+
+        var existingAdmissions = new HashSet<string>(
+            await _context.Students.Select(s => s.AdmissionNumber).ToListAsync(cancellationToken),
+            StringComparer.OrdinalIgnoreCase);
+
+        var classes = await _context.SchoolClasses.AsNoTracking().ToListAsync(cancellationToken);
+        var classesById = classes.ToDictionary(c => c.Id, c => c);
+
+        static string NormalizeClassText(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+            return raw.Trim()
+                .Replace('០', '0').Replace('១', '1').Replace('២', '2').Replace('៣', '3').Replace('៤', '4')
+                .Replace('៥', '5').Replace('៦', '6').Replace('៧', '7').Replace('៨', '8').Replace('៩', '9')
+                .ToLowerInvariant();
+        }
+
+        SchoolClass? ResolveTargetClass(long? rowClassId, string? rowClassName)
+        {
+            if (rowClassId.HasValue && classesById.TryGetValue(rowClassId.Value, out var byId))
+            {
+                return byId;
+            }
+            if (!string.IsNullOrWhiteSpace(rowClassName))
+            {
+                var q = NormalizeClassText(rowClassName);
+                var exact = classes.FirstOrDefault(c =>
+                    NormalizeClassText(c.Name) == q || NormalizeClassText(c.GradeLevel) == q);
+                if (exact != null) return exact;
+
+                var partial = classes.FirstOrDefault(c =>
+                    NormalizeClassText(c.Name).Contains(q) ||
+                    q.Contains(NormalizeClassText(c.Name)) ||
+                    NormalizeClassText(c.GradeLevel).Contains(q));
+                if (partial != null) return partial;
+            }
+            if (request.DefaultClassId.HasValue && classesById.TryGetValue(request.DefaultClassId.Value, out var def))
+            {
+                return def;
+            }
+            return classes.FirstOrDefault();
+        }
+
+        var year = DateTime.UtcNow.Year;
+        var nextSeq = existingAdmissions.Count + 1;
+        string NextAdmissionNo()
+        {
+            string candidate;
+            do
+            {
+                candidate = $"SEC-{year}-{nextSeq:D4}";
+                nextSeq++;
+            } while (existingAdmissions.Contains(candidate));
+            return candidate;
+        }
+
+        var createdEntries = new List<(Student Student, SchoolClass? Class)>();
+        var errors = new List<string>();
+        int skippedCount = 0;
+
+        for (int i = 0; i < request.Students.Count; i++)
+        {
+            var item = request.Students[i];
+            var rowNo = i + 1;
+            if (string.IsNullOrWhiteSpace(item.KhmerName))
+            {
+                skippedCount++;
+                errors.Add($"ជួរទី {rowNo}: ខ្វះឈ្មោះសិស្សជាភាសាខ្មែរ (Skipped).");
+                continue;
+            }
+
+            var admissionNo = item.AdmissionNumber?.Trim();
+            if (string.IsNullOrWhiteSpace(admissionNo))
+            {
+                admissionNo = NextAdmissionNo();
+            }
+            else if (existingAdmissions.Contains(admissionNo))
+            {
+                skippedCount++;
+                errors.Add($"ជួរទី {rowNo} ({item.KhmerName}): អត្តលេខ {admissionNo} មានរួចហើយ (Duplicate skipped).");
+                continue;
+            }
+
+            existingAdmissions.Add(admissionNo);
+            var targetClass = ResolveTargetClass(item.ClassId, item.ClassName);
+
+            var student = new Student
+            {
+                AdmissionNumber = admissionNo,
+                KhmerName = item.KhmerName.Trim(),
+                EnglishName = item.EnglishName?.Trim(),
+                DateOfBirth = item.DateOfBirth,
+                Gender = item.Gender,
+                Phone = item.Phone?.Trim(),
+                Email = item.Email?.Trim().ToLowerInvariant(),
+                Address = item.Address?.Trim(),
+                GuardianName = item.GuardianName?.Trim(),
+                GuardianPhone = item.GuardianPhone?.Trim(),
+                GuardianRelationship = item.GuardianRelationship?.Trim(),
+                Status = StudentStatus.Active
+            };
+
+            _context.Students.Add(student);
+            createdEntries.Add((student, targetClass));
+        }
+
+        if (createdEntries.Count > 0)
+        {
+            await _context.SaveChangesAsync(cancellationToken);
+
+            var now = DateTime.UtcNow;
+            var enrollments = createdEntries
+                .Where(e => e.Class != null)
+                .Select(e => new Enrollment
+                {
+                    StudentId = e.Student.Id,
+                    ClassId = e.Class!.Id,
+                    AcademicYearId = e.Class.AcademicYearId,
+                    EnrolledAt = now,
+                    Status = EnrollmentStatus.Active
+                })
+                .ToList();
+
+            if (enrollments.Count > 0)
+            {
+                _context.Enrollments.AddRange(enrollments);
+                await _context.SaveChangesAsync(cancellationToken);
+            }
+
+            await _auditService.LogAsync(
+                "BulkImport",
+                "Student",
+                "Bulk",
+                $"Bulk imported {createdEntries.Count} student(s) via Excel/CSV ({skippedCount} skipped).",
+                cancellationToken);
+        }
+
+        var summary = $"បានបញ្ចូលសិស្សថ្មីចំនួន {createdEntries.Count} នាក់ដោយជោគជ័យ" +
+            (skippedCount > 0 ? $" (រំលង {skippedCount} នាក់)" : "។");
+
+        return ApiResponse<BulkStudentImportResultDto>.Ok(new BulkStudentImportResultDto
+        {
+            CreatedCount = createdEntries.Count,
+            SkippedCount = skippedCount,
+            Errors = errors,
+            SummaryMessage = summary
+        }, summary);
+    }
+
     public async Task<ApiResponse<StudentDto>> UpdateStudentAsync(long id, UpdateStudentDto request, CancellationToken cancellationToken = default)
     {
         var student = await _context.Students

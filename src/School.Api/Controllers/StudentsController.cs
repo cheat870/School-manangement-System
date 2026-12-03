@@ -48,6 +48,18 @@ public class StudentsController : ControllerBase
         return CreatedAtAction(nameof(GetStudentById), new { id = result.Data!.Id }, result);
     }
 
+    [HttpPost("bulk")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Registrar")]
+    public async Task<ActionResult<ApiResponse<BulkStudentImportResultDto>>> BulkCreateStudents([FromBody] BulkStudentImportRequestDto request, CancellationToken cancellationToken)
+    {
+        var result = await _studentService.BulkCreateStudentsAsync(request, cancellationToken);
+        if (!result.Success)
+        {
+            return BadRequest(result);
+        }
+        return Ok(result);
+    }
+
     [HttpPut("{id:long}")]
     [Authorize(Roles = "SuperAdmin,SchoolAdmin,Registrar")]
     public async Task<ActionResult<ApiResponse<StudentDto>>> UpdateStudent(long id, [FromBody] UpdateStudentDto request, CancellationToken cancellationToken)

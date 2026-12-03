@@ -74,3 +74,34 @@ public class PhotoUploadDto
 {
     public string PhotoUrl { get; set; } = string.Empty;
 }
+
+public class BulkStudentImportItemDto
+{
+    public string? AdmissionNumber { get; set; }
+    public string KhmerName { get; set; } = string.Empty;
+    public string? EnglishName { get; set; }
+    public DateTime? DateOfBirth { get; set; }
+    public Gender Gender { get; set; } = Gender.Male;
+    public string? Phone { get; set; }
+    public string? Email { get; set; }
+    public string? Address { get; set; }
+    public string? GuardianName { get; set; }
+    public string? GuardianPhone { get; set; }
+    public string? GuardianRelationship { get; set; }
+    public long? ClassId { get; set; }
+    public string? ClassName { get; set; }
+}
+
+public class BulkStudentImportRequestDto
+{
+    public long? DefaultClassId { get; set; }
+    public List<BulkStudentImportItemDto> Students { get; set; } = new();
+}
+
+public class BulkStudentImportResultDto
+{
+    public int CreatedCount { get; set; }
+    public int SkippedCount { get; set; }
+    public List<string> Errors { get; set; } = new();
+    public string SummaryMessage { get; set; } = string.Empty;
+}

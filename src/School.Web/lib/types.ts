@@ -325,3 +325,31 @@ export interface BulkPromoteResult {
   skippedCount: number;
   summaryMessage: string;
 }
+
+export interface BulkStudentImportItem {
+  admissionNumber?: string | null;
+  khmerName: string;
+  englishName?: string | null;
+  dateOfBirth?: string | null;
+  gender: 'Male' | 'Female' | 'Other';
+  phone?: string | null;
+  email?: string | null;
+  address?: string | null;
+  guardianName?: string | null;
+  guardianPhone?: string | null;
+  guardianRelationship?: string | null;
+  classId?: number | null;
+  className?: string | null;
+}
+
+export interface BulkStudentImportRequest {
+  defaultClassId?: number | null;
+  students: BulkStudentImportItem[];
+}
+
+export interface BulkStudentImportResult {
+  createdCount: number;
+  skippedCount: number;
+  errors: string[];
+  summaryMessage: string;
+}

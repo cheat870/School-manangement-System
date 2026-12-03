@@ -173,4 +173,62 @@ public class AuthAndEndpointIntegrationTests : IClassFixture<WebApplicationFacto
             if (srcClassId > 0) await _client.DeleteAsync($"/api/v1/academics/classes/{srcClassId}");
         }
     }
+
+    [Fact]
+    public async Task BulkCreateStudents_CreatesMultipleStudentsAndSkipsInvalidRows()
+    {
+        var loginResp = await _client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequestDto
+        {
+            Username = "admin",
+            Password = "Admin@123"
+        });
+        Assert.Equal(HttpStatusCode.OK, loginResp.StatusCode);
+        var loginBody = await loginResp.Content.ReadFromJsonAsync<ApiResponse<LoginResponseDto>>();
+        Assert.NotNull(loginBody?.Data?.AccessToken);
+        _client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", loginBody.Data.AccessToken);
+
+        var createdIds = new List<long>();
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        try
+        {
+            var resp = await _client.PostAsJsonAsync("/api/v1/students/bulk", new BulkStudentImportRequestDto
+            {
+                Students = new List<BulkStudentImportItemDto>
+                {
+                    new()
+                    {
+                        AdmissionNumber = $"XLS-{tag}-1",
+                        KhmerName = $"សិស្ស Excel ទី១ {tag}",
+                        EnglishName = "Excel Student One",
+                        Gender = School.Domain.Enums.Gender.Female,
+                        Phone = "012345678"
+                    },
+                    new()
+                    {
+                        KhmerName = "" // missing name should skip cleanly
+                    }
+                }
+            });
+            Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+            var body = await resp.Content.ReadFromJsonAsync<ApiResponse<BulkStudentImportResultDto>>();
+            Assert.NotNull(body?.Data);
+            Assert.True(body.Success);
+            Assert.Equal(1, body.Data.CreatedCount);
+            Assert.Equal(1, body.Data.SkippedCount);
+
+            var searchResp = await _client.GetAsync($"/api/v1/students?search=XLS-{tag}-1");
+            var paged = await searchResp.Content.ReadFromJsonAsync<ApiResponse<PagedResult<StudentDto>>>();
+            Assert.NotNull(paged?.Data);
+            Assert.Single(paged.Data.Items);
+            createdIds.Add(paged.Data.Items[0].Id);
+        }
+        finally
+        {
+            foreach (var id in createdIds)
+            {
+                await _client.DeleteAsync($"/api/v1/students/{id}");
+            }
+        }
+    }
 }

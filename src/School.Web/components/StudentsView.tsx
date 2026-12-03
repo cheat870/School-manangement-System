@@ -6,6 +6,7 @@ import { useAuth } from '@/context/AuthContext';
 import { api } from '@/lib/api';
 import { Student, SchoolClass } from '@/lib/types';
 import StudentPromotionModal from './StudentPromotionModal';
+import StudentExcelImportModal from './StudentExcelImportModal';
 import {
   CAMBODIA_PROVINCES,
   COMMON_VILLAGES,
@@ -30,7 +31,8 @@ import {
   CheckCircle2,
   Trash2,
   Edit2,
-  AlertCircle
+  AlertCircle,
+  FileSpreadsheet
 } from 'lucide-react';
 
 export default function StudentsView() {
@@ -47,6 +49,7 @@ export default function StudentsView() {
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [levelFilter, setLevelFilter] = useState<'ALL' | 'LOWER_SEC' | 'UPPER_SEC' | 'GRADE_12_SC' | 'GRADE_12_SOC' | 'GRADUATED'>('ALL');
   const [showPromotionModal, setShowPromotionModal] = useState(false);
+  const [showExcelImportModal, setShowExcelImportModal] = useState(false);
 
   // File upload refs
   const addFileInputRef = useRef<HTMLInputElement>(null);
@@ -383,9 +386,9 @@ export default function StudentsView() {
   const upperSecondaryClasses = classes.filter(c => !lowerSecondaryClasses.some(l => l.id === c.id));
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* Top Action Bar */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative flex-1 max-w-md">
           <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
@@ -393,93 +396,106 @@ export default function StudentsView() {
             placeholder={locale === 'km' ? 'ស្វែងរកតាមឈ្មោះ ឬអត្តលេខសិស្ស...' : 'Search student by name or ID...'}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-4 text-sm text-slate-800 placeholder-slate-400 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+            className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-10 pr-4 text-xs sm:text-sm text-slate-800 placeholder-slate-400 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
           />
         </div>
 
         {canManageStudents && (
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowExcelImportModal(true)}
+              className="flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 shadow-xs hover:bg-emerald-100 transition-all active:scale-95"
+            >
+              <FileSpreadsheet className="h-4 w-4 text-emerald-700" />
+              <span>{locale === 'km' ? 'បន្ថែមពី Excel' : 'Import Excel'}</span>
+            </button>
             <button
               type="button"
               onClick={() => setShowPromotionModal(true)}
-              className="flex items-center justify-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-800 shadow-xs hover:bg-emerald-100 transition-all active:scale-95"
+              className="flex items-center justify-center gap-1.5 rounded-xl border border-indigo-300 bg-indigo-50 px-3.5 py-2 text-xs font-bold text-indigo-800 shadow-xs hover:bg-indigo-100 transition-all active:scale-95"
             >
-              <GraduationCap className="h-4 w-4 text-emerald-700" />
-              <span>{locale === 'km' ? 'តម្លើងថ្នាក់ប្រចាំឆ្នាំ' : 'Promote Students'}</span>
+              <GraduationCap className="h-4 w-4 text-indigo-700" />
+              <span>{locale === 'km' ? 'តម្លើងថ្នាក់ប្រចាំឆ្នាំ' : 'Promote'}</span>
             </button>
             <button
               onClick={openAddModal}
-              className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-600/20 hover:bg-blue-700 transition-all active:scale-95"
+              className="flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-md shadow-blue-600/20 hover:bg-blue-700 transition-all active:scale-95"
             >
               <Plus className="h-4 w-4" />
-              <span>{locale === 'km' ? 'ចុះឈ្មោះសិស្សថ្មី' : 'Enroll New Student'}</span>
+              <span>{locale === 'km' ? 'ចុះឈ្មោះសិស្សថ្មី' : 'Enroll Student'}</span>
             </button>
           </div>
         )}
       </div>
 
-      {/* Secondary Level Filter Tabs: អនុវិទ្យាល័យ (៧-៩) & វិទ្យាល័យ (១០-១២) ជាមួយទី១២ វិទ្យាសាស្ត្រ / សង្គម */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2">
-        <button
-          onClick={() => setLevelFilter('ALL')}
-          className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all ${
-            levelFilter === 'ALL'
-              ? 'bg-blue-600 text-white shadow-sm'
-              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-          }`}
-        >
-          {locale === 'km' ? 'ទាំងអស់ (ថ្នាក់ទី ៧-១២)' : 'All (Grades 7-12)'}
-        </button>
-        <button
-          onClick={() => setLevelFilter('LOWER_SEC')}
-          className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all ${
-            levelFilter === 'LOWER_SEC'
-              ? 'bg-blue-600 text-white shadow-sm'
-              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-          }`}
-        >
-          {locale === 'km' ? '🏫 អនុវិទ្យាល័យ (ថ្នាក់ទី ៧-៩)' : '🏫 Lower Secondary (7-9)'}
-        </button>
-        <button
-          onClick={() => setLevelFilter('UPPER_SEC')}
-          className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all ${
-            levelFilter === 'UPPER_SEC'
-              ? 'bg-blue-600 text-white shadow-sm'
-              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-          }`}
-        >
-          {locale === 'km' ? '🎓 វិទ្យាល័យ (ថ្នាក់ទី ១០-១២)' : '🎓 Upper Secondary (10-12)'}
-        </button>
-        <button
-          onClick={() => setLevelFilter('GRADE_12_SC')}
-          className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all ${
-            levelFilter === 'GRADE_12_SC'
-              ? 'bg-emerald-600 text-white shadow-sm'
-              : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-          }`}
-        >
-          {locale === 'km' ? '🔬 ថ្នាក់ទី១២ វិទ្យាសាស្ត្រ (បាក់ឌុប)' : '🔬 Grade 12 Science (BACII)'}
-        </button>
-        <button
-          onClick={() => setLevelFilter('GRADE_12_SOC')}
-          className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all ${
-            levelFilter === 'GRADE_12_SOC'
-              ? 'bg-amber-600 text-white shadow-sm'
-              : 'bg-amber-50 text-amber-800 hover:bg-amber-100'
-          }`}
-        >
-          {locale === 'km' ? '📚 ថ្នាក់ទី១២ សង្គម (បាក់ឌុប)' : '📚 Grade 12 Social (BACII)'}
-        </button>
-        <button
-          onClick={() => setLevelFilter('GRADUATED')}
-          className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all ${
-            levelFilter === 'GRADUATED'
-              ? 'bg-purple-600 text-white shadow-sm'
-              : 'bg-purple-50 text-purple-800 hover:bg-purple-100'
-          }`}
-        >
-          {locale === 'km' ? '🎓 បញ្ចប់ការសិក្សា (Graduated)' : '🎓 Graduated'}
-        </button>
+      {/* Secondary Level Filter Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            onClick={() => setLevelFilter('ALL')}
+            className={`rounded-lg px-3 py-1 text-xs font-bold transition-all ${
+              levelFilter === 'ALL'
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            {locale === 'km' ? 'ទាំងអស់ (៧-១២)' : 'All (7-12)'}
+          </button>
+          <button
+            onClick={() => setLevelFilter('LOWER_SEC')}
+            className={`rounded-lg px-3 py-1 text-xs font-bold transition-all ${
+              levelFilter === 'LOWER_SEC'
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            {locale === 'km' ? '🏫 អនុវិទ្យាល័យ (៧-៩)' : '🏫 Lower Sec (7-9)'}
+          </button>
+          <button
+            onClick={() => setLevelFilter('UPPER_SEC')}
+            className={`rounded-lg px-3 py-1 text-xs font-bold transition-all ${
+              levelFilter === 'UPPER_SEC'
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            {locale === 'km' ? '🎓 វិទ្យាល័យ (១០-១២)' : '🎓 Upper Sec (10-12)'}
+          </button>
+          <button
+            onClick={() => setLevelFilter('GRADE_12_SC')}
+            className={`rounded-lg px-3 py-1 text-xs font-bold transition-all ${
+              levelFilter === 'GRADE_12_SC'
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+            }`}
+          >
+            {locale === 'km' ? '🔬 ទី១២ វិទ្យាសាស្ត្រ' : '🔬 G12 Science'}
+          </button>
+          <button
+            onClick={() => setLevelFilter('GRADE_12_SOC')}
+            className={`rounded-lg px-3 py-1 text-xs font-bold transition-all ${
+              levelFilter === 'GRADE_12_SOC'
+                ? 'bg-amber-600 text-white shadow-sm'
+                : 'bg-amber-50 text-amber-800 hover:bg-amber-100'
+            }`}
+          >
+            {locale === 'km' ? '📚 ទី១២ សង្គម' : '📚 G12 Social'}
+          </button>
+          <button
+            onClick={() => setLevelFilter('GRADUATED')}
+            className={`rounded-lg px-3 py-1 text-xs font-bold transition-all ${
+              levelFilter === 'GRADUATED'
+                ? 'bg-purple-600 text-white shadow-sm'
+                : 'bg-purple-50 text-purple-800 hover:bg-purple-100'
+            }`}
+          >
+            {locale === 'km' ? '🎓 បញ្ចប់ការសិក្សា' : '🎓 Graduated'}
+          </button>
+        </div>
+        <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-600">
+          {locale === 'km' ? `សរុប ${filteredStudents.length} នាក់` : `${filteredStudents.length} students`}
+        </span>
       </div>
 
       {uploadSuccessToast && (
@@ -496,115 +512,119 @@ export default function StudentsView() {
         </div>
       )}
 
-      {/* Students Data Table with Student Photos */}
+      {/* Compact Students Data Table */}
       <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm text-slate-600">
-            <thead className="border-b border-slate-100 bg-slate-50/75 text-xs font-semibold text-slate-500 uppercase tracking-wider">
+          <table className="w-full text-left text-xs text-slate-600">
+            <thead className="border-b border-slate-200 bg-slate-50/90 text-[11px] font-bold text-slate-500">
               <tr>
-                <th className="px-6 py-4">{t.admissionNumber}</th>
-                <th className="px-6 py-4">{locale === 'km' ? 'រូបថត & ឈ្មោះសិស្ស' : 'Student Photo & Name'}</th>
-                <th className="px-6 py-4">{t.gender}</th>
-                <th className="px-6 py-4">{locale === 'km' ? 'ថ្នាក់ & កម្រិត' : 'Class & Level'}</th>
-                <th className="px-6 py-4">{t.phone}</th>
-                <th className="px-6 py-4">{t.status}</th>
-                <th className="px-6 py-4 text-right">Actions</th>
+                <th className="px-3 py-2.5 whitespace-nowrap">{locale === 'km' ? 'អត្តលេខ' : 'ID'}</th>
+                <th className="px-3 py-2.5 whitespace-nowrap">{locale === 'km' ? 'សិស្សានុសិស្ស' : 'Student'}</th>
+                <th className="px-2.5 py-2.5 whitespace-nowrap text-center">{locale === 'km' ? 'ភេទ' : 'Gender'}</th>
+                <th className="px-3 py-2.5 whitespace-nowrap">{locale === 'km' ? 'ថ្នាក់រៀន' : 'Class'}</th>
+                <th className="px-2.5 py-2.5 whitespace-nowrap">{locale === 'km' ? 'ទូរស័ព្ទ' : 'Phone'}</th>
+                <th className="px-2.5 py-2.5 whitespace-nowrap text-center">{locale === 'km' ? 'ស្ថានភាព' : 'Status'}</th>
+                <th className="px-3 py-2.5 whitespace-nowrap text-right">{locale === 'km' ? 'សកម្មភាព' : 'Actions'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-400">
+                  <td colSpan={7} className="py-10 text-center text-slate-400">
                     Loading student records...
                   </td>
                 </tr>
               ) : filteredStudents.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-400">
+                  <td colSpan={7} className="py-10 text-center text-slate-400">
                     {locale === 'km' ? 'មិនមានសិស្សក្នុងកម្រិតនេះទេ។' : 'No students found in this level.'}
                   </td>
                 </tr>
               ) : (
                 filteredStudents.map((student) => (
                   <tr key={student.id} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="px-6 py-4 font-mono font-bold text-blue-600 text-xs">
+                    <td className="px-3 py-2 font-mono font-bold text-blue-600 text-[11px] whitespace-nowrap">
                       {student.admissionNumber}
                     </td>
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-3">
+                    <td className="px-3 py-2">
+                      <div className="flex items-center gap-2.5">
                         {student.photoUrl ? (
                           <img
                             src={student.photoUrl}
                             alt={student.englishName || student.khmerName}
-                            className="h-11 w-11 rounded-xl object-cover ring-2 ring-slate-100 shadow-sm"
+                            className="h-8 w-8 rounded-lg object-cover ring-1 ring-slate-200 shrink-0"
                           />
                         ) : (
-                          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-tr from-blue-700 to-indigo-600 text-white font-black text-sm shadow-sm">
+                          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-tr from-blue-700 to-indigo-600 text-white font-black text-xs shrink-0">
                             {student.khmerName.charAt(0)}
                           </div>
                         )}
-                        <div>
-                          <div className="font-bold text-slate-900 leading-tight">{student.khmerName}</div>
-                          <div className="text-xs text-slate-400 font-medium">{student.englishName || '—'}</div>
+                        <div className="min-w-0">
+                          <div className="font-bold text-[13px] text-slate-900 leading-tight whitespace-nowrap">
+                            {student.khmerName}
+                          </div>
+                          {student.englishName && (
+                            <div className="text-[11px] text-slate-400 font-medium truncate max-w-[165px]">
+                              {student.englishName}
+                            </div>
+                          )}
                         </div>
                       </div>
                     </td>
-                    <td className="px-6 py-4">
-                      <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                    <td className="px-2.5 py-2 text-center whitespace-nowrap">
+                      <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold ${
                         student.gender === 'Female' ? 'bg-pink-50 text-pink-700' : 'bg-blue-50 text-blue-700'
                       }`}>
-                        {student.gender}
+                        {locale === 'km' ? (student.gender === 'Female' ? 'ស្រី' : 'ប្រុស') : student.gender}
                       </span>
                     </td>
-                    <td className="px-6 py-4 font-bold text-slate-800">
-                      <div className="flex flex-col gap-0.5">
-                        <span className="inline-block w-fit rounded-lg bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-800">
-                          {student.currentClassName || '—'}
-                        </span>
-                        {student.currentGradeLevel && (
-                          <span className="text-[11px] font-medium text-slate-500">
-                            {student.currentGradeLevel}
-                          </span>
-                        )}
-                      </div>
+                    <td className="px-3 py-2" title={student.currentGradeLevel || ''}>
+                      <span className="inline-block rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-800 whitespace-nowrap">
+                        {student.currentClassName || '—'}
+                      </span>
+                      {student.currentGradeLevel && (
+                        <div className="text-[10px] text-slate-400 truncate max-w-[140px] mt-0.5">
+                          {student.currentGradeLevel}
+                        </div>
+                      )}
                     </td>
-                    <td className="px-6 py-4 text-slate-500 font-mono text-xs">
+                    <td className="px-2.5 py-2 text-slate-600 font-mono text-[11px] whitespace-nowrap">
                       {student.phone || '—'}
                     </td>
-                    <td className="px-6 py-4">
+                    <td className="px-2.5 py-2 text-center whitespace-nowrap">
                       {student.status === 'Graduated' ? (
-                        <span className="inline-flex items-center gap-1.5 rounded-full bg-purple-50 px-2.5 py-0.5 text-xs font-bold text-purple-700 border border-purple-200">
-                          🎓 {locale === 'km' ? 'បញ្ចប់ការសិក្សា' : 'Graduated'}
+                        <span className="inline-flex items-center gap-1 rounded-full bg-purple-50 px-2 py-0.5 text-[11px] font-bold text-purple-700 border border-purple-200">
+                          🎓 {locale === 'km' ? 'បញ្ចប់សិក្សា' : 'Graduated'}
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
                           <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                           {student.status}
                         </span>
                       )}
                     </td>
-                    <td className="px-6 py-4 text-right">
-                      <div className="inline-flex items-center gap-1.5">
+                    <td className="px-3 py-2 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1">
                         <button
                           onClick={() => setSelectedStudent(student)}
-                          className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 shadow-sm hover:bg-slate-50 transition-all"
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50 transition-all"
                           title={t.view}
                         >
                           <Eye className="h-3.5 w-3.5 text-blue-600" />
-                          <span>{t.view}</span>
+                          <span>{locale === 'km' ? 'មើល' : 'View'}</span>
                         </button>
                         {canManageStudents && (
                           <>
                             <button
                               onClick={() => openEditModal(student)}
-                              className="inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-blue-50/70 px-2.5 py-1.5 text-xs font-bold text-blue-700 shadow-sm hover:bg-blue-100 transition-all"
+                              className="inline-flex items-center justify-center rounded-lg border border-blue-200 bg-blue-50/70 p-1.5 text-blue-700 hover:bg-blue-100 transition-all"
                               title={locale === 'km' ? 'កែប្រែ' : 'Edit'}
                             >
                               <Edit2 className="h-3.5 w-3.5" />
                             </button>
                             <button
                               onClick={() => handleDeleteStudent(student)}
-                              className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50/70 px-2.5 py-1.5 text-xs font-bold text-rose-700 shadow-sm hover:bg-rose-100 transition-all"
+                              className="inline-flex items-center justify-center rounded-lg border border-rose-200 bg-rose-50/70 p-1.5 text-rose-700 hover:bg-rose-100 transition-all"
                               title={locale === 'km' ? 'លុប' : 'Delete'}
                             >
                               <Trash2 className="h-3.5 w-3.5" />
@@ -625,21 +645,36 @@ export default function StudentsView() {
       {isAddModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm overflow-y-auto">
           <div className="relative w-full max-w-xl rounded-3xl bg-white p-6 sm:p-8 shadow-2xl my-8">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-100">
               <h3 className="text-lg font-bold text-slate-900">
                 {editingStudent
                   ? (locale === 'km' ? 'កែប្រែព័ត៌មានសិស្ស (Edit Student Record)' : 'Edit Student Record')
                   : (locale === 'km' ? 'ចុះឈ្មោះសិស្សថ្មី (Enroll Secondary Student)' : 'Enroll New Secondary Student')}
               </h3>
-              <button
-                onClick={() => {
-                  setIsAddModalOpen(false);
-                  setEditingStudent(null);
-                }}
-                className="rounded-xl p-1 text-slate-400 hover:bg-slate-100"
-              >
-                <X className="h-5 w-5" />
-              </button>
+              <div className="flex items-center gap-2">
+                {!editingStudent && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAddModalOpen(false);
+                      setShowExcelImportModal(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 transition-all"
+                  >
+                    <FileSpreadsheet className="h-3.5 w-3.5" />
+                    <span>{locale === 'km' ? 'បញ្ចូលតាម File Excel' : 'Import Excel'}</span>
+                  </button>
+                )}
+                <button
+                  onClick={() => {
+                    setIsAddModalOpen(false);
+                    setEditingStudent(null);
+                  }}
+                  className="rounded-xl p-1 text-slate-400 hover:bg-slate-100"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
             </div>
 
             <form onSubmit={handleSaveStudent} className="mt-4 space-y-4">
@@ -1223,6 +1258,19 @@ export default function StudentsView() {
         locale={locale}
         onPromoted={(summary) => {
           setUploadSuccessToast(`បានតម្លើងថ្នាក់សិស្សជោគជ័យ៖ ${summary}`);
+          setTimeout(() => setUploadSuccessToast(''), 5000);
+          loadClasses();
+          loadStudents();
+        }}
+      />
+
+      <StudentExcelImportModal
+        isOpen={showExcelImportModal}
+        onClose={() => setShowExcelImportModal(false)}
+        classes={classes}
+        locale={locale}
+        onImported={(summary) => {
+          setUploadSuccessToast(summary);
           setTimeout(() => setUploadSuccessToast(''), 5000);
           loadClasses();
           loadStudents();

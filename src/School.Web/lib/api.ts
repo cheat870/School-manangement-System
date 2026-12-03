@@ -18,6 +18,8 @@ import {
   AcademicYear,
   BulkPromoteRequest,
   BulkPromoteResult,
+  BulkStudentImportRequest,
+  BulkStudentImportResult,
   User,
   UserRole
 } from './types';
@@ -605,6 +607,31 @@ export const api = {
       return { success: true, data: normalizeStudent(res.data) };
     }
     return res;
+  },
+
+  async bulkCreateStudents(request: BulkStudentImportRequest): Promise<ApiResult<BulkStudentImportResult>> {
+    const payload = {
+      defaultClassId: request.defaultClassId || null,
+      students: request.students.map((s) => ({
+        admissionNumber: s.admissionNumber || null,
+        khmerName: s.khmerName || '',
+        englishName: s.englishName || null,
+        dateOfBirth: s.dateOfBirth ? new Date(s.dateOfBirth).toISOString() : null,
+        gender: Math.max(0, GENDER_LIST.indexOf(s.gender || 'Male')),
+        phone: s.phone || null,
+        email: s.email || null,
+        address: s.address || null,
+        guardianName: s.guardianName || null,
+        guardianPhone: s.guardianPhone || null,
+        guardianRelationship: s.guardianRelationship || null,
+        classId: s.classId || null,
+        className: s.className || null
+      }))
+    };
+    return apiFetch<BulkStudentImportResult>('/students/bulk', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
   },
 
   async updateStudent(id: number, studentData: Partial<Student> & { classId?: number | null }): Promise<ApiResult<Student>> {
