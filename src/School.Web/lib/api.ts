@@ -41,6 +41,7 @@ import {
   getOfflineQueue,
   removeOfflineQueueItem
 } from './offlineSync';
+import { getCambodiaDateString } from './dateUtils';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'https://school-api-jpx1.onrender.com/api/v1';
 
@@ -1182,7 +1183,7 @@ export const api = {
       URL.revokeObjectURL(url);
     };
 
-    const fileName = `${type}_${classId && classId > 0 ? `class_${classId}_` : ''}${period ? `${period}_` : ''}${date ? `${date}_` : ''}report_${new Date().toISOString().split('T')[0]}.csv`;
+    const fileName = `${type}_${classId && classId > 0 ? `class_${classId}_` : ''}${period ? `${period}_` : ''}${date ? `${date}_` : ''}report_${getCambodiaDateString()}.csv`;
 
     try {
       if (typeof navigator !== 'undefined' && navigator.onLine) {

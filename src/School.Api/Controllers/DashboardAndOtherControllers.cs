@@ -84,7 +84,7 @@ public class ReportsController : ControllerBase
     {
         var csv = await _reportService.GenerateStudentCsvAsync(cancellationToken);
         var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv)).ToArray();
-        return File(bytes, "text/csv", $"students_export_{DateTime.UtcNow:yyyyMMdd}.csv");
+        return File(bytes, "text/csv", $"students_export_{DateTime.UtcNow.AddHours(7):yyyyMMdd}.csv");
     }
 
     [HttpGet("teachers/csv")]
@@ -92,7 +92,7 @@ public class ReportsController : ControllerBase
     {
         var csv = await _reportService.GenerateTeachersCsvAsync(cancellationToken);
         var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv)).ToArray();
-        return File(bytes, "text/csv", $"teachers_export_{DateTime.UtcNow:yyyyMMdd}.csv");
+        return File(bytes, "text/csv", $"teachers_export_{DateTime.UtcNow.AddHours(7):yyyyMMdd}.csv");
     }
 
     [HttpGet("finance/csv")]
@@ -101,7 +101,7 @@ public class ReportsController : ControllerBase
     {
         var csv = await _reportService.GenerateFinancialCsvAsync(cancellationToken);
         var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv)).ToArray();
-        return File(bytes, "text/csv", $"finance_export_{DateTime.UtcNow:yyyyMMdd}.csv");
+        return File(bytes, "text/csv", $"finance_export_{DateTime.UtcNow.AddHours(7):yyyyMMdd}.csv");
     }
 
     [HttpGet("attendance/csv")]
@@ -110,8 +110,8 @@ public class ReportsController : ControllerBase
         var csv = await _reportService.GenerateAttendanceCsvAsync(classId, date, cancellationToken);
         var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv)).ToArray();
         var fileName = classId.HasValue 
-            ? $"class_{classId.Value}_attendance_{DateTime.UtcNow:yyyyMMdd}.csv"
-            : $"attendance_export_{DateTime.UtcNow:yyyyMMdd}.csv";
+            ? $"class_{classId.Value}_attendance_{DateTime.UtcNow.AddHours(7):yyyyMMdd}.csv"
+            : $"attendance_export_{DateTime.UtcNow.AddHours(7):yyyyMMdd}.csv";
         return File(bytes, "text/csv", fileName);
     }
 
@@ -122,8 +122,8 @@ public class ReportsController : ControllerBase
         var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv)).ToArray();
         var periodPart = string.IsNullOrWhiteSpace(period) ? "" : $"_{period}";
         var fileName = classId.HasValue 
-            ? $"class_{classId.Value}{periodPart}_grades_{DateTime.UtcNow:yyyyMMdd}.csv"
-            : $"all_classes{periodPart}_grades_{DateTime.UtcNow:yyyyMMdd}.csv";
+            ? $"class_{classId.Value}{periodPart}_grades_{DateTime.UtcNow.AddHours(7):yyyyMMdd}.csv"
+            : $"all_classes{periodPart}_grades_{DateTime.UtcNow.AddHours(7):yyyyMMdd}.csv";
         return File(bytes, "text/csv", fileName);
     }
 }

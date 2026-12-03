@@ -24,7 +24,7 @@ public class DashboardService
         var totalClasses = await _context.SchoolClasses.CountAsync(cancellationToken);
         var totalSubjects = await _context.Subjects.CountAsync(s => s.IsActive, cancellationToken);
 
-        var today = DateTime.UtcNow.Date;
+        var today = DateTime.UtcNow.AddHours(7).Date;
         var todayAttendance = await _context.AttendanceRecords.Where(a => a.AttendanceDate.Date == today).ToListAsync(cancellationToken);
         var todayRate = todayAttendance.Count > 0
             ? Math.Round((decimal)todayAttendance.Count(a => a.Status == AttendanceStatus.Present) / todayAttendance.Count * 100, 1)

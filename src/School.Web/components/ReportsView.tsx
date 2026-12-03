@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
 import { api } from '@/lib/api';
 import { usePersistedTab } from '@/lib/usePersistedTab';
+import { getCambodiaDateString } from '@/lib/dateUtils';
 import { GRADE_PERIODS, calculateHighSchoolGrade, isSubjectApplicable } from '@/lib/grading';
 import HonorRollPoster, { RankedHonorEntry } from './HonorRollPoster';
 import StudentFollowUpBook from './StudentFollowUpBook';
@@ -51,7 +52,27 @@ export default function ReportsView() {
   const [selectedClassId, setSelectedClassId] = useState<number>(0);
   const [gradePeriod, setGradePeriod] = useState<string>('sem1');
   const [attendanceClassId, setAttendanceClassId] = useState<number>(0);
-  const [attendanceDate, setAttendanceDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const lastAutoAttDateRef = useRef<string>(getCambodiaDateString());
+  const [attendanceDate, setAttendanceDate] = useState<string>(() => getCambodiaDateString());
+
+  useEffect(() => {
+    const syncToday = () => {
+      const latest = getCambodiaDateString();
+      if (latest !== lastAutoAttDateRef.current) {
+        const prevAuto = lastAutoAttDateRef.current;
+        lastAutoAttDateRef.current = latest;
+        setAttendanceDate(prev => (prev === prevAuto ? latest : prev));
+      }
+    };
+    const intervalId = window.setInterval(syncToday, 60_000);
+    window.addEventListener('focus', syncToday);
+    document.addEventListener('visibilitychange', syncToday);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', syncToday);
+      document.removeEventListener('visibilitychange', syncToday);
+    };
+  }, []);
   const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Live Score Sheet + Ranked Data (for Class Report Print, Honor Roll, & Follow-up Ranks)

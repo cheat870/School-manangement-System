@@ -76,7 +76,7 @@ public class AttendanceService
 
     public async Task<ApiResponse<AttendanceSummaryDto>> GetAttendanceSummaryAsync(long? classId, DateTime? date, CancellationToken cancellationToken = default)
     {
-        var targetDate = (date ?? DateTime.UtcNow).Date;
+        var targetDate = (date ?? DateTime.UtcNow.AddHours(7)).Date;
         var query = _context.AttendanceRecords.Where(a => a.AttendanceDate.Date == targetDate);
 
         if (classId.HasValue)

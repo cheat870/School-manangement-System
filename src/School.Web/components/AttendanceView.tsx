@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/context/AuthContext';
 import { api } from '@/lib/api';
+import { formatGregorianDateLabel, getCambodiaDateString } from '@/lib/dateUtils';
 import {
   AttendanceRecord,
   AttendanceSubmissionNotification,
@@ -52,9 +53,31 @@ export default function AttendanceView({ initialTarget }: AttendanceViewProps = 
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [selectedClassId, setSelectedClassId] = useState<number>(initialTarget?.classId || 0);
-  const [attendanceDate, setAttendanceDate] = useState(
-    initialTarget?.date || new Date().toISOString().split('T')[0]
+  const [todayDate, setTodayDate] = useState<string>(() => getCambodiaDateString());
+  const lastAutoDateRef = useRef<string>(getCambodiaDateString());
+  const [attendanceDate, setAttendanceDate] = useState<string>(
+    () => initialTarget?.date || getCambodiaDateString()
   );
+
+  useEffect(() => {
+    const syncToday = () => {
+      const latest = getCambodiaDateString();
+      setTodayDate(prevToday => (prevToday === latest ? prevToday : latest));
+      if (latest !== lastAutoDateRef.current) {
+        const prevAuto = lastAutoDateRef.current;
+        lastAutoDateRef.current = latest;
+        setAttendanceDate(prev => (prev === prevAuto ? latest : prev));
+      }
+    };
+    const intervalId = window.setInterval(syncToday, 60_000);
+    window.addEventListener('focus', syncToday);
+    document.addEventListener('visibilitychange', syncToday);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', syncToday);
+      document.removeEventListener('visibilitychange', syncToday);
+    };
+  }, []);
   const [rows, setRows] = useState<AttendanceRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -400,12 +423,28 @@ export default function AttendanceView({ initialTarget }: AttendanceViewProps = 
 
             <div>
               <label className="block text-[11px] font-bold text-slate-500 mb-1">{t.selectDate}</label>
-              <input
-                type="date"
-                value={attendanceDate}
-                onChange={(e) => setAttendanceDate(e.target.value)}
-                className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 shadow-xs focus:border-blue-500 focus:outline-none"
-              />
+              <div className="flex flex-wrap items-center gap-1.5">
+                <input
+                  type="date"
+                  value={attendanceDate}
+                  onChange={(e) => setAttendanceDate(e.target.value || todayDate)}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 shadow-xs focus:border-blue-500 focus:outline-none"
+                />
+                {attendanceDate && (
+                  <span className="rounded-xl border border-slate-200/80 bg-slate-50 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 whitespace-nowrap">
+                    {formatGregorianDateLabel(attendanceDate, locale)}
+                  </span>
+                )}
+                {attendanceDate !== todayDate && (
+                  <button
+                    type="button"
+                    onClick={() => setAttendanceDate(todayDate)}
+                    className="rounded-xl border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-[11px] font-bold text-blue-700 hover:bg-blue-100 whitespace-nowrap"
+                  >
+                    {locale === 'km' ? 'ថ្ងៃនេះ' : 'Today'}
+                  </button>
+                )}
+              </div>
             </div>
 
             {submissionStatus?.isSubmitted && (
