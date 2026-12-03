@@ -12,7 +12,6 @@ import {
   Search,
   AlertCircle,
   Sparkles,
-  ShieldCheck,
   X
 } from 'lucide-react';
 
@@ -117,31 +116,6 @@ export default function CourseRegistrationView() {
 
   return (
     <div className="space-y-6">
-      {/* Free Education Banner */}
-      <div className="rounded-2xl border border-blue-200 bg-gradient-to-r from-blue-50 to-indigo-50 p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-600 text-white font-black text-xl shadow-md">
-            🏛️
-          </div>
-          <div>
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800 mb-1">
-              <ShieldCheck className="h-3.5 w-3.5" /> សាលារដ្ឋ • សិក្សាដោយឥតគិតថ្លៃ ១០០% (Database Synced)
-            </div>
-            <h3 className="text-base font-black text-slate-900">
-              {locale === 'km' ? 'កម្មវិធីជ្រើសរើសផ្នែក & មុខវិជ្ជាសិក្សា (ថ្នាក់ទី៧-១២)' : 'Track & Subject Registration (Grades 7-12)'}
-            </h3>
-            <p className="text-xs text-slate-600">
-              {locale === 'km'
-                ? 'រាល់ការបន្ថែម ឬដកមុខវិជ្ជាត្រូវបានរក្សាទុកជាអចិន្ត្រៃយ៍ក្នុង Database និងឥតគិតថ្លៃ ១០០%។'
-                : 'All subject additions and drops persist permanently in SQLite with $0.00 tuition.'}
-            </p>
-          </div>
-        </div>
-        <span className="rounded-xl bg-white px-3 py-1.5 text-xs font-black text-emerald-700 border border-emerald-200 shadow-sm">
-          ថ្លៃសិក្សា៖ $0.00 (ឥតគិតថ្លៃ)
-        </span>
-      </div>
-
       {/* Student Switcher */}
       <div className="flex flex-wrap items-center gap-2 bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-sm">
         <span className="text-xs font-bold text-slate-500 mr-1">
