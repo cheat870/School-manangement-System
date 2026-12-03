@@ -214,6 +214,7 @@ export default function Home() {
         <Header
           onOpenMobile={() => setIsMobileOpen(true)}
           title={getTabTitle()}
+          onNavigateTab={setCurrentTab}
         />
 
         <main className="flex-1 p-6 sm:p-8 max-w-7xl w-full mx-auto">
