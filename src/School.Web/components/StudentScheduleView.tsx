@@ -354,6 +354,9 @@ export default function StudentScheduleView() {
         periodSuffixEn: 'Periods/Week'
       };
 
+  const teacherStandardHours = activeDbTeacher?.standardWorkloadHours || 18;
+  const teacherOvertimeHours = Math.max(0, profileHero.periodCount - teacherStandardHours);
+
   const dailyLectures = activeSchedule
     .filter((s) => s.dayOfWeek === selectedDay)
     .sort((a, b) => a.startTime.localeCompare(b.startTime));
@@ -511,10 +514,38 @@ export default function StudentScheduleView() {
                 <span className="text-slate-600">•</span>
                 <span>{locale === 'km' ? '១ម៉ោង = ៥០នាទី' : '50 min/period'}</span>
                 <span className="text-slate-600">•</span>
-                <span className="text-amber-400 font-semibold">
-                  {profileHero.periodCount}{' '}
-                  {locale === 'km' ? profileHero.periodSuffixKm : profileHero.periodSuffixEn}
-                </span>
+                {isTeacherMode ? (
+                  <>
+                    <span className="text-amber-400 font-semibold">
+                      {profileHero.periodCount} / {teacherStandardHours}{' '}
+                      {locale === 'km' ? profileHero.periodSuffixKm : profileHero.periodSuffixEn}
+                    </span>
+                    {teacherOvertimeHours > 0 ? (
+                      <span className="rounded-md bg-amber-500/20 border border-amber-400/40 px-2 py-0.5 text-[11px] font-bold text-amber-300">
+                        {locale === 'km'
+                          ? `លើសបទដ្ឋាន +${teacherOvertimeHours} ម៉ោង (បន្ថែមម៉ោង)`
+                          : `+${teacherOvertimeHours}h Overtime (Std ${teacherStandardHours}h)`}
+                      </span>
+                    ) : profileHero.periodCount === teacherStandardHours ? (
+                      <span className="rounded-md bg-emerald-500/20 border border-emerald-400/40 px-2 py-0.5 text-[11px] font-bold text-emerald-300">
+                        {locale === 'km'
+                          ? `✓ គ្រប់បទដ្ឋាន ${teacherStandardHours} ម៉ោង/សប្តាហ៍`
+                          : `✓ Standard ${teacherStandardHours}h/week`}
+                      </span>
+                    ) : (
+                      <span className="rounded-md bg-slate-800/90 border border-slate-700 px-2 py-0.5 text-[11px] font-medium text-slate-300">
+                        {locale === 'km'
+                          ? `បទដ្ឋានគ្រូឧត្តម៖ ${teacherStandardHours} ម៉ោង/សប្តាហ៍`
+                          : `Standard: ${teacherStandardHours}h/week`}
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <span className="text-amber-400 font-semibold">
+                    {profileHero.periodCount}{' '}
+                    {locale === 'km' ? profileHero.periodSuffixKm : profileHero.periodSuffixEn}
+                  </span>
+                )}
               </p>
             </div>
           </div>
@@ -1044,10 +1075,12 @@ export default function StudentScheduleView() {
                 </div>
                 <div>
                   <span className="text-[10px] text-slate-500 uppercase font-bold block">
-                    {isTeacherMode ? 'ម៉ោងបង្រៀនសរុប:' : 'ម៉ោងសិក្សាសរុប (Weekly Hours):'}
+                    {isTeacherMode ? 'ម៉ោងបង្រៀនសរុប (បទដ្ឋាន ១៨):' : 'ម៉ោងសិក្សាសរុប (Weekly Hours):'}
                   </span>
-                  <span className="font-black text-emerald-700">
-                    {profileHero.periodCount} ម៉ោង/សប្តាហ៍
+                  <span className={`font-black ${isTeacherMode && teacherOvertimeHours > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
+                    {isTeacherMode
+                      ? `${profileHero.periodCount} / ${teacherStandardHours} ម៉ោង/សប្តាហ៍${teacherOvertimeHours > 0 ? ` (លើស +${teacherOvertimeHours} ម៉ោង)` : ''}`
+                      : `${profileHero.periodCount} ម៉ោង/សប្តាហ៍`}
                   </span>
                 </div>
               </div>

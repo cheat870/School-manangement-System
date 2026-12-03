@@ -312,6 +312,13 @@ public class AuthAndEndpointIntegrationTests : IClassFixture<WebApplicationFacto
             Assert.Equal("07:00", slot.StartTime);
             Assert.Equal(samplePhoto, slot.TeacherPhotoUrl);
             Assert.Equal(subjects[0].Code, slot.SubjectCode);
+
+            var tchDetailResp = await client.GetAsync($"/api/v1/teachers/{teacherId}");
+            Assert.Equal(HttpStatusCode.OK, tchDetailResp.StatusCode);
+            var tchDetail = (await tchDetailResp.Content.ReadFromJsonAsync<ApiResponse<TeacherDto>>())!.Data!;
+            Assert.Equal(1, tchDetail.ActiveWorkloadHours);
+            Assert.Equal(18, tchDetail.StandardWorkloadHours);
+            Assert.Equal(0, tchDetail.OvertimeHours);
         }
         finally
         {

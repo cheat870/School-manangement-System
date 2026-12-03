@@ -1229,8 +1229,30 @@ export default function AcademicsView() {
                   onChange={e => setSlotForm({ ...slotForm, teacherId: Number(e.target.value) })}
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 focus:border-blue-500 focus:outline-none"
                 >
-                  {teachers.map(tc => <option key={tc.id} value={tc.id}>{tc.khmerName}</option>)}
+                  {teachers.map(tc => {
+                    const std = tc.standardWorkloadHours || 18;
+                    const over = tc.activeWorkloadHours >= std;
+                    return (
+                      <option key={tc.id} value={tc.id}>
+                        {tc.khmerName} ({tc.activeWorkloadHours}/{std} {locale === 'km' ? 'ម៉ោង' : 'h'}{over ? ' ⚠️' : ''})
+                      </option>
+                    );
+                  })}
                 </select>
+                {(() => {
+                  const selTch = teachers.find(tc => tc.id === slotForm.teacherId);
+                  const std = selTch?.standardWorkloadHours || 18;
+                  if (selTch && selTch.activeWorkloadHours >= std) {
+                    return (
+                      <p className="mt-1 text-[11px] font-semibold text-amber-700">
+                        {locale === 'km'
+                          ? `ចំណាំ៖ ${selTch.khmerName} មាន ${selTch.activeWorkloadHours}/${std} ម៉ោង/សប្តាហ៍រួចហើយ (បទដ្ឋានគ្រូឧត្តម ១៨ ម៉ោង)`
+                          : `Note: ${selTch.khmerName} already has ${selTch.activeWorkloadHours}/${std} weekly periods (MoEYS 18h norm).`}
+                      </p>
+                    );
+                  }
+                  return null;
+                })()}
               </div>
 
               <div className="grid grid-cols-2 gap-3">

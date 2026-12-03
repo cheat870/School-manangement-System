@@ -29,6 +29,10 @@ public class TeacherService
                 .ThenInclude(ta => ta.Class)
             .Include(t => t.TeacherAssignments)
                 .ThenInclude(ta => ta.Subject)
+            .Include(t => t.Timetables)
+                .ThenInclude(tt => tt.Class)
+            .Include(t => t.Timetables)
+                .ThenInclude(tt => tt.Subject)
             .AsNoTracking();
 
         if (!string.IsNullOrWhiteSpace(search))
@@ -104,6 +108,10 @@ public class TeacherService
                 .ThenInclude(ta => ta.Class)
             .Include(t => t.TeacherAssignments)
                 .ThenInclude(ta => ta.Subject)
+            .Include(t => t.Timetables)
+                .ThenInclude(tt => tt.Class)
+            .Include(t => t.Timetables)
+                .ThenInclude(tt => tt.Subject)
             .AsNoTracking()
             .FirstOrDefaultAsync(t => t.Id == id, cancellationToken);
 
@@ -321,11 +329,19 @@ public class TeacherService
     {
         var classes = teacher.HomeroomClasses.Select(c => $"{c.Name} (Homeroom)")
             .Concat(teacher.TeacherAssignments.Select(ta => ta.Class.Name))
+            .Concat(teacher.Timetables.Where(tt => tt.Class != null).Select(tt => tt.Class.Name))
             .Distinct()
             .ToList();
 
-        var subjects = teacher.TeacherAssignments.Select(ta => ta.Subject.KhmerName).Distinct().ToList();
-        var workload = teacher.TeacherAssignments.Sum(ta => ta.Subject.CreditHours);
+        var subjects = teacher.TeacherAssignments.Select(ta => ta.Subject.KhmerName)
+            .Concat(teacher.Timetables.Where(tt => tt.Subject != null).Select(tt => tt.Subject.KhmerName))
+            .Distinct()
+            .ToList();
+
+        // Count actual scheduled weekly teaching periods (50-min periods), falling back to TeacherAssignments
+        var workload = teacher.Timetables.Count > 0
+            ? teacher.Timetables.Count
+            : teacher.TeacherAssignments.Sum(ta => ta.Subject.CreditHours);
 
         return new TeacherDto
         {
@@ -343,6 +359,7 @@ public class TeacherService
             AssignedClasses = classes,
             AssignedSubjects = subjects,
             ActiveWorkloadHours = workload,
+            StandardWorkloadHours = MoeysTimetableBuilder.StandardHighSchoolWeeklyHours,
             HasUserAccount = teacher.UserId.HasValue
         };
     }

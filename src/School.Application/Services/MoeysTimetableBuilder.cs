@@ -7,10 +7,13 @@ namespace School.Application.Services;
 
 /// <summary>
 /// Builds official Cambodian MoEYS (ក្រសួងអប់រំ យុវជន និងកីឡា) weekly timetables
-/// for Grades 7-12 (50-minute periods across Mon-Sat with Lower Secondary 30h & Upper Secondary 32h).
+/// for Grades 7-12 (50-minute periods across Mon-Sat with Lower Secondary 30h & Upper Secondary 32h)
+/// respecting Cambodia's 18 hours/week statutory high school teacher workload norm.
 /// </summary>
 public static class MoeysTimetableBuilder
 {
+    public const int StandardHighSchoolWeeklyHours = 18;
+
     public sealed record BellSlot(DayOfWeek Day, string StartTime, string EndTime);
 
     private static readonly DayOfWeek[] StudyDays =
@@ -106,16 +109,92 @@ public static class MoeysTimetableBuilder
                 Specialization = "ភាសាខ្មែរ & គណិតវិទ្យា ថ្នាក់ទី៧-៩",
                 HireDate = DateTime.UtcNow.AddYears(-5),
                 Status = TeacherStatus.Active
+            },
+            new()
+            {
+                EmployeeNumber = "TCH-2025-009",
+                KhmerName = "អ្នកគ្រូ សុខ លក្ខិណា",
+                EnglishName = "Ms. Leakhena Sok",
+                Email = "leakhena.sok@school.gov.kh",
+                Phone = "012112233",
+                Department = "ក្រុមបច្ចេកទេស គណិតវិទ្យា (Mathematics)",
+                Specialization = "គណិតវិទ្យា វិទ្យាល័យ ទី១០-១២",
+                HireDate = DateTime.UtcNow.AddYears(-4),
+                Status = TeacherStatus.Active
+            },
+            new()
+            {
+                EmployeeNumber = "TCH-2025-010",
+                KhmerName = "លោកគ្រូ កែវ ប៊ុនណា",
+                EnglishName = "Mr. Bunna Keo",
+                Email = "bunna.keo@school.gov.kh",
+                Phone = "012223344",
+                Department = "ក្រុមបច្ចេកទេស អក្សរសាស្ត្រខ្មែរ (Khmer)",
+                Specialization = "អក្សរសាស្ត្រខ្មែរ ថ្នាក់ទី៧-១២",
+                HireDate = DateTime.UtcNow.AddYears(-6),
+                Status = TeacherStatus.Active
+            },
+            new()
+            {
+                EmployeeNumber = "TCH-2025-011",
+                KhmerName = "លោកគ្រូ ហេង តារា",
+                EnglishName = "Mr. Dara Heng",
+                Email = "dara.heng@school.gov.kh",
+                Phone = "012334455",
+                Department = "ក្រុមបច្ចេកទេស រូបវិទ្យា & ICT (Physics/ICT)",
+                Specialization = "រូបវិទ្យា និងពត៌មានវិទ្យា",
+                HireDate = DateTime.UtcNow.AddYears(-3),
+                Status = TeacherStatus.Active
+            },
+            new()
+            {
+                EmployeeNumber = "TCH-2025-012",
+                KhmerName = "អ្នកគ្រូ ម៉ៅ ស្រីពៅ",
+                EnglishName = "Ms. Sreypov Mao",
+                Email = "sreypov.mao@school.gov.kh",
+                Phone = "012556677",
+                Department = "ក្រុមបច្ចេកទេស ភាសាអង់គ្លេស (English)",
+                Specialization = "ភាសាអង់គ្លេស ថ្នាក់ទី៧-១២",
+                HireDate = DateTime.UtcNow.AddYears(-4),
+                Status = TeacherStatus.Active
+            },
+            new()
+            {
+                EmployeeNumber = "TCH-2025-013",
+                KhmerName = "អ្នកគ្រូ ផាន រ៉ានី",
+                EnglishName = "Ms. Rany Phan",
+                Email = "rany.phan@school.gov.kh",
+                Phone = "012778899",
+                Department = "ក្រុមបច្ចេកទេស គីមីវិទ្យា & ជីវវិទ្យា (Chem/Bio)",
+                Specialization = "គីមីវិទ្យា ជីវវិទ្យា & ផែនដី",
+                HireDate = DateTime.UtcNow.AddYears(-5),
+                Status = TeacherStatus.Active
+            },
+            new()
+            {
+                EmployeeNumber = "TCH-2025-014",
+                KhmerName = "លោកគ្រូ ឈុន សំណាង",
+                EnglishName = "Mr. Samnang Chhun",
+                Email = "samnang.chhun@school.gov.kh",
+                Phone = "012880099",
+                Department = "ក្រុមបច្ចេកទេស វិទ្យាសាស្ត្រសង្គម & កីឡា",
+                Specialization = "ប្រវត្តិវិទ្យា ភូមិវិទ្យា សីលធម៌ & អប់រំកាយ",
+                HireDate = DateTime.UtcNow.AddYears(-4),
+                Status = TeacherStatus.Active
             }
         };
 
         var addedTeacher = false;
+        var activeCount = await context.Teachers.CountAsync(t => t.Status == TeacherStatus.Active, cancellationToken);
         foreach (var t in supplementalTeachers)
         {
+            var isCoreFour = t.EmployeeNumber is "TCH-2025-005" or "TCH-2025-006" or "TCH-2025-007" or "TCH-2025-008";
+            if (!isCoreFour && activeCount >= 14) continue;
             if (!existingEmpNos.Contains(t.EmployeeNumber))
             {
                 context.Teachers.Add(t);
                 addedTeacher = true;
+                activeCount++;
             }
         }
         if (addedTeacher)
@@ -265,33 +344,56 @@ public static class MoeysTimetableBuilder
         return slots;
     }
 
-    private static List<Teacher> GetCandidateTeachers(string subjectCode, List<Teacher> teachers)
+    private static bool MatchesSubjectSpecialization(string subjectCode, Teacher teacher)
+    {
+        var text = $"{teacher.Specialization} {teacher.Department}".ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(text)) return false;
+
+        return subjectCode switch
+        {
+            "MATH12" or "MATH09" => text.Contains("គណិត") || text.Contains("math"),
+            "KHM12" or "KHM09" => text.Contains("ខ្មែរ") || text.Contains("khmer") || text.Contains("អក្សរសាស្ត្រ"),
+            "PHYS12" or "PHYS09" or "ICT12" => text.Contains("រូប") || text.Contains("phys") || text.Contains("ពត៌មាន") || text.Contains("ict") || text.Contains("stem"),
+            "CHEM12" or "CHEM09" or "BIO12" or "BIO09" => text.Contains("គីមី") || text.Contains("chem") || text.Contains("ជីវ") || text.Contains("bio"),
+            "HIST12" or "HIST09" or "GEO12" or "GEO09" or "CIV12" or "CIV09" => text.Contains("ប្រវត្តិ") || text.Contains("hist") || text.Contains("ភូមិ") || text.Contains("geo") || text.Contains("សីល") || text.Contains("ពលរដ្ឋ") || text.Contains("civic") || text.Contains("សង្គម"),
+            "ENG12" or "ENG09" => text.Contains("អង់គ្លេស") || text.Contains("eng"),
+            "PE712" or "ES12" or "ES09" => text.Contains("កីឡា") || text.Contains("អប់រំកាយ") || text.Contains("ផែនដី") || text.Contains("earth") || text.Contains("pe"),
+            _ => false
+        };
+    }
+
+    private static List<(Teacher Teacher, bool IsSpecialist)> GetCandidateTeachers(string subjectCode, List<Teacher> teachers)
     {
         var byEmp = teachers.ToDictionary(t => t.EmployeeNumber, t => t);
         Teacher? Pick(string emp) => byEmp.TryGetValue(emp, out var t) ? t : null;
 
-        var preferred = subjectCode switch
+        var preferredEmps = subjectCode switch
         {
-            "MATH12" => new[] { Pick("TCH-2025-001"), Pick("TCH-2025-008"), Pick("TCH-2025-003") },
-            "MATH09" => new[] { Pick("TCH-2025-008"), Pick("TCH-2025-001"), Pick("TCH-2025-003") },
-            "KHM12" => new[] { Pick("TCH-2025-002"), Pick("TCH-2025-008"), Pick("TCH-2025-006") },
-            "KHM09" => new[] { Pick("TCH-2025-008"), Pick("TCH-2025-002"), Pick("TCH-2025-006") },
-            "PHYS12" or "PHYS09" or "ICT12" => new[] { Pick("TCH-2025-003"), Pick("TCH-2025-005"), Pick("TCH-2025-001") },
-            "CHEM12" or "CHEM09" or "BIO12" or "BIO09" => new[] { Pick("TCH-2025-005"), Pick("TCH-2025-003"), Pick("TCH-2025-007") },
-            "HIST12" or "HIST09" or "GEO12" or "GEO09" or "CIV12" or "CIV09" => new[] { Pick("TCH-2025-006"), Pick("TCH-2025-002"), Pick("TCH-2025-004") },
-            "ENG12" or "ENG09" => new[] { Pick("TCH-2025-004"), Pick("TCH-2025-002"), Pick("TCH-2025-008") },
-            "PE712" or "ES12" or "ES09" => new[] { Pick("TCH-2025-007"), Pick("TCH-2025-006"), Pick("TCH-2025-005") },
+            "MATH12" => new[] { Pick("TEA-2026-0001"), Pick("TCH-2025-001"), Pick("TCH-2025-009"), Pick("TCH-2025-008") },
+            "MATH09" => new[] { Pick("TCH-2025-008"), Pick("TCH-2025-009"), Pick("TEA-2026-0001"), Pick("TCH-2025-001") },
+            "KHM12" or "KHM09" => new[] { Pick("TCH-2025-010"), Pick("TCH-2025-002"), Pick("TCH-2025-008") },
+            "PHYS12" or "PHYS09" or "ICT12" => new[] { Pick("TCH-2025-011"), Pick("TCH-2025-003"), Pick("TCH-2025-005") },
+            "CHEM12" or "CHEM09" or "BIO12" or "BIO09" => new[] { Pick("TCH-2025-005"), Pick("TCH-2025-013"), Pick("TCH-2025-003") },
+            "HIST12" or "HIST09" or "GEO12" or "GEO09" or "CIV12" or "CIV09" => new[] { Pick("TCH-2025-006"), Pick("TCH-2025-014"), Pick("TCH-2025-002") },
+            "ENG12" or "ENG09" => new[] { Pick("TCH-2025-012"), Pick("TCH-2025-004"), Pick("TCH-2025-010") },
+            "PE712" or "ES12" or "ES09" => new[] { Pick("TCH-2025-007"), Pick("TCH-2025-014"), Pick("TCH-2025-013") },
             _ => Array.Empty<Teacher?>()
         };
 
-        var result = new List<Teacher>();
-        foreach (var t in preferred)
+        var result = new List<(Teacher, bool)>();
+        var added = new HashSet<long>();
+
+        foreach (var t in teachers.Where(t => MatchesSubjectSpecialization(subjectCode, t)))
         {
-            if (t != null && result.All(r => r.Id != t.Id)) result.Add(t);
+            if (added.Add(t.Id)) result.Add((t, true));
+        }
+        foreach (var t in preferredEmps)
+        {
+            if (t != null && added.Add(t.Id)) result.Add((t, true));
         }
         foreach (var t in teachers)
         {
-            if (result.All(r => r.Id != t.Id)) result.Add(t);
+            if (added.Add(t.Id)) result.Add((t, false));
         }
         return result;
     }
@@ -316,11 +418,13 @@ public static class MoeysTimetableBuilder
         if (!teachers.Any()) return results;
 
         var occupied = new HashSet<(DayOfWeek Day, string Start, long TeacherId)>();
+        var teacherWeeklyLoad = new Dictionary<long, int>();
         if (preExistingOtherClassSlots != null)
         {
             foreach (var slot in preExistingOtherClassSlots)
             {
                 occupied.Add((slot.DayOfWeek, slot.StartTime, slot.TeacherId));
+                teacherWeeklyLoad[slot.TeacherId] = teacherWeeklyLoad.GetValueOrDefault(slot.TeacherId, 0) + 1;
             }
         }
 
@@ -360,11 +464,19 @@ public static class MoeysTimetableBuilder
                     var sameDayCount = daySubjectCounts.GetValueOrDefault((bell.Day, code), 0);
 
                     var candidates = GetCandidateTeachers(code, teachers);
-                    var freeCandidate = candidates.FirstOrDefault(t => !occupied.Contains((bell.Day, bell.StartTime, t.Id)));
-                    if (freeCandidate == null) continue;
+                    var freeCandidateEntry = candidates
+                        .Where(c => !occupied.Contains((bell.Day, bell.StartTime, c.Teacher.Id)))
+                        .OrderBy(c => teacherWeeklyLoad.GetValueOrDefault(c.Teacher.Id, 0) >= StandardHighSchoolWeeklyHours ? 1 : 0)
+                        .ThenByDescending(c => c.IsSpecialist ? 1 : 0)
+                        .ThenBy(c => teacherWeeklyLoad.GetValueOrDefault(c.Teacher.Id, 0))
+                        .FirstOrDefault();
 
-                    var isPreferred = candidates.Count > 0 && freeCandidate.Id == candidates[0].Id;
-                    var score = left * 10 - sameDayCount * 40 + (isPreferred ? 15 : 0);
+                    if (freeCandidateEntry.Teacher == null) continue;
+
+                    var load = teacherWeeklyLoad.GetValueOrDefault(freeCandidateEntry.Teacher.Id, 0);
+                    var withinNormBonus = load < StandardHighSchoolWeeklyHours ? 1000 : -500;
+                    var specialistBonus = freeCandidateEntry.IsSpecialist ? 35 : 0;
+                    var score = withinNormBonus + specialistBonus + left * 10 - sameDayCount * 40 - load * 6;
                     if (code == "PE712" && bell.StartTime == "07:00") score -= 25;
                     if (code == "PE712" && (bell.StartTime == "10:05" || bell.StartTime == "14:00" || bell.StartTime == "15:00")) score += 8;
 
@@ -372,22 +484,27 @@ public static class MoeysTimetableBuilder
                     {
                         bestScore = score;
                         chosenCode = code;
-                        chosenTeacherId = freeCandidate.Id;
+                        chosenTeacherId = freeCandidateEntry.Teacher.Id;
                     }
                 }
 
-                // Fallback: if all teachers for remaining subjects were marked busy (e.g. >8 parallel classes), pick least-loaded subject + any free/first teacher
+                // Fallback: if all teachers for remaining subjects were marked busy, pick least-loaded subject + least-loaded free teacher
                 if (chosenCode == null)
                 {
                     chosenCode = remaining.Where(k => k.Value > 0).OrderByDescending(k => k.Value).First().Key;
                     var candidates = GetCandidateTeachers(chosenCode, teachers);
-                    var freeAny = candidates.FirstOrDefault(t => !occupied.Contains((bell.Day, bell.StartTime, t.Id)));
-                    chosenTeacherId = (freeAny ?? candidates[0]).Id;
+                    var bestFallback = candidates
+                        .OrderBy(c => occupied.Contains((bell.Day, bell.StartTime, c.Teacher.Id)) ? 1 : 0)
+                        .ThenBy(c => teacherWeeklyLoad.GetValueOrDefault(c.Teacher.Id, 0) >= StandardHighSchoolWeeklyHours ? 1 : 0)
+                        .ThenBy(c => teacherWeeklyLoad.GetValueOrDefault(c.Teacher.Id, 0))
+                        .First();
+                    chosenTeacherId = bestFallback.Teacher.Id;
                 }
 
                 remaining[chosenCode]--;
                 daySubjectCounts[(bell.Day, chosenCode)] = daySubjectCounts.GetValueOrDefault((bell.Day, chosenCode), 0) + 1;
                 occupied.Add((bell.Day, bell.StartTime, chosenTeacherId));
+                teacherWeeklyLoad[chosenTeacherId] = teacherWeeklyLoad.GetValueOrDefault(chosenTeacherId, 0) + 1;
                 classPlacements.Add((bell, chosenCode, chosenTeacherId));
             }
 

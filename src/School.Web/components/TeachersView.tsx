@@ -404,9 +404,21 @@ export default function TeachersView() {
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-slate-400 font-medium">{t.workloadHours}:</span>
-                <span className="inline-flex items-center gap-1 font-bold text-blue-600">
-                  <Clock className="h-3.5 w-3.5" /> {teacher.activeWorkloadHours || 16}h / week
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className={`inline-flex items-center gap-1 font-bold ${
+                    teacher.activeWorkloadHours > (teacher.standardWorkloadHours || 18)
+                      ? 'text-amber-600'
+                      : 'text-blue-600'
+                  }`}>
+                    <Clock className="h-3.5 w-3.5" /> {teacher.activeWorkloadHours} / {teacher.standardWorkloadHours || 18}{' '}
+                    {locale === 'km' ? 'ម៉ោង/សប្តាហ៍' : 'h / week'}
+                  </span>
+                  {teacher.activeWorkloadHours > (teacher.standardWorkloadHours || 18) && (
+                    <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                      +{teacher.activeWorkloadHours - (teacher.standardWorkloadHours || 18)}h
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
 

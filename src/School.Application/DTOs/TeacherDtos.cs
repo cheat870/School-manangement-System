@@ -19,6 +19,8 @@ public class TeacherDto
     public List<string> AssignedClasses { get; set; } = new();
     public List<string> AssignedSubjects { get; set; } = new();
     public int ActiveWorkloadHours { get; set; }
+    public int StandardWorkloadHours { get; set; } = 18;
+    public int OvertimeHours => Math.Max(0, ActiveWorkloadHours - StandardWorkloadHours);
     public bool HasUserAccount { get; set; }
 }
 

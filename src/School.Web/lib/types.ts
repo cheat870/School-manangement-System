@@ -72,6 +72,8 @@ export interface Teacher {
   assignedClasses: string[];
   assignedSubjects: string[];
   activeWorkloadHours: number;
+  standardWorkloadHours?: number;
+  overtimeHours?: number;
 }
 
 export interface SchoolClass {
