@@ -112,9 +112,11 @@ public class TimetableDto
     public long ClassId { get; set; }
     public string ClassName { get; set; } = string.Empty;
     public long SubjectId { get; set; }
+    public string SubjectCode { get; set; } = string.Empty;
     public string SubjectName { get; set; } = string.Empty;
     public long TeacherId { get; set; }
     public string TeacherName { get; set; } = string.Empty;
+    public string? TeacherPhotoUrl { get; set; }
     public DayOfWeek DayOfWeek { get; set; }
     public string DayName => DayOfWeek.ToString();
     public string StartTime { get; set; } = string.Empty;

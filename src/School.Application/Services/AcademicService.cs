@@ -590,21 +590,7 @@ public class AcademicService
             .ThenBy(t => t.StartTime)
             .ToListAsync(cancellationToken);
 
-        var dtos = slots.Select(t => new TimetableDto
-        {
-            Id = t.Id,
-            ClassId = t.ClassId,
-            ClassName = t.Class.Name,
-            SubjectId = t.SubjectId,
-            SubjectName = t.Subject.KhmerName,
-            TeacherId = t.TeacherId,
-            TeacherName = t.Teacher.KhmerName,
-            DayOfWeek = t.DayOfWeek,
-            StartTime = t.StartTime,
-            EndTime = t.EndTime,
-            Room = t.Room
-        }).ToList();
-
+        var dtos = slots.Select(MapToTimetableDto).ToList();
         return ApiResponse<List<TimetableDto>>.Ok(dtos);
     }
 
@@ -914,6 +900,23 @@ public class AcademicService
         }, summary);
     }
 
+    private static TimetableDto MapToTimetableDto(Timetable t) => new()
+    {
+        Id = t.Id,
+        ClassId = t.ClassId,
+        ClassName = t.Class?.Name ?? string.Empty,
+        SubjectId = t.SubjectId,
+        SubjectCode = t.Subject?.Code ?? string.Empty,
+        SubjectName = t.Subject?.KhmerName ?? string.Empty,
+        TeacherId = t.TeacherId,
+        TeacherName = t.Teacher?.KhmerName ?? string.Empty,
+        TeacherPhotoUrl = t.Teacher?.PhotoUrl,
+        DayOfWeek = t.DayOfWeek,
+        StartTime = t.StartTime,
+        EndTime = t.EndTime,
+        Room = t.Room
+    };
+
     private async Task<ApiResponse<TimetableDto>> GetTimetableSlotByIdAsync(long id, CancellationToken cancellationToken)
     {
         var t = await _context.Timetables
@@ -924,19 +927,20 @@ public class AcademicService
 
         if (t == null) return ApiResponse<TimetableDto>.Fail("NOT_FOUND", "Slot not found.");
 
-        return ApiResponse<TimetableDto>.Ok(new TimetableDto
-        {
-            Id = t.Id,
-            ClassId = t.ClassId,
-            ClassName = t.Class.Name,
-            SubjectId = t.SubjectId,
-            SubjectName = t.Subject.KhmerName,
-            TeacherId = t.TeacherId,
-            TeacherName = t.Teacher.KhmerName,
-            DayOfWeek = t.DayOfWeek,
-            StartTime = t.StartTime,
-            EndTime = t.EndTime,
-            Room = t.Room
-        });
+        return ApiResponse<TimetableDto>.Ok(MapToTimetableDto(t));
+    }
+
+    public async Task<ApiResponse<List<TimetableDto>>> GetTeacherTimetableAsync(long teacherId, CancellationToken cancellationToken = default)
+    {
+        var slots = await _context.Timetables
+            .Include(t => t.Class)
+            .Include(t => t.Subject)
+            .Include(t => t.Teacher)
+            .Where(t => t.TeacherId == teacherId)
+            .OrderBy(t => t.DayOfWeek)
+            .ThenBy(t => t.StartTime)
+            .ToListAsync(cancellationToken);
+
+        return ApiResponse<List<TimetableDto>>.Ok(slots.Select(MapToTimetableDto).ToList());
     }
 }

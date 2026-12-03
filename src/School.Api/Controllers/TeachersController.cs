@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using School.Application.Common;
@@ -69,6 +70,25 @@ public class TeachersController : ControllerBase
         if (!result.Success)
         {
             return NotFound(result);
+        }
+        return Ok(result);
+    }
+
+    [HttpPost("{id:long}/photo")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal,Teacher")]
+    public async Task<ActionResult<ApiResponse<TeacherDto>>> UploadTeacherPhoto(
+        long id,
+        [FromBody] PhotoUploadDto request,
+        CancellationToken cancellationToken)
+    {
+        var userIdRaw = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        long? actingUserId = long.TryParse(userIdRaw, out var parsed) ? parsed : null;
+        var isAdmin = User.IsInRole("SuperAdmin") || User.IsInRole("SchoolAdmin") || User.IsInRole("Principal");
+
+        var result = await _teacherService.UpdateTeacherPhotoAsync(id, request.PhotoUrl, actingUserId, isAdmin, cancellationToken);
+        if (!result.Success)
+        {
+            return result.Error?.Code == "FORBIDDEN" ? StatusCode(403, result) : NotFound(result);
         }
         return Ok(result);
     }

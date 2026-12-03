@@ -698,7 +698,8 @@ export const api = {
         phone: data.phone || null,
         department: data.department || null,
         specialization: data.specialization || null,
-        hireDate: data.hireDate ? new Date(data.hireDate).toISOString() : new Date().toISOString()
+        hireDate: data.hireDate ? new Date(data.hireDate).toISOString() : new Date().toISOString(),
+        photoUrl: data.photoUrl || null
       })
     });
     if (res.success && res.data) {
@@ -719,7 +720,8 @@ export const api = {
         department: data.department || null,
         specialization: data.specialization || null,
         status: typeof data.status === 'number' ? data.status : Math.max(0, TEACHER_STATUS_LIST.indexOf(data.status || 'Active')),
-        hireDate: data.hireDate ? new Date(data.hireDate).toISOString() : null
+        hireDate: data.hireDate ? new Date(data.hireDate).toISOString() : null,
+        ...(data.photoUrl !== undefined ? { photoUrl: data.photoUrl } : {})
       })
     });
     if (res.success && res.data) {
@@ -730,6 +732,17 @@ export const api = {
 
   async deleteTeacher(id: number): Promise<ApiResult<boolean>> {
     return apiFetch<boolean>(`/teachers/${id}`, { method: 'DELETE' });
+  },
+
+  async uploadTeacherPhoto(teacherId: number, photoUrl: string): Promise<ApiResult<Teacher>> {
+    const res = await apiFetch<Teacher>(`/teachers/${teacherId}/photo`, {
+      method: 'POST',
+      body: JSON.stringify({ photoUrl })
+    });
+    if (res.success && res.data) {
+      return { success: true, data: normalizeTeacher(res.data) };
+    }
+    return res;
   },
 
   // --- Academics ---
@@ -793,6 +806,10 @@ export const api = {
 
   async getTimetable(classId: number): Promise<ApiResult<TimetableSlot[]>> {
     return apiFetch<TimetableSlot[]>(`/academics/classes/${classId}/timetable`);
+  },
+
+  async getTeacherTimetable(teacherId: number): Promise<ApiResult<TimetableSlot[]>> {
+    return apiFetch<TimetableSlot[]>(`/academics/teachers/${teacherId}/timetable`);
   },
 
   async createTimetableSlot(data: { classId: number; subjectId: number; teacherId: number; dayOfWeek: number; startTime: string; endTime: string; room?: string }): Promise<ApiResult<TimetableSlot>> {
@@ -1156,6 +1173,10 @@ export const api = {
     },
     getTimetable(classId: number): ApiResult<TimetableSlot[]> | null {
       return getCachedOrDerived<TimetableSlot[]>(`/academics/classes/${classId}/timetable`);
+    },
+
+    getTeacherTimetable(teacherId: number): ApiResult<TimetableSlot[]> | null {
+      return getCachedOrDerived<TimetableSlot[]>(`/academics/teachers/${teacherId}/timetable`);
     },
     getStudentSubjects(studentId: number): ApiResult<StudentSubjectEnrollment[]> | null {
       return getCachedOrDerived<StudentSubjectEnrollment[]>(`/academics/students/${studentId}/subjects`);

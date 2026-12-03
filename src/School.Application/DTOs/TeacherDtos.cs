@@ -15,6 +15,7 @@ public class TeacherDto
     public TeacherStatus Status { get; set; }
     public string StatusName => Status.ToString();
     public DateTime? HireDate { get; set; }
+    public string? PhotoUrl { get; set; }
     public List<string> AssignedClasses { get; set; } = new();
     public List<string> AssignedSubjects { get; set; } = new();
     public int ActiveWorkloadHours { get; set; }
@@ -32,6 +33,7 @@ public class CreateTeacherDto
     public string? Department { get; set; }
     public string? Specialization { get; set; }
     public DateTime? HireDate { get; set; }
+    public string? PhotoUrl { get; set; }
 }
 
 public class UpdateTeacherDto
@@ -45,4 +47,5 @@ public class UpdateTeacherDto
     public string? Specialization { get; set; }
     public TeacherStatus Status { get; set; }
     public DateTime? HireDate { get; set; }
+    public string? PhotoUrl { get; set; }
 }

@@ -138,6 +138,7 @@ public class TeacherService
             Department = request.Department?.Trim(),
             Specialization = request.Specialization?.Trim(),
             HireDate = request.HireDate ?? DateTime.UtcNow,
+            PhotoUrl = string.IsNullOrWhiteSpace(request.PhotoUrl) ? null : request.PhotoUrl,
             Status = TeacherStatus.Active
         };
 
@@ -204,6 +205,10 @@ public class TeacherService
         teacher.Specialization = request.Specialization?.Trim();
         teacher.Status = request.Status;
         teacher.HireDate = request.HireDate;
+        if (request.PhotoUrl != null)
+        {
+            teacher.PhotoUrl = string.IsNullOrWhiteSpace(request.PhotoUrl) ? null : request.PhotoUrl;
+        }
         teacher.UpdatedAtUtc = DateTime.UtcNow;
 
         if (!string.IsNullOrWhiteSpace(request.Password) && teacher.UserId.HasValue)
@@ -333,10 +338,43 @@ public class TeacherService
             Specialization = teacher.Specialization,
             Status = teacher.Status,
             HireDate = teacher.HireDate,
+            PhotoUrl = teacher.PhotoUrl,
             AssignedClasses = classes,
             AssignedSubjects = subjects,
             ActiveWorkloadHours = workload,
             HasUserAccount = teacher.UserId.HasValue
         };
+    }
+
+    public async Task<ApiResponse<TeacherDto>> UpdateTeacherPhotoAsync(
+        long id,
+        string photoUrl,
+        long? actingUserId = null,
+        bool isAdmin = true,
+        CancellationToken cancellationToken = default)
+    {
+        var teacher = await _context.Teachers.FirstOrDefaultAsync(t => t.Id == id, cancellationToken);
+        if (teacher == null)
+        {
+            return ApiResponse<TeacherDto>.Fail("NOT_FOUND", "Teacher not found.");
+        }
+
+        if (!isAdmin)
+        {
+            var isOwner = actingUserId.HasValue && (
+                teacher.UserId == actingUserId.Value ||
+                await _context.Users.AnyAsync(
+                    u => u.Id == actingUserId.Value &&
+                         (u.TeacherId == id || (!string.IsNullOrWhiteSpace(teacher.Email) && u.Email == teacher.Email)),
+                    cancellationToken));
+            if (!isOwner)
+            {
+                return ApiResponse<TeacherDto>.Fail("FORBIDDEN", "You can only update your own profile photo.");
+            }
+        }
+
+        teacher.PhotoUrl = string.IsNullOrWhiteSpace(photoUrl) ? null : photoUrl;
+        await _context.SaveChangesAsync(cancellationToken);
+        return await GetTeacherByIdAsync(id, cancellationToken);
     }
 }

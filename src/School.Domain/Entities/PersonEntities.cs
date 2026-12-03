@@ -61,6 +61,7 @@ public class Teacher : BaseEntity
     public string? Specialization { get; set; }
     public TeacherStatus Status { get; set; } = TeacherStatus.Active;
     public DateTime? HireDate { get; set; }
+    public string? PhotoUrl { get; set; }
     public long? UserId { get; set; }
     public User? User { get; set; }
 

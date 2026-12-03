@@ -1,9 +1,11 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { api } from '@/lib/api';
-import { Student, SchoolClass, Subject, TimetableSlot } from '@/lib/types';
+import { Student, SchoolClass, Subject, TimetableSlot, Teacher } from '@/lib/types';
+import { compressImageToDataUrl, findTeacherForUser } from '@/lib/imageUtils';
 import {
   CalendarDays,
   Clock,
@@ -13,7 +15,9 @@ import {
   GraduationCap,
   X,
   ShieldCheck,
-  Calendar
+  Calendar,
+  Camera,
+  School
 } from 'lucide-react';
 
 export interface LectureSession {
@@ -24,8 +28,10 @@ export interface LectureSession {
   courseCode: string;
   courseKhmer: string;
   courseEnglish: string;
+  classNameKhmer: string;
   lecturerKhmer: string;
   lecturerEnglish: string;
+  teacherPhotoUrl?: string;
   roomCode: string;
   color: string;
   isLab?: boolean;
@@ -50,73 +56,166 @@ const SLOT_COLORS = [
 ];
 
 export default function StudentScheduleView() {
+  const { user } = useAuth();
   const { locale } = useLanguage();
 
+  const isTeacherRole = user?.role === 'Teacher';
+  const isStudentOrParentRole = user?.role === 'Student' || user?.role === 'Parent';
+  const isAdminStaff =
+    user?.role === 'SuperAdmin' ||
+    user?.role === 'SchoolAdmin' ||
+    user?.role === 'Principal' ||
+    user?.role === 'Registrar';
+
+  const [scheduleModeOverride, setScheduleModeOverride] = useState<'teacher' | 'student' | null>(null);
+  const scheduleMode: 'teacher' | 'student' =
+    scheduleModeOverride ?? (isTeacherRole ? 'teacher' : 'student');
+  const isTeacherMode = scheduleMode === 'teacher';
+
   const [dbStudents, setDbStudents] = useState<Student[]>([]);
+  const [dbTeachers, setDbTeachers] = useState<Teacher[]>([]);
   const [dbClasses, setDbClasses] = useState<SchoolClass[]>([]);
   const [dbSubjects, setDbSubjects] = useState<Subject[]>([]);
   const [dbSlots, setDbSlots] = useState<TimetableSlot[]>([]);
   const [loadingDb, setLoadingDb] = useState<boolean>(true);
+  const [uploadingPhoto, setUploadingPhoto] = useState<boolean>(false);
 
   const [selectedStudentId, setSelectedStudentId] = useState<string>('');
+  const [selectedTeacherId, setSelectedTeacherId] = useState<string>('');
   const [viewMode, setViewMode] = useState<'weekly' | 'daily'>('weekly');
   const [selectedDay, setSelectedDay] = useState<'Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri' | 'Sat'>('Mon');
   const [isPrintSlipOpen, setIsPrintSlipOpen] = useState<boolean>(false);
 
   useEffect(() => {
+    let active = true;
+
+    const applyTeachersSelection = (teachers: Teacher[]) => {
+      if (teachers.length === 0) return;
+      const ownTeacher = findTeacherForUser(teachers, user);
+      setSelectedTeacherId((prev) => {
+        if (prev && teachers.some((t) => String(t.id) === prev)) {
+          if (isTeacherRole && ownTeacher && String(ownTeacher.id) !== prev) {
+            return String(ownTeacher.id);
+          }
+          return prev;
+        }
+        return ownTeacher ? String(ownTeacher.id) : String(teachers[0].id);
+      });
+    };
+
+    const applyStudentsSelection = (students: Student[]) => {
+      if (students.length === 0) return;
+      const ownStudent = user?.studentId ? students.find((s) => s.id === user.studentId) : undefined;
+      setSelectedStudentId((prev) => {
+        if (prev && students.some((s) => String(s.id) === prev)) return prev;
+        return ownStudent ? String(ownStudent.id) : String(students[0].id);
+      });
+    };
+
     const cStu = api.cached.getStudents();
     const cCls = api.cached.getClasses();
     const cSub = api.cached.getSubjects();
-    if (cStu?.success && cStu.data) {
-      setDbStudents(cStu.data.items);
-      if (cStu.data.items.length > 0) setSelectedStudentId(String(cStu.data.items[0].id));
-    }
-    if (cCls?.success && cCls.data) setDbClasses(cCls.data);
-    if (cSub?.success && cSub.data) setDbSubjects(cSub.data);
-    if (cStu?.data && cCls?.data && cSub?.data) {
-      setLoadingDb(false);
-    } else {
-      setLoadingDb(true);
-    }
+    const cTch = api.cached.getTeachers();
+
+    Promise.resolve().then(() => {
+      if (!active) return;
+      if (cStu?.success && cStu.data) {
+        setDbStudents(cStu.data.items);
+        applyStudentsSelection(cStu.data.items);
+      }
+      if (cTch?.success && cTch.data) {
+        setDbTeachers(cTch.data);
+        applyTeachersSelection(cTch.data);
+      }
+      if (cCls?.success && cCls.data) setDbClasses(cCls.data);
+      if (cSub?.success && cSub.data) setDbSubjects(cSub.data);
+      if (cStu?.data && cCls?.data && cSub?.data && cTch?.data) {
+        setLoadingDb(false);
+      }
+    });
 
     async function loadInitial() {
-      const [stuRes, clsRes, subRes] = await Promise.all([
+      const [stuRes, clsRes, subRes, tchRes] = await Promise.all([
         api.getStudents(),
         api.getClasses(),
-        api.getSubjects()
+        api.getSubjects(),
+        api.getTeachers()
       ]);
+      if (!active) return;
       if (stuRes.success && stuRes.data) {
         setDbStudents(stuRes.data.items);
-        if (stuRes.data.items.length > 0) {
-          setSelectedStudentId(prev => prev || String(stuRes.data!.items[0].id));
-        }
+        applyStudentsSelection(stuRes.data.items);
+      }
+      if (tchRes.success && tchRes.data) {
+        setDbTeachers(tchRes.data);
+        applyTeachersSelection(tchRes.data);
       }
       if (clsRes.success && clsRes.data) setDbClasses(clsRes.data);
       if (subRes.success && subRes.data) setDbSubjects(subRes.data);
       setLoadingDb(false);
     }
     loadInitial();
-  }, []);
+
+    return () => {
+      active = false;
+    };
+  }, [user, isTeacherRole]);
 
   const activeDbStudent =
-    dbStudents.find(s => String(s.id) === selectedStudentId) || dbStudents[0];
+    dbStudents.find((s) => String(s.id) === selectedStudentId) || dbStudents[0];
+
+  const activeDbTeacher =
+    dbTeachers.find((t) => String(t.id) === selectedTeacherId) ||
+    findTeacherForUser(dbTeachers, user) ||
+    dbTeachers[0];
 
   const activeDbClass =
-    dbClasses.find(c => c.id === activeDbStudent?.currentClassId) ||
-    dbClasses.find(c => c.name === activeDbStudent?.currentClassName) ||
+    dbClasses.find((c) => c.id === activeDbStudent?.currentClassId) ||
+    dbClasses.find((c) => c.name === activeDbStudent?.currentClassName) ||
     dbClasses[0];
 
   useEffect(() => {
+    let active = true;
+
     async function loadSlots() {
+      if (isTeacherMode) {
+        const targetTeacherId = activeDbTeacher?.id;
+        if (!targetTeacherId) {
+          Promise.resolve().then(() => {
+            if (active) setDbSlots([]);
+          });
+          return;
+        }
+        const cachedTeacherSlots = api.cached.getTeacherTimetable(targetTeacherId);
+        if (cachedTeacherSlots?.success && cachedTeacherSlots.data) {
+          Promise.resolve().then(() => {
+            if (active) setDbSlots(cachedTeacherSlots.data || []);
+          });
+        }
+        const res = await api.getTeacherTimetable(targetTeacherId);
+        if (!active) return;
+        if (res.success && res.data) {
+          setDbSlots(res.data);
+        } else if (!cachedTeacherSlots?.data) {
+          setDbSlots([]);
+        }
+        return;
+      }
+
       if (!activeDbClass?.id) {
-        setDbSlots([]);
+        Promise.resolve().then(() => {
+          if (active) setDbSlots([]);
+        });
         return;
       }
       const cachedSlots = api.cached.getTimetable(activeDbClass.id);
       if (cachedSlots?.success && cachedSlots.data) {
-        setDbSlots(cachedSlots.data);
+        Promise.resolve().then(() => {
+          if (active) setDbSlots(cachedSlots.data || []);
+        });
       }
       const res = await api.getTimetable(activeDbClass.id);
+      if (!active) return;
       if (res.success && res.data) {
         setDbSlots(res.data);
       } else if (!cachedSlots?.data) {
@@ -124,16 +223,44 @@ export default function StudentScheduleView() {
       }
     }
     loadSlots();
-  }, [activeDbClass?.id]);
+
+    return () => {
+      active = false;
+    };
+  }, [isTeacherMode, activeDbTeacher?.id, activeDbClass?.id]);
+
+  const matchedOwnTeacher = findTeacherForUser(dbTeachers, user);
+  const canEditActiveTeacherPhoto =
+    isTeacherMode &&
+    Boolean(activeDbTeacher) &&
+    (isAdminStaff || (isTeacherRole && matchedOwnTeacher?.id === activeDbTeacher?.id));
+
+  const handleTeacherPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !activeDbTeacher) return;
+    setUploadingPhoto(true);
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 256, 0.85);
+      const res = await api.uploadTeacherPhoto(activeDbTeacher.id, dataUrl);
+      if (res.success && res.data) {
+        setDbTeachers((prev) => prev.map((t) => (t.id === activeDbTeacher.id ? res.data! : t)));
+      }
+    } finally {
+      setUploadingPhoto(false);
+      e.target.value = '';
+    }
+  };
 
   const activeSchedule: LectureSession[] = dbSlots.map((slot, idx) => {
     const matchedSubject = dbSubjects.find(
-      sub =>
+      (sub) =>
         sub.khmerName === slot.subjectName ||
         sub.englishName === slot.subjectName ||
-        slot.subjectName.includes(sub.khmerName)
+        slot.subjectName.includes(sub.khmerName) ||
+        (slot.subjectCode && sub.code === slot.subjectCode)
     );
-    const roomStr = slot.room || activeDbClass?.roomNumber || 'បន្ទប់ 101';
+    const matchedTeacher = dbTeachers.find((t) => t.id === slot.teacherId);
+    const roomStr = slot.room || (!isTeacherMode ? activeDbClass?.roomNumber : '') || 'បន្ទប់ 101';
     const dayKey = DAY_NUM_MAP[Number(slot.dayOfWeek)] || 'Mon';
 
     return {
@@ -141,11 +268,13 @@ export default function StudentScheduleView() {
       dayOfWeek: dayKey,
       startTime: slot.startTime,
       endTime: slot.endTime,
-      courseCode: matchedSubject?.code || `SUB-${idx + 1}`,
+      courseCode: slot.subjectCode || matchedSubject?.code || `SUB-${idx + 1}`,
       courseKhmer: matchedSubject?.khmerName || slot.subjectName,
       courseEnglish: matchedSubject?.englishName || slot.subjectName,
-      lecturerKhmer: slot.teacherName || 'គ្រូបង្រៀនប្រចាំមុខវិជ្ជា',
-      lecturerEnglish: slot.teacherName || 'Subject Teacher',
+      classNameKhmer: slot.className || activeDbClass?.name || '—',
+      lecturerKhmer: slot.teacherName || matchedTeacher?.khmerName || 'គ្រូបង្រៀនប្រចាំមុខវិជ្ជា',
+      lecturerEnglish: matchedTeacher?.englishName || slot.teacherName || 'Subject Teacher',
+      teacherPhotoUrl: slot.teacherPhotoUrl || matchedTeacher?.photoUrl,
       roomCode: roomStr,
       color: SLOT_COLORS[idx % SLOT_COLORS.length],
       isLab: roomStr.toLowerCase().includes('lab')
@@ -155,6 +284,10 @@ export default function StudentScheduleView() {
   const isLowerSec =
     (activeDbClass?.gradeLevel || activeDbStudent?.currentGradeLevel || '').includes('អនុវិទ្យាល័យ') ||
     /^[789]/.test(activeDbClass?.name || activeDbStudent?.currentClassName || '');
+
+  const distinctTeacherClasses = Array.from(
+    new Set(activeSchedule.map((s) => s.classNameKhmer).filter((c) => c && c !== '—'))
+  );
 
   const currentStudent = {
     admissionNo: activeDbStudent?.admissionNumber || '—',
@@ -170,51 +303,116 @@ export default function StudentScheduleView() {
     totalPeriods: activeSchedule.length
   };
 
+  const currentTeacher = {
+    employeeNo: activeDbTeacher?.employeeNumber || '—',
+    nameKhmer: activeDbTeacher?.khmerName || (loadingDb ? 'កំពុងទាញយក...' : 'មិនទាន់មានគ្រូបង្រៀន'),
+    nameEnglish: activeDbTeacher?.englishName || 'Teacher',
+    avatarUrl: activeDbTeacher?.photoUrl || '',
+    department: activeDbTeacher?.department || (locale === 'km' ? 'គ្រូបង្រៀនមធ្យមសិក្សា' : 'Faculty'),
+    specialization: activeDbTeacher?.specialization || (locale === 'km' ? 'មុខវិជ្ជាទូទៅ (MoEYS)' : 'General Teaching'),
+    classesLabel:
+      distinctTeacherClasses.length > 0
+        ? distinctTeacherClasses.join(', ')
+        : activeDbTeacher?.assignedClasses?.join(', ') || '—',
+    classesCount: distinctTeacherClasses.length || activeDbTeacher?.assignedClasses?.length || 0,
+    academicYear: dbClasses[0]?.academicYearName || '2025-2026',
+    totalPeriods: activeSchedule.length
+  };
+
+  const profileHero = isTeacherMode
+    ? {
+        codeBadge: currentTeacher.employeeNo,
+        secondaryBadge: currentTeacher.department,
+        photoUrl: currentTeacher.avatarUrl,
+        titleKhmer: `លោកគ្រូ / អ្នកគ្រូ ${currentTeacher.nameKhmer}`,
+        titleEnglish: currentTeacher.nameKhmer,
+        subtitleEnglish: currentTeacher.nameEnglish,
+        detailText: `${currentTeacher.specialization} • ${
+          locale === 'km'
+            ? `បង្រៀន ${currentTeacher.classesCount} ថ្នាក់`
+            : `${currentTeacher.classesCount} Classes`
+        }`,
+        periodCount: currentTeacher.totalPeriods,
+        periodSuffixKm: 'ម៉ោងបង្រៀន/សប្តាហ៍',
+        periodSuffixEn: 'Teaching Periods/Week'
+      }
+    : {
+        codeBadge: currentStudent.admissionNo,
+        secondaryBadge: currentStudent.cohort,
+        photoUrl: currentStudent.avatarUrl,
+        titleKhmer: currentStudent.nameKhmer,
+        titleEnglish: currentStudent.nameEnglish,
+        subtitleEnglish: locale === 'km' ? currentStudent.nameEnglish : currentStudent.nameKhmer,
+        detailText: locale === 'km' ? currentStudent.majorKhmer : currentStudent.majorEnglish,
+        periodCount: currentStudent.totalPeriods,
+        periodSuffixKm: 'ម៉ោង/សប្តាហ៍',
+        periodSuffixEn: 'Periods/Week'
+      };
+
   const dailyLectures = activeSchedule
-    .filter(s => s.dayOfWeek === selectedDay)
+    .filter((s) => s.dayOfWeek === selectedDay)
     .sort((a, b) => a.startTime.localeCompare(b.startTime));
+
+  const standardSchoolBells: { start: string; end: string; session: string }[] = [
+    { start: '07:00', end: '07:50', session: 'ម៉ោងទី១ (AM)' },
+    { start: '08:00', end: '08:50', session: 'ម៉ោងទី២ (AM)' },
+    { start: '09:05', end: '09:55', session: 'ម៉ោងទី៣ (AM)' },
+    { start: '10:05', end: '10:55', session: 'ម៉ោងទី៤ (AM)' },
+    { start: '14:00', end: '14:50', session: 'ម៉ោងទី៥ (PM)' },
+    { start: '15:00', end: '15:50', session: 'ម៉ោងទី៦ (PM)' }
+  ];
 
   const distinctSlotPairs = Array.from(
     new Map(
-      activeSchedule.map(s => [
+      activeSchedule.map((s) => [
         `${s.startTime}|${s.endTime}`,
         { start: s.startTime, end: s.endTime }
       ])
     ).values()
   ).sort((a, b) => a.start.localeCompare(b.start));
 
-  const timeSlots: { start: string; end: string; label: string; session: string; isBreak?: boolean }[] = [];
-  if (distinctSlotPairs.length === 0) {
-    timeSlots.push(
-      { start: '07:00', end: '07:50', label: '07:00 - 07:50', session: 'ម៉ោងទី១ (AM)' },
-      { start: '08:00', end: '08:50', label: '08:00 - 08:50', session: 'ម៉ោងទី២ (AM)' },
-      { start: '09:05', end: '09:55', label: '09:05 - 09:55', session: 'ម៉ោងទី៣ (AM)' },
-      { start: '10:05', end: '10:55', label: '10:05 - 10:55', session: 'ម៉ោងទី៤ (AM)' },
-      { start: '11:00', end: '14:00', label: '11:00 - 14:00', session: 'សម្រាកថ្ងៃត្រង់', isBreak: true },
-      { start: '14:00', end: '14:50', label: '14:00 - 14:50', session: 'ម៉ោងទី៥ (PM)' },
-      { start: '15:00', end: '15:50', label: '15:00 - 15:50', session: 'ម៉ោងទី៦ (PM)' }
-    );
-  } else {
-    let insertedBreak = false;
-    distinctSlotPairs.forEach((pair, index) => {
-      if (!insertedBreak && pair.start >= '12:00' && index > 0) {
-        timeSlots.push({
-          start: '11:00',
-          end: '14:00',
-          label: '11:00 - 14:00',
-          session: 'សម្រាកថ្ងៃត្រង់',
-          isBreak: true
-        });
-        insertedBreak = true;
-      }
-      timeSlots.push({
-        start: pair.start,
-        end: pair.end,
-        label: `${pair.start} - ${pair.end}`,
-        session: pair.start < '12:00' ? 'ព្រឹក (AM)' : 'រសៀល (PM)'
+  const mergedTeachingPairs = (() => {
+    if (distinctSlotPairs.length === 0 || isTeacherMode) {
+      const map = new Map<string, { start: string; end: string; session: string }>();
+      standardSchoolBells.forEach((b) => map.set(b.start, b));
+      distinctSlotPairs.forEach((p) => {
+        if (!map.has(p.start)) {
+          map.set(p.start, {
+            start: p.start,
+            end: p.end,
+            session: p.start < '12:00' ? 'ព្រឹក (AM)' : 'រសៀល (PM)'
+          });
+        }
       });
+      return Array.from(map.values()).sort((a, b) => a.start.localeCompare(b.start));
+    }
+    return distinctSlotPairs.map((pair) => ({
+      start: pair.start,
+      end: pair.end,
+      session: pair.start < '12:00' ? 'ព្រឹក (AM)' : 'រសៀល (PM)'
+    }));
+  })();
+
+  const timeSlots: { start: string; end: string; label: string; session: string; isBreak?: boolean }[] = [];
+  let insertedBreak = false;
+  mergedTeachingPairs.forEach((pair, index) => {
+    if (!insertedBreak && pair.start >= '12:00' && index > 0) {
+      timeSlots.push({
+        start: '11:00',
+        end: '14:00',
+        label: '11:00 - 14:00',
+        session: 'សម្រាកថ្ងៃត្រង់',
+        isBreak: true
+      });
+      insertedBreak = true;
+    }
+    timeSlots.push({
+      start: pair.start,
+      end: pair.end,
+      label: `${pair.start} - ${pair.end}`,
+      session: pair.session
     });
-  }
+  });
 
   const baseDays: { key: 'Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri' | 'Sat'; km: string; en: string }[] = [
     { key: 'Mon', km: 'ថ្ងៃច័ន្ទ', en: 'Monday' },
@@ -223,105 +421,204 @@ export default function StudentScheduleView() {
     { key: 'Thu', km: 'ថ្ងៃព្រហស្បតិ៍', en: 'Thursday' },
     { key: 'Fri', km: 'ថ្ងៃសុក្រ', en: 'Friday' }
   ];
-  const hasSaturday = activeSchedule.some(s => s.dayOfWeek === 'Sat');
+  const hasSaturday = activeSchedule.some((s) => s.dayOfWeek === 'Sat');
   const daysList = hasSaturday
     ? [...baseDays, { key: 'Sat' as const, km: 'ថ្ងៃសៅរ៍', en: 'Saturday' }]
     : baseDays;
 
   const avatarInitials =
-    currentStudent.nameEnglish
+    (profileHero.subtitleEnglish || profileHero.titleKhmer)
       .split(' ')
       .filter(Boolean)
-      .map(n => n[0])
+      .map((n) => n[0])
       .join('')
-      .slice(0, 2) || currentStudent.nameKhmer.charAt(0);
+      .slice(0, 2) || profileHero.titleKhmer.charAt(0);
 
   return (
     <div className="space-y-6">
-      {/* HEADER & STUDENT PROFILE HERO */}
+      {/* HEADER & PROFILE HERO (TEACHER OR STUDENT) */}
       <div className="relative overflow-hidden rounded-3xl border border-slate-200/80 bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 p-6 sm:p-8 text-white shadow-xl">
         <div className="absolute -right-20 -top-20 h-64 w-64 rounded-full bg-blue-500/10 blur-3xl" />
         <div className="absolute -left-20 -bottom-20 h-64 w-64 rounded-full bg-purple-500/10 blur-3xl" />
 
         <div className="relative z-10 flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5">
-            <div className="relative flex h-18 w-18 sm:h-20 sm:w-20 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-500 p-1 shadow-lg shadow-blue-500/30">
-              {currentStudent.avatarUrl ? (
+            <div className="relative flex h-20 w-20 sm:h-24 sm:w-24 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-500 p-1 shadow-lg shadow-blue-500/30">
+              {profileHero.photoUrl ? (
+                /* eslint-disable-next-line @next/next/no-img-element */
                 <img
-                  src={currentStudent.avatarUrl}
-                  alt={currentStudent.nameEnglish}
-                  className="h-full w-full rounded-xl object-cover"
+                  src={profileHero.photoUrl}
+                  alt={profileHero.titleEnglish}
+                  className="h-full w-full rounded-xl object-cover bg-slate-900"
                 />
               ) : (
                 <div className="flex h-full w-full items-center justify-center rounded-xl bg-slate-900/40 text-xl sm:text-2xl font-black text-white backdrop-blur-sm">
                   {avatarInitials}
                 </div>
               )}
-              <div className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500 ring-2 ring-slate-900">
-                <ShieldCheck className="h-3.5 w-3.5 text-white" />
-              </div>
+
+              {canEditActiveTeacherPhoto ? (
+                <label
+                  title={locale === 'km' ? 'បញ្ចូល / ប្តូររូបភាពគ្រូ' : 'Upload Teacher Photo'}
+                  className="absolute -bottom-1.5 -right-1.5 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-emerald-500 text-white ring-2 ring-slate-900 shadow-md hover:bg-emerald-400 transition-colors"
+                >
+                  <Camera className={`h-3.5 w-3.5 ${uploadingPhoto ? 'animate-pulse' : ''}`} />
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    disabled={uploadingPhoto}
+                    onChange={handleTeacherPhotoUpload}
+                  />
+                </label>
+              ) : (
+                <div className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500 ring-2 ring-slate-900">
+                  <ShieldCheck className="h-3.5 w-3.5 text-white" />
+                </div>
+              )}
             </div>
 
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded-md bg-blue-500/20 px-2.5 py-0.5 text-[11px] font-bold text-blue-300 border border-blue-500/30">
-                  {currentStudent.admissionNo}
+                  {profileHero.codeBadge}
                 </span>
                 <span className="rounded-md bg-indigo-500/20 px-2.5 py-0.5 text-[11px] font-bold text-indigo-300 border border-indigo-500/30">
-                  {currentStudent.cohort}
+                  {profileHero.secondaryBadge}
                 </span>
                 <span className="rounded-md bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300 border border-emerald-500/30">
                   {locale === 'km' ? 'គោលការណ៍ក្រសួង (MoEYS)' : 'MoEYS Standard Schedule'}
                 </span>
               </div>
               <h1 className="mt-1.5 text-2xl sm:text-3xl font-black tracking-tight text-white">
-                {locale === 'km' ? currentStudent.nameKhmer : currentStudent.nameEnglish}
+                {locale === 'km' ? profileHero.titleKhmer : profileHero.titleEnglish}
                 <span className="ml-2 text-sm sm:text-base font-normal text-slate-400">
-                  ({locale === 'km' ? currentStudent.nameEnglish : currentStudent.nameKhmer})
+                  ({profileHero.subtitleEnglish})
                 </span>
               </h1>
               <p className="mt-1 text-xs sm:text-sm text-slate-300 flex items-center gap-2 flex-wrap">
-                <GraduationCap className="h-4 w-4 text-blue-400" />
-                <span>{locale === 'km' ? currentStudent.majorKhmer : currentStudent.majorEnglish}</span>
+                {isTeacherMode ? (
+                  <School className="h-4 w-4 text-blue-400" />
+                ) : (
+                  <GraduationCap className="h-4 w-4 text-blue-400" />
+                )}
+                <span>{profileHero.detailText}</span>
                 <span className="text-slate-600">•</span>
                 <span>{locale === 'km' ? '១ម៉ោង = ៥០នាទី' : '50 min/period'}</span>
                 <span className="text-slate-600">•</span>
                 <span className="text-amber-400 font-semibold">
-                  {currentStudent.totalPeriods} {locale === 'km' ? 'ម៉ោង/សប្តាហ៍' : 'Periods/Week'}
+                  {profileHero.periodCount}{' '}
+                  {locale === 'km' ? profileHero.periodSuffixKm : profileHero.periodSuffixEn}
                 </span>
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex flex-col">
-              <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
-                {locale === 'km' ? 'ប្តូរសិស្ស / ថ្នាក់រៀន (ពីមូលដ្ឋានទិន្នន័យ)' : 'Select Student (Database)'}
-              </label>
-              <select
-                value={selectedStudentId}
-                onChange={(e) => setSelectedStudentId(e.target.value)}
-                className="rounded-xl border border-slate-700 bg-slate-800/90 px-3.5 py-2 text-xs font-semibold text-white shadow-inner focus:border-blue-500 focus:outline-none"
-              >
-                {dbStudents.length === 0 ? (
-                  <option value="">{loadingDb ? 'Loading...' : 'No students in DB'}</option>
-                ) : (
-                  dbStudents.map((stu) => (
-                    <option key={stu.id} value={String(stu.id)}>
-                      {stu.admissionNumber} - {stu.khmerName} ({stu.currentClassName || '—'})
-                    </option>
-                  ))
-                )}
-              </select>
-            </div>
+          <div className="flex flex-col items-stretch sm:items-end gap-3">
+            {!isStudentOrParentRole && (
+              <div className="inline-flex rounded-xl bg-slate-800/90 p-1 border border-slate-700/80 self-start sm:self-end">
+                <button
+                  type="button"
+                  onClick={() => setScheduleModeOverride('teacher')}
+                  className={`rounded-lg px-3 py-1.5 text-[11px] font-bold transition-all ${
+                    isTeacherMode
+                      ? 'bg-blue-600 text-white shadow'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {locale === 'km' ? 'កាលវិភាគគ្រូបង្រៀន' : 'Teacher Schedule'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setScheduleModeOverride('student')}
+                  className={`rounded-lg px-3 py-1.5 text-[11px] font-bold transition-all ${
+                    !isTeacherMode
+                      ? 'bg-blue-600 text-white shadow'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {locale === 'km' ? 'កាលវិភាគសិស្ស' : 'Student Schedule'}
+                </button>
+              </div>
+            )}
 
-            <button
-              onClick={() => setIsPrintSlipOpen(true)}
-              className="mt-4 sm:mt-0 flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-lg shadow-blue-600/30 transition-all hover:brightness-110 active:scale-95"
-            >
-              <Printer className="h-4 w-4" />
-              <span>{locale === 'km' ? 'បោះពុម្ពកាលវិភាគ' : 'Print Timetable Slip'}</span>
-            </button>
+            <div className="flex flex-wrap items-end gap-3">
+              {isTeacherMode ? (
+                <div className="flex flex-col">
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                    {locale === 'km'
+                      ? 'ប្តូរលោកគ្រូ-អ្នកគ្រូ (ពីមូលដ្ឋានទិន្នន័យ)'
+                      : 'Select Teacher (Database)'}
+                  </label>
+                  <select
+                    value={String(activeDbTeacher?.id || selectedTeacherId)}
+                    onChange={(e) => setSelectedTeacherId(e.target.value)}
+                    className="rounded-xl border border-slate-700 bg-slate-800/90 px-3.5 py-2 text-xs font-semibold text-white shadow-inner focus:border-blue-500 focus:outline-none"
+                  >
+                    {dbTeachers.length === 0 ? (
+                      <option value="">{loadingDb ? 'Loading...' : 'No teachers in DB'}</option>
+                    ) : (
+                      dbTeachers.map((tch) => (
+                        <option key={tch.id} value={String(tch.id)}>
+                          {tch.employeeNumber} - {tch.khmerName} ({tch.specialization || tch.department || 'គ្រូបង្រៀន'})
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </div>
+              ) : (
+                <div className="flex flex-col">
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                    {locale === 'km' ? 'ប្តូរសិស្ស / ថ្នាក់រៀន (ពីមូលដ្ឋានទិន្នន័យ)' : 'Select Student (Database)'}
+                  </label>
+                  <select
+                    value={String(activeDbStudent?.id || selectedStudentId)}
+                    onChange={(e) => setSelectedStudentId(e.target.value)}
+                    className="rounded-xl border border-slate-700 bg-slate-800/90 px-3.5 py-2 text-xs font-semibold text-white shadow-inner focus:border-blue-500 focus:outline-none"
+                  >
+                    {dbStudents.length === 0 ? (
+                      <option value="">{loadingDb ? 'Loading...' : 'No students in DB'}</option>
+                    ) : (
+                      dbStudents.map((stu) => (
+                        <option key={stu.id} value={String(stu.id)}>
+                          {stu.admissionNumber} - {stu.khmerName} ({stu.currentClassName || '—'})
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </div>
+              )}
+
+              {canEditActiveTeacherPhoto && (
+                <label className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/20 px-3.5 py-2 text-xs font-bold text-emerald-200 hover:bg-emerald-500/30 transition-colors">
+                  <Camera className="h-4 w-4" />
+                  <span>
+                    {uploadingPhoto
+                      ? locale === 'km'
+                        ? 'កំពុងរក្សាទុក...'
+                        : 'Saving...'
+                      : locale === 'km'
+                        ? 'ប្តូររូបគ្រូ'
+                        : 'Teacher Photo'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    disabled={uploadingPhoto}
+                    onChange={handleTeacherPhotoUpload}
+                  />
+                </label>
+              )}
+
+              <button
+                onClick={() => setIsPrintSlipOpen(true)}
+                className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-lg shadow-blue-600/30 transition-all hover:brightness-110 active:scale-95"
+              >
+                <Printer className="h-4 w-4" />
+                <span>{locale === 'km' ? 'បោះពុម្ពកាលវិភាគ' : 'Print Timetable Slip'}</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -359,7 +656,13 @@ export default function StudentScheduleView() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm">
             <div>
               <h2 className="text-base font-black text-slate-800">
-                {locale === 'km' ? 'កាលវិភាគសិក្សាប្រចាំសប្តាហ៍ (ច័ន្ទ – សៅរ៍)' : 'Weekly Study Timetable (Mon – Sat)'}
+                {isTeacherMode
+                  ? locale === 'km'
+                    ? 'កាលវិភាគបង្រៀនប្រចាំសប្តាហ៍តាមម៉ោង (ច័ន្ទ – សៅរ៍)'
+                    : 'Weekly Teaching Timetable by Hour (Mon – Sat)'
+                  : locale === 'km'
+                    ? 'កាលវិភាគសិក្សាប្រចាំសប្តាហ៍ (ច័ន្ទ – សៅរ៍)'
+                    : 'Weekly Study Timetable (Mon – Sat)'}
               </h2>
               <p className="text-xs text-slate-500">
                 {locale === 'km'
@@ -383,7 +686,13 @@ export default function StudentScheduleView() {
             <div className="min-w-[900px]">
               <div className={`grid ${daysList.length === 6 ? 'grid-cols-7' : 'grid-cols-6'} border-b border-slate-200 bg-slate-50/80 text-center text-xs font-bold text-slate-700`}>
                 <div className="py-3.5 px-3 border-r border-slate-200 text-slate-400 uppercase tracking-wider text-[11px]">
-                  {locale === 'km' ? 'ម៉ោងសិក្សា' : 'Time Slot'}
+                  {isTeacherMode
+                    ? locale === 'km'
+                      ? 'ម៉ោងបង្រៀន'
+                      : 'Teaching Hour'
+                    : locale === 'km'
+                      ? 'ម៉ោងសិក្សា'
+                      : 'Time Slot'}
                 </div>
                 {daysList.map(d => (
                   <div key={d.key} className="py-3.5 px-3 border-r last:border-r-0 border-slate-200">
@@ -421,46 +730,69 @@ export default function StudentScheduleView() {
                       </div>
 
                       {daysList.map(d => {
-                        const session = activeSchedule.find(
+                        const cellSessions = activeSchedule.filter(
                           s => s.dayOfWeek === d.key && s.startTime === slot.start
                         );
 
                         return (
                           <div
                             key={d.key}
-                            className="p-2 border-r last:border-r-0 border-slate-200 min-h-[115px] flex flex-col justify-between"
+                            className="p-2 border-r last:border-r-0 border-slate-200 min-h-[115px] flex flex-col justify-between gap-1.5"
                           >
-                            {session ? (
-                              <div
-                                className={`flex flex-col justify-between h-full rounded-2xl p-3 text-white shadow-md bg-gradient-to-br ${session.color}`}
-                              >
-                                <div>
-                                  <div className="flex items-center justify-between gap-1 mb-1">
-                                    <span className="rounded-md bg-black/25 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-white">
-                                      {session.courseCode}
-                                    </span>
-                                    <span className="text-[10px] font-bold text-white/90 bg-white/20 px-1.5 py-0.2 rounded">
-                                      {locale === 'km' ? '៥០នាទី' : '50m'}
-                                    </span>
+                            {cellSessions.length > 0 ? (
+                              cellSessions.map((session) => (
+                                <div
+                                  key={session.id}
+                                  className={`flex flex-col justify-between h-full rounded-2xl p-3 text-white shadow-md bg-gradient-to-br ${session.color}`}
+                                >
+                                  <div>
+                                    <div className="flex items-center justify-between gap-1 mb-1">
+                                      <span className="rounded-md bg-black/25 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-white">
+                                        {session.courseCode}
+                                      </span>
+                                      <span className="text-[10px] font-bold text-white/90 bg-white/20 px-1.5 py-0.2 rounded">
+                                        {locale === 'km' ? '៥០នាទី' : '50m'}
+                                      </span>
+                                    </div>
+
+                                    <h4 className="text-xs font-black leading-tight text-white line-clamp-2">
+                                      {locale === 'km' ? session.courseKhmer : session.courseEnglish}
+                                    </h4>
+
+                                    {isTeacherMode ? (
+                                      <p className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-white/20 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                                        <School className="h-3 w-3 shrink-0" />
+                                        <span className="truncate">
+                                          {locale === 'km'
+                                            ? `ថ្នាក់៖ ${session.classNameKhmer}`
+                                            : `Class: ${session.classNameKhmer}`}
+                                        </span>
+                                      </p>
+                                    ) : (
+                                      <p className="mt-1 text-[10px] text-white/85 font-medium flex items-center gap-1.5">
+                                        {session.teacherPhotoUrl ? (
+                                          /* eslint-disable-next-line @next/next/no-img-element */
+                                          <img
+                                            src={session.teacherPhotoUrl}
+                                            alt={session.lecturerKhmer}
+                                            className="h-4 w-4 rounded-full object-cover ring-1 ring-white/60 shrink-0"
+                                          />
+                                        ) : (
+                                          <User className="h-3 w-3 shrink-0" />
+                                        )}
+                                        <span className="truncate">
+                                          {locale === 'km' ? session.lecturerKhmer : session.lecturerEnglish}
+                                        </span>
+                                      </p>
+                                    )}
                                   </div>
 
-                                  <h4 className="text-xs font-black leading-tight text-white line-clamp-2">
-                                    {locale === 'km' ? session.courseKhmer : session.courseEnglish}
-                                  </h4>
-
-                                  <p className="mt-1 text-[10px] text-white/85 font-medium flex items-center gap-1">
-                                    <User className="h-3 w-3 shrink-0" />
-                                    <span className="truncate">
-                                      {locale === 'km' ? session.lecturerKhmer : session.lecturerEnglish}
-                                    </span>
-                                  </p>
+                                  <div className="mt-2 flex items-center gap-1.5 rounded-xl bg-black/25 px-2 py-1 text-[10px] font-bold text-amber-200">
+                                    <MapPin className="h-3 w-3 text-amber-300 shrink-0" />
+                                    <span className="truncate">{session.roomCode}</span>
+                                  </div>
                                 </div>
-
-                                <div className="mt-2 flex items-center gap-1.5 rounded-xl bg-black/25 px-2 py-1 text-[10px] font-bold text-amber-200">
-                                  <MapPin className="h-3 w-3 text-amber-300 shrink-0" />
-                                  <span className="truncate">{session.roomCode}</span>
-                                </div>
-                              </div>
+                              ))
                             ) : (
                               <div className="h-full rounded-xl border border-dashed border-slate-100 p-2 flex items-center justify-center text-[10px] text-slate-300">
                                 —
@@ -510,14 +842,28 @@ export default function StudentScheduleView() {
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <div>
                 <h3 className="text-lg font-black text-slate-900">
-                  {daysList.find(d => d.key === selectedDay)?.[locale === 'km' ? 'km' : 'en']} — {locale === 'km' ? 'កាលវិភាគសិក្សា' : 'Daily Schedule'}
+                  {daysList.find(d => d.key === selectedDay)?.[locale === 'km' ? 'km' : 'en']} —{' '}
+                  {isTeacherMode
+                    ? locale === 'km'
+                      ? 'កាលវិភាគបង្រៀនតាមម៉ោង'
+                      : 'Daily Teaching Schedule'
+                    : locale === 'km'
+                      ? 'កាលវិភាគសិក្សា'
+                      : 'Daily Schedule'}
                 </h3>
                 <p className="text-xs text-slate-500">
-                  {dailyLectures.length} {locale === 'km' ? 'ម៉ោងសិក្សាក្នុងថ្ងៃនេះ' : 'periods scheduled for this day'}
+                  {dailyLectures.length}{' '}
+                  {isTeacherMode
+                    ? locale === 'km'
+                      ? 'ម៉ោងបង្រៀនក្នុងថ្ងៃនេះ'
+                      : 'teaching periods scheduled for this day'
+                    : locale === 'km'
+                      ? 'ម៉ោងសិក្សាក្នុងថ្ងៃនេះ'
+                      : 'periods scheduled for this day'}
                 </p>
               </div>
               <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-600 border border-blue-200">
-                {currentStudent.cohort}
+                {profileHero.secondaryBadge}
               </span>
             </div>
 
@@ -527,7 +873,13 @@ export default function StudentScheduleView() {
                   <Calendar className="h-7 w-7" />
                 </div>
                 <h4 className="mt-3 text-sm font-bold text-slate-700">
-                  {locale === 'km' ? 'ពុំមានម៉ោងសិក្សានៅថ្ងៃនេះទេ' : 'No Classes Scheduled'}
+                  {isTeacherMode
+                    ? locale === 'km'
+                      ? 'ពុំមានម៉ោងបង្រៀននៅថ្ងៃនេះទេ'
+                      : 'No Teaching Periods Scheduled'
+                    : locale === 'km'
+                      ? 'ពុំមានម៉ោងសិក្សានៅថ្ងៃនេះទេ'
+                      : 'No Classes Scheduled'}
                 </h4>
               </div>
             ) : (
@@ -562,10 +914,30 @@ export default function StudentScheduleView() {
                         </h4>
 
                         <div className="mt-2 flex items-center gap-2 text-xs text-slate-600">
-                          <User className="h-3.5 w-3.5 text-blue-500" />
-                          <span className="font-medium">
-                            {locale === 'km' ? item.lecturerKhmer : item.lecturerEnglish}
-                          </span>
+                          {isTeacherMode ? (
+                            <>
+                              <School className="h-3.5 w-3.5 text-blue-500" />
+                              <span className="font-bold text-blue-700">
+                                {locale === 'km' ? `ថ្នាក់បង្រៀន៖ ${item.classNameKhmer}` : `Class: ${item.classNameKhmer}`}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              {item.teacherPhotoUrl ? (
+                                /* eslint-disable-next-line @next/next/no-img-element */
+                                <img
+                                  src={item.teacherPhotoUrl}
+                                  alt={item.lecturerKhmer}
+                                  className="h-5 w-5 rounded-full object-cover border border-slate-300"
+                                />
+                              ) : (
+                                <User className="h-3.5 w-3.5 text-blue-500" />
+                              )}
+                              <span className="font-medium">
+                                {locale === 'km' ? item.lecturerKhmer : item.lecturerEnglish}
+                              </span>
+                            </>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -590,7 +962,13 @@ export default function StudentScheduleView() {
           <div className="relative w-full max-w-4xl rounded-3xl bg-white p-6 sm:p-10 shadow-2xl my-8">
             <div className="flex items-center justify-between pb-4 border-b border-slate-200 print:hidden">
               <h3 className="text-lg font-black text-slate-900">
-                {locale === 'km' ? 'ប័ណ្ណកាលវិភាគសិក្សាប្រចាំសប្តាហ៍ (ព្រីន)' : 'Printable Weekly Timetable Slip'}
+                {isTeacherMode
+                  ? locale === 'km'
+                    ? 'ប័ណ្ណកាលវិភាគបង្រៀនប្រចាំសប្តាហ៍ (ព្រីន)'
+                    : 'Printable Teacher Teaching Timetable'
+                  : locale === 'km'
+                    ? 'ប័ណ្ណកាលវិភាគសិក្សាប្រចាំសប្តាហ៍ (ព្រីន)'
+                    : 'Printable Weekly Timetable Slip'}
               </h3>
               <div className="flex gap-2">
                 <button
@@ -614,29 +992,57 @@ export default function StudentScheduleView() {
                 ព្រះរាជាណាចក្រកម្ពុជា • ក្រសួងអប់រំ យុវជន និងកីឡា
               </div>
               <h2 className="mt-1 text-2xl font-black text-slate-900">
-                តារាងកាលវិភាគសិក្សាប្រចាំសប្តាហ៍
+                {isTeacherMode ? 'តារាងកាលវិភាគបង្រៀនប្រចាំសប្តាហ៍' : 'តារាងកាលវិភាគសិក្សាប្រចាំសប្តាហ៍'}
               </h2>
               <p className="text-xs text-slate-500 mt-1">
-                {currentStudent.levelKhmer} • ឆ្នាំសិក្សា {currentStudent.academicYear} • ១ម៉ោង = ៥០នាទី
+                {isTeacherMode
+                  ? `${currentTeacher.department} • ឆ្នាំសិក្សា ${currentTeacher.academicYear} • ១ម៉ោង = ៥០នាទី`
+                  : `${currentStudent.levelKhmer} • ឆ្នាំសិក្សា ${currentStudent.academicYear} • ១ម៉ោង = ៥០នាទី`}
               </p>
             </div>
 
-            <div className="my-5 grid grid-cols-2 sm:grid-cols-4 gap-4 rounded-xl bg-slate-50 p-4 border border-slate-200 text-xs">
-              <div>
-                <span className="text-[10px] text-slate-500 uppercase font-bold block">អត្តលេខសិស្ស (ID):</span>
-                <span className="font-black text-slate-900">{currentStudent.admissionNo}</span>
-              </div>
-              <div>
-                <span className="text-[10px] text-slate-500 uppercase font-bold block">ឈ្មោះសិស្ស (Name):</span>
-                <span className="font-black text-slate-900">{currentStudent.nameKhmer} ({currentStudent.nameEnglish})</span>
-              </div>
-              <div>
-                <span className="text-[10px] text-slate-500 uppercase font-bold block">ថ្នាក់រៀន (Class):</span>
-                <span className="font-black text-blue-700">{currentStudent.cohort}</span>
-              </div>
-              <div>
-                <span className="text-[10px] text-slate-500 uppercase font-bold block">ម៉ោងសិក្សាសរុប (Weekly Hours):</span>
-                <span className="font-black text-emerald-700">{currentStudent.totalPeriods} ម៉ោង/សប្តាហ៍</span>
+            <div className="my-5 flex flex-col sm:flex-row items-center gap-4 rounded-xl bg-slate-50 p-4 border border-slate-200 text-xs">
+              {profileHero.photoUrl && (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={profileHero.photoUrl}
+                  alt={profileHero.titleKhmer}
+                  className="h-16 w-16 rounded-xl object-cover border border-slate-300 shrink-0"
+                />
+              )}
+              <div className="grid flex-1 grid-cols-2 sm:grid-cols-4 gap-4 w-full">
+                <div>
+                  <span className="text-[10px] text-slate-500 uppercase font-bold block">
+                    {isTeacherMode ? 'អត្តលេខគ្រូ (ID):' : 'អត្តលេខសិស្ស (ID):'}
+                  </span>
+                  <span className="font-black text-slate-900">{profileHero.codeBadge}</span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-500 uppercase font-bold block">
+                    {isTeacherMode ? 'ឈ្មោះគ្រូបង្រៀន (Teacher):' : 'ឈ្មោះសិស្ស (Name):'}
+                  </span>
+                  <span className="font-black text-slate-900">
+                    {isTeacherMode
+                      ? `${currentTeacher.nameKhmer} (${currentTeacher.nameEnglish})`
+                      : `${currentStudent.nameKhmer} (${currentStudent.nameEnglish})`}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-500 uppercase font-bold block">
+                    {isTeacherMode ? 'មុខវិជ្ជាជំនាញ / ថ្នាក់:' : 'ថ្នាក់រៀន (Class):'}
+                  </span>
+                  <span className="font-black text-blue-700">
+                    {isTeacherMode ? currentTeacher.specialization : currentStudent.cohort}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-500 uppercase font-bold block">
+                    {isTeacherMode ? 'ម៉ោងបង្រៀនសរុប:' : 'ម៉ោងសិក្សាសរុប (Weekly Hours):'}
+                  </span>
+                  <span className="font-black text-emerald-700">
+                    {profileHero.periodCount} ម៉ោង/សប្តាហ៍
+                  </span>
+                </div>
               </div>
             </div>
 
@@ -644,11 +1050,13 @@ export default function StudentScheduleView() {
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="bg-slate-100 border-b border-slate-300 text-[11px] font-black text-slate-800">
-                    <th className="p-2.5 border-r border-slate-300">ថ្ងៃសិក្សា (Day)</th>
+                    <th className="p-2.5 border-r border-slate-300">ថ្ងៃបង្រៀន/សិក្សា (Day)</th>
                     <th className="p-2.5 border-r border-slate-300">ម៉ោង (Time)</th>
                     <th className="p-2.5 border-r border-slate-300">កូដ & មុខវិជ្ជា (Subject)</th>
                     <th className="p-2.5 border-r border-slate-300">រយៈពេល</th>
-                    <th className="p-2.5 border-r border-slate-300">គ្រូបង្រៀន (Teacher)</th>
+                    <th className="p-2.5 border-r border-slate-300">
+                      {isTeacherMode ? 'ថ្នាក់បង្រៀន (Class)' : 'គ្រូបង្រៀន (Teacher)'}
+                    </th>
                     <th className="p-2.5">បន្ទប់សិក្សា (Room)</th>
                   </tr>
                 </thead>
@@ -667,8 +1075,8 @@ export default function StudentScheduleView() {
                       <td className="p-2.5 text-center font-bold border-r border-slate-200">
                         ៥០ នាទី
                       </td>
-                      <td className="p-2.5 border-r border-slate-200">
-                        {session.lecturerKhmer}
+                      <td className="p-2.5 border-r border-slate-200 font-semibold text-slate-800">
+                        {isTeacherMode ? session.classNameKhmer : session.lecturerKhmer}
                       </td>
                       <td className="p-2.5 font-black text-blue-700">
                         {session.roomCode}
@@ -681,12 +1089,16 @@ export default function StudentScheduleView() {
 
             <div className="mt-6 flex justify-between items-end pt-4 border-t border-slate-200 text-xs text-slate-500">
               <div>
-                <p>គ្រូបន្ទុកថ្នាក់ (Homeroom Teacher):</p>
-                <p className="font-bold text-slate-900">{currentStudent.advisorKhmer}</p>
+                <p>{isTeacherMode ? 'ហត្ថលេខាគ្រូបង្រៀន:' : 'គ្រូបន្ទុកថ្នាក់ (Homeroom Teacher):'}</p>
+                <p className="font-bold text-slate-900">
+                  {isTeacherMode ? currentTeacher.nameKhmer : currentStudent.advisorKhmer}
+                </p>
               </div>
               <div className="text-right">
                 <p>រៀបចំតាមកម្មវិធីសិក្សាក្រសួងអប់រំ យុវជន និងកីឡា</p>
-                <p className="font-bold text-slate-800 mt-1">ឆ្នាំសិក្សា {currentStudent.academicYear}</p>
+                <p className="font-bold text-slate-800 mt-1">
+                  ឆ្នាំសិក្សា {isTeacherMode ? currentTeacher.academicYear : currentStudent.academicYear}
+                </p>
               </div>
             </div>
           </div>

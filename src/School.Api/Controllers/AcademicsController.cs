@@ -110,10 +110,25 @@ public class AcademicsController : ControllerBase
         return Ok(result);
     }
 
-    [HttpGet("timetables")]
-    public async Task<ActionResult<ApiResponse<List<TimetableDto>>>> GetTimetablesByQuery([FromQuery] long classId, CancellationToken cancellationToken)
+    [HttpGet("teachers/{teacherId:long}/timetable")]
+    public async Task<ActionResult<ApiResponse<List<TimetableDto>>>> GetTeacherTimetable(long teacherId, CancellationToken cancellationToken)
     {
-        var result = await _academicService.GetTimetableAsync(classId, cancellationToken);
+        var result = await _academicService.GetTeacherTimetableAsync(teacherId, cancellationToken);
+        return Ok(result);
+    }
+
+    [HttpGet("timetables")]
+    public async Task<ActionResult<ApiResponse<List<TimetableDto>>>> GetTimetablesByQuery(
+        [FromQuery] long? classId,
+        [FromQuery] long? teacherId,
+        CancellationToken cancellationToken)
+    {
+        if (teacherId is > 0)
+        {
+            return Ok(await _academicService.GetTeacherTimetableAsync(teacherId.Value, cancellationToken));
+        }
+
+        var result = await _academicService.GetTimetableAsync(classId ?? 0, cancellationToken);
         return Ok(result);
     }
 

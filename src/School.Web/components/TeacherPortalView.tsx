@@ -1,19 +1,20 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
-import { 
-  CalendarDays, 
-  CalendarCheck, 
-  Award, 
-  Users, 
-  Megaphone, 
-  GraduationCap, 
+import { api } from '@/lib/api';
+import { Teacher } from '@/lib/types';
+import { compressImageToDataUrl, findTeacherForUser } from '@/lib/imageUtils';
+import {
+  CalendarDays,
+  CalendarCheck,
+  Award,
+  Users,
+  Megaphone,
   Sparkles,
   ArrowRight,
-  Clock,
-  BookOpen
+  Camera
 } from 'lucide-react';
 
 interface TeacherPortalViewProps {
@@ -23,6 +24,44 @@ interface TeacherPortalViewProps {
 export default function TeacherPortalView({ onNavigate }: TeacherPortalViewProps) {
   const { user } = useAuth();
   const { locale } = useLanguage();
+  const [matchedTeacher, setMatchedTeacher] = useState<Teacher | null>(null);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const cached = api.cached.getTeachers();
+    if (cached?.data && active) {
+      Promise.resolve().then(() => {
+        if (!active) return;
+        const found = findTeacherForUser(cached.data || [], user);
+        if (found) setMatchedTeacher(found);
+      });
+    }
+    api.getTeachers().then((res) => {
+      if (!active || !res.success || !res.data) return;
+      const found = findTeacherForUser(res.data, user);
+      if (found) setMatchedTeacher(found);
+    });
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  const handlePortalPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !matchedTeacher) return;
+    setUploadingPhoto(true);
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 256, 0.85);
+      const res = await api.uploadTeacherPhoto(matchedTeacher.id, dataUrl);
+      if (res.success && res.data) {
+        setMatchedTeacher(res.data);
+      }
+    } finally {
+      setUploadingPhoto(false);
+      e.target.value = '';
+    }
+  };
 
   const teacherName = locale === 'km' 
     ? (user?.fullNameKhmer || 'លោកគ្រូ-អ្នកគ្រូ') 
@@ -56,8 +95,34 @@ export default function TeacherPortalView({ onNavigate }: TeacherPortalViewProps
           </div>
 
           <div className="shrink-0">
-            <div className="flex h-20 w-20 items-center justify-center rounded-2xl bg-white/15 text-3xl font-black shadow-inner border border-white/20">
-              {teacherName.charAt(0)}
+            <div className="relative group">
+              {matchedTeacher?.photoUrl ? (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={matchedTeacher.photoUrl}
+                  alt={teacherName}
+                  className="h-24 w-24 rounded-2xl object-cover shadow-lg border-2 border-white/30 bg-slate-900"
+                />
+              ) : (
+                <div className="flex h-24 w-24 items-center justify-center rounded-2xl bg-white/15 text-3xl font-black shadow-inner border border-white/20">
+                  {teacherName.charAt(0)}
+                </div>
+              )}
+              {matchedTeacher && (
+                <label
+                  title={locale === 'km' ? 'ប្តូររូបភាពគ្រូ' : 'Upload Teacher Photo'}
+                  className="absolute -bottom-2 -right-2 flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl bg-white text-blue-700 shadow-lg ring-2 ring-blue-700 hover:bg-blue-50 transition-colors"
+                >
+                  <Camera className={`h-4 w-4 ${uploadingPhoto ? 'animate-pulse' : ''}`} />
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    disabled={uploadingPhoto}
+                    onChange={handlePortalPhotoUpload}
+                  />
+                </label>
+              )}
             </div>
           </div>
         </div>

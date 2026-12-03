@@ -68,6 +68,7 @@ export interface Teacher {
   status: 'Active' | 'OnLeave' | 'Terminated' | 'Retired';
   statusName: string;
   hireDate?: string;
+  photoUrl?: string;
   assignedClasses: string[];
   assignedSubjects: string[];
   activeWorkloadHours: number;
@@ -114,9 +115,11 @@ export interface TimetableSlot {
   classId: number;
   className: string;
   subjectId: number;
+  subjectCode?: string;
   subjectName: string;
   teacherId: number;
   teacherName: string;
+  teacherPhotoUrl?: string;
   dayOfWeek: number | string;
   dayName: string;
   startTime: string;

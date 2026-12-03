@@ -292,6 +292,36 @@ using (var scope = app.Services.CreateScope())
                 );
                 CREATE UNIQUE INDEX IF NOT EXISTS ""IX_StudentSubjectEnrollments_StudentId_SubjectId"" ON ""StudentSubjectEnrollments"" (""StudentId"", ""SubjectId"");
             ");
+
+            // Idempotently add PhotoUrl column to Teachers table for existing persisted SQLite DBs
+            var conn = context.Database.GetDbConnection();
+            var shouldClose = conn.State != System.Data.ConnectionState.Open;
+            if (shouldClose) await conn.OpenAsync();
+            try
+            {
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = @"PRAGMA table_info(""Teachers"");";
+                var hasPhotoCol = false;
+                using (var reader = await cmd.ExecuteReaderAsync())
+                {
+                    while (await reader.ReadAsync())
+                    {
+                        if (string.Equals(reader["name"]?.ToString(), "PhotoUrl", StringComparison.OrdinalIgnoreCase))
+                        {
+                            hasPhotoCol = true;
+                            break;
+                        }
+                    }
+                }
+                if (!hasPhotoCol)
+                {
+                    await context.Database.ExecuteSqlRawAsync(@"ALTER TABLE ""Teachers"" ADD COLUMN ""PhotoUrl"" TEXT NULL;");
+                }
+            }
+            finally
+            {
+                if (shouldClose) await conn.CloseAsync();
+            }
         }
 
         logger.LogInformation("Seeding initial data...");

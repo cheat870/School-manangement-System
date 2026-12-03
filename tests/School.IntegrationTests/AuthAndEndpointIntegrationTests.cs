@@ -231,4 +231,93 @@ public class AuthAndEndpointIntegrationTests : IClassFixture<WebApplicationFacto
             }
         }
     }
+
+    [Fact]
+    public async Task TeacherPhotoAndTimetable_UploadsPhotoAndReturnsTeacherScheduleWithPhoto()
+    {
+        using var client = _factory.CreateClient();
+        var loginResp = await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequestDto
+        {
+            Username = "admin",
+            Password = "Admin@123"
+        });
+        Assert.Equal(HttpStatusCode.OK, loginResp.StatusCode);
+        var loginBody = await loginResp.Content.ReadFromJsonAsync<ApiResponse<LoginResponseDto>>();
+        Assert.NotNull(loginBody?.Data?.AccessToken);
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", loginBody.Data.AccessToken);
+
+        long teacherId = 0;
+        long classId = 0;
+        long slotId = 0;
+        var tag = Guid.NewGuid().ToString("N")[..6];
+
+        try
+        {
+            var tchResp = await client.PostAsJsonAsync("/api/v1/teachers", new CreateTeacherDto
+            {
+                EmployeeNumber = $"TCH-TEST-{tag}",
+                KhmerName = $"លោកគ្រូ សាកល្បង {tag}",
+                EnglishName = "Test Teacher",
+                Email = $"teacher.{tag}@school.local",
+                Specialization = "Mathematics"
+            });
+            tchResp.EnsureSuccessStatusCode();
+            var tchBody = await tchResp.Content.ReadFromJsonAsync<ApiResponse<TeacherDto>>();
+            Assert.NotNull(tchBody?.Data);
+            teacherId = tchBody.Data.Id;
+
+            const string samplePhoto = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
+            var photoResp = await client.PostAsJsonAsync($"/api/v1/teachers/{teacherId}/photo", new PhotoUploadDto
+            {
+                PhotoUrl = samplePhoto
+            });
+            Assert.Equal(HttpStatusCode.OK, photoResp.StatusCode);
+            var photoBody = await photoResp.Content.ReadFromJsonAsync<ApiResponse<TeacherDto>>();
+            Assert.Equal(samplePhoto, photoBody?.Data?.PhotoUrl);
+
+            var clsResp = await client.PostAsJsonAsync("/api/v1/academics/classes", new CreateSchoolClassDto
+            {
+                Name = $"CLS-TCH-{tag}",
+                GradeLevel = "ថ្នាក់ទី១២ (Test)",
+                Capacity = 40
+            });
+            clsResp.EnsureSuccessStatusCode();
+            classId = (await clsResp.Content.ReadFromJsonAsync<ApiResponse<SchoolClassDto>>())!.Data!.Id;
+
+            var subjectsResp = await client.GetAsync("/api/v1/academics/subjects");
+            subjectsResp.EnsureSuccessStatusCode();
+            var subjects = (await subjectsResp.Content.ReadFromJsonAsync<ApiResponse<List<SubjectDto>>>())!.Data!;
+            Assert.NotEmpty(subjects);
+
+            var slotResp = await client.PostAsJsonAsync("/api/v1/academics/timetable", new CreateTimetableDto
+            {
+                ClassId = classId,
+                SubjectId = subjects[0].Id,
+                TeacherId = teacherId,
+                DayOfWeek = DayOfWeek.Monday,
+                StartTime = "07:00",
+                EndTime = "07:50",
+                Room = "A-201"
+            });
+            slotResp.EnsureSuccessStatusCode();
+            slotId = (await slotResp.Content.ReadFromJsonAsync<ApiResponse<TimetableDto>>())!.Data!.Id;
+
+            var tchTtResp = await client.GetAsync($"/api/v1/academics/teachers/{teacherId}/timetable");
+            Assert.Equal(HttpStatusCode.OK, tchTtResp.StatusCode);
+            var tchTtBody = await tchTtResp.Content.ReadFromJsonAsync<ApiResponse<List<TimetableDto>>>();
+            Assert.NotNull(tchTtBody?.Data);
+            var slot = Assert.Single(tchTtBody.Data);
+            Assert.Equal($"CLS-TCH-{tag}", slot.ClassName);
+            Assert.Equal("07:00", slot.StartTime);
+            Assert.Equal(samplePhoto, slot.TeacherPhotoUrl);
+            Assert.Equal(subjects[0].Code, slot.SubjectCode);
+        }
+        finally
+        {
+            if (slotId > 0) await client.DeleteAsync($"/api/v1/academics/timetable/{slotId}");
+            if (classId > 0) await client.DeleteAsync($"/api/v1/academics/classes/{classId}");
+            if (teacherId > 0) await client.DeleteAsync($"/api/v1/teachers/{teacherId}");
+        }
+    }
 }

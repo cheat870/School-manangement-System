@@ -4,7 +4,8 @@ import React, { useEffect, useState } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
 import { api } from '@/lib/api';
 import { Teacher } from '@/lib/types';
-import { Clock, Plus, X, Trash2, Edit2, CheckCircle2, AlertCircle, GraduationCap } from 'lucide-react';
+import { compressImageToDataUrl } from '@/lib/imageUtils';
+import { Clock, Plus, X, Trash2, Edit2, CheckCircle2, AlertCircle, GraduationCap, Camera, Upload } from 'lucide-react';
 
 export default function TeachersView() {
   const { t, locale } = useLanguage();
@@ -22,7 +23,8 @@ export default function TeachersView() {
     password: '',
     phone: '',
     department: 'ក្រុមបច្ចេកទេសគណិតវិទ្យា',
-    specialization: 'គណិតវិទ្យាថ្នាក់ទី៧-១២'
+    specialization: 'គណិតវិទ្យាថ្នាក់ទី៧-១២',
+    photoUrl: ''
   });
 
   const loadTeachers = async () => {
@@ -60,7 +62,8 @@ export default function TeachersView() {
       password: '',
       phone: '',
       department: 'ក្រុមបច្ចេកទេសគណិតវិទ្យា',
-      specialization: 'គណិតវិទ្យាថ្នាក់ទី៧-១២'
+      specialization: 'គណិតវិទ្យាថ្នាក់ទី៧-១២',
+      photoUrl: ''
     });
     setIsAddModalOpen(true);
   };
@@ -74,9 +77,42 @@ export default function TeachersView() {
       password: '',
       phone: teacher.phone || '',
       department: teacher.department || '',
-      specialization: teacher.specialization || ''
+      specialization: teacher.specialization || '',
+      photoUrl: teacher.photoUrl || ''
     });
     setIsAddModalOpen(true);
+  };
+
+  const handleFormPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const dataUrl = await compressImageToDataUrl(file, 256, 0.85);
+    setFormData((prev) => ({ ...prev, photoUrl: dataUrl }));
+    e.target.value = '';
+  };
+
+  const handleQuickPhotoUpload = async (
+    teacher: Teacher,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 256, 0.85);
+      const res = await api.uploadTeacherPhoto(teacher.id, dataUrl);
+      if (res.success && res.data) {
+        setTeachers((prev) => prev.map((t) => (t.id === teacher.id ? res.data! : t)));
+        setFeedback({
+          type: 'success',
+          text:
+            locale === 'km'
+              ? `រក្សាទុករូបភាពលោកគ្រូ/អ្នកគ្រូ ${teacher.khmerName} ជោគជ័យ!`
+              : `Updated photo for ${teacher.khmerName}`
+        });
+      }
+    } finally {
+      e.target.value = '';
+    }
   };
 
   const handleSaveTeacher = async (e: React.FormEvent) => {
@@ -178,8 +214,31 @@ export default function TeachersView() {
           >
             <div className="flex items-start justify-between">
               <div className="flex items-center gap-4">
-                <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-tr from-indigo-600 to-blue-500 text-white font-bold text-xl shadow-md shadow-indigo-500/20">
-                  {teacher.khmerName.charAt(0)}
+                <div className="relative group shrink-0">
+                  {teacher.photoUrl ? (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={teacher.photoUrl}
+                      alt={teacher.khmerName}
+                      className="h-14 w-14 rounded-2xl object-cover border border-slate-200 shadow-md"
+                    />
+                  ) : (
+                    <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-tr from-indigo-600 to-blue-500 text-white font-bold text-xl shadow-md shadow-indigo-500/20">
+                      {teacher.khmerName.charAt(0)}
+                    </div>
+                  )}
+                  <label
+                    title={locale === 'km' ? 'ប្តូររូបភាពគ្រូ' : 'Upload Photo'}
+                    className="absolute -bottom-1 -right-1 flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg bg-white text-blue-600 shadow border border-slate-200 hover:bg-blue-50 transition-colors"
+                  >
+                    <Camera className="h-3.5 w-3.5" />
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => handleQuickPhotoUpload(teacher, e)}
+                    />
+                  </label>
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-slate-900">{teacher.khmerName}</h3>
@@ -269,6 +328,48 @@ export default function TeachersView() {
             </div>
 
             <form onSubmit={handleSaveTeacher} className="mt-4 space-y-4">
+              {/* Teacher Photo Upload */}
+              <div className="flex items-center gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                {formData.photoUrl ? (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={formData.photoUrl}
+                    alt="Teacher Preview"
+                    className="h-16 w-16 rounded-2xl object-cover border border-slate-300 shadow-sm shrink-0"
+                  />
+                ) : (
+                  <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-indigo-100 text-indigo-700 font-black text-xl">
+                    {formData.khmerName ? formData.khmerName.charAt(0) : <Camera className="h-6 w-6" />}
+                  </div>
+                )}
+                <div className="flex-1 min-w-0">
+                  <div className="text-xs font-bold text-slate-800">
+                    {locale === 'km' ? 'រូបភាពលោកគ្រូ / អ្នកគ្រូ (Teacher Photo)' : 'Teacher Portrait Photo'}
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    {locale === 'km'
+                      ? 'បង្ហាញលើទំព័រកាលវិភាគបង្រៀន និងបញ្ជីគ្រូ (បង្រួមទំហំដោយស្វ័យប្រវត្តិ)'
+                      : 'Displayed on Teacher Schedule & directory (auto-compressed)'}
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-blue-700 transition-colors">
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>{locale === 'km' ? 'ជ្រើសរើសរូបភាព' : 'Upload Photo'}</span>
+                      <input type="file" accept="image/*" className="hidden" onChange={handleFormPhotoUpload} />
+                    </label>
+                    {formData.photoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setFormData((prev) => ({ ...prev, photoUrl: '' }))}
+                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-rose-50 hover:text-rose-600"
+                      >
+                        {locale === 'km' ? 'លុបរូប' : 'Remove'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">{t.khmerName} *</label>
                 <input
