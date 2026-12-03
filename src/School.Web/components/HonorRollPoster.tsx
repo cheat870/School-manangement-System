@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { ClassSheetStudentRow, SchoolClass, Student } from '@/lib/types';
+import { formatStudentCode } from '@/lib/studentUtils';
 import { Printer, Settings2, Trophy, Eye, EyeOff, RefreshCw } from 'lucide-react';
 
 export interface RankedHonorEntry {
@@ -191,7 +192,7 @@ function HonorStudentCard({
           ) : (
             <div className="flex flex-col items-center justify-center text-white/95">
               <span className="text-3xl font-black drop-shadow">{rawName.charAt(0)}</span>
-              <span className="text-[10px] font-mono opacity-80 mt-1">{entry.row.admissionNumber}</span>
+              <span className="text-[10px] font-mono opacity-80 mt-1">{formatStudentCode(entry.row.admissionNumber)}</span>
             </div>
           )}
         </div>

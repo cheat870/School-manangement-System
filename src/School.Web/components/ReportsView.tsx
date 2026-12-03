@@ -5,6 +5,7 @@ import { useLanguage } from '@/context/LanguageContext';
 import { api } from '@/lib/api';
 import { usePersistedTab } from '@/lib/usePersistedTab';
 import { getCambodiaDateString } from '@/lib/dateUtils';
+import { formatStudentCode } from '@/lib/studentUtils';
 import { GRADE_PERIODS, calculateHighSchoolGrade, isSubjectApplicable } from '@/lib/grading';
 import HonorRollPoster, { RankedHonorEntry } from './HonorRollPoster';
 import StudentFollowUpBook from './StudentFollowUpBook';
@@ -795,7 +796,7 @@ export default function ReportsView() {
                 ) : (
                   filteredStudents.map(s => (
                     <option key={s.id} value={s.id}>
-                      {s.admissionNumber} - {s.khmerName} ({s.currentClassName || 'Class'})
+                      {formatStudentCode(s.admissionNumber)} - {s.khmerName} ({s.currentClassName || 'Class'})
                     </option>
                   ))
                 )}
@@ -825,7 +826,7 @@ export default function ReportsView() {
                         <span>{reportCard?.gradeLevel || currentStudent.currentGradeLevel || currentStudent.currentClassName}</span>
                       </div>
                       <h2 className="text-xl font-black text-slate-900">{currentStudent.khmerName}</h2>
-                      <p className="text-xs text-slate-500 font-semibold">{currentStudent.englishName} • អត្តលេខ: {currentStudent.admissionNumber}</p>
+                      <p className="text-xs text-slate-500 font-semibold">{currentStudent.englishName} • អត្តលេខ: {formatStudentCode(currentStudent.admissionNumber)}</p>
                     </div>
                   </div>
 
@@ -997,7 +998,7 @@ export default function ReportsView() {
 
             <div className="mt-5 rounded-xl bg-slate-50 p-4 border border-slate-200 grid grid-cols-2 gap-x-6 gap-y-2 text-xs">
               <div>គោត្តនាម និងនាម: <strong className="text-slate-900">{currentStudent.khmerName} ({currentStudent.englishName})</strong></div>
-              <div>អត្តលេខសិស្ស: <strong className="font-mono text-blue-700">{currentStudent.admissionNumber}</strong></div>
+              <div>អត្តលេខសិស្ស: <strong className="font-mono text-blue-700">{formatStudentCode(currentStudent.admissionNumber)}</strong></div>
               <div>ថ្នាក់ និងកម្រិត: <strong className="text-slate-800">{reportCard?.className || currentStudent.currentClassName}</strong></div>
               <div>ឆ្នាំសិក្សា: <strong className="text-slate-800">២០២៥ - ២០២៦ ({currentPeriodLabelKm})</strong></div>
             </div>
@@ -1140,7 +1141,7 @@ export default function ReportsView() {
                       {previewStudents.map((st, i) => (
                         <tr key={st.id} className={i % 2 === 0 ? 'bg-white' : 'bg-slate-50/50'}>
                           <td className="p-2 text-center font-mono border-r border-slate-200">{i + 1}</td>
-                          <td className="p-2 font-mono font-bold text-blue-700 border-r border-slate-200">{st.admissionNumber}</td>
+                          <td className="p-2 font-mono font-bold text-blue-700 border-r border-slate-200">{formatStudentCode(st.admissionNumber)}</td>
                           <td className="p-2 font-bold border-r border-slate-200">{st.khmerName}</td>
                           <td className="p-2 text-center border-r border-slate-200">{st.gender === 'Female' ? 'ស្រី' : 'ប្រុស'}</td>
                           <td className="p-2 border-r border-slate-200">{st.currentClassName || '—'}</td>
@@ -1243,7 +1244,7 @@ export default function ReportsView() {
                                     <td className="p-2 text-center font-mono border-r border-slate-200">{i + 1}</td>
                                     <td className="p-2 font-mono border-r border-slate-200">{(r.attendanceDate || '').slice(0, 10)}</td>
                                     <td className="p-2 border-r border-slate-200">{r.className}</td>
-                                    <td className="p-2 font-mono font-bold text-blue-700 border-r border-slate-200">{r.admissionNumber}</td>
+                                    <td className="p-2 font-mono font-bold text-blue-700 border-r border-slate-200">{formatStudentCode(r.admissionNumber)}</td>
                                     <td className="p-2 font-bold border-r border-slate-200">{r.studentNameKhmer}</td>
                                     <td className="p-2 text-center font-bold border-r border-slate-200">{r.statusName || r.status}</td>
                                     <td className="p-2 text-slate-700 font-semibold whitespace-nowrap">

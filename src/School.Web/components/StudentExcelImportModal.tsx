@@ -913,7 +913,7 @@ export default function StudentExcelImportModal({
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 {renderColumnSelect('ឈ្មោះសិស្ស (ខ្មែរ/ពេញ)', 'khmerName', '— ជ្រើស Column ឈ្មោះ —', true)}
                 {renderColumnSelect('+ នាមខ្លួនបន្ថែម (បើបំបែក Col)', 'khmerNameExtra', 'គ្មាន (១ Column)')}
-                {renderColumnSelect('អត្តលេខ (ID)', 'admissionNumber', 'ស្វ័យប្រវត្តិ SEC-2026-XXXX')}
+                {renderColumnSelect('អត្តលេខ (ID)', 'admissionNumber', 'ស្វ័យប្រវត្តិ 0001, 0002...')}
                 {renderColumnSelect('ឈ្មោះឡាតាំង (English)', 'englishName', 'គ្មាន')}
                 {renderColumnSelect('ភេទ (Gender)', 'gender', 'ប្រុស (លំនាំដើម)')}
                 {renderColumnSelect('ថ្នាក់រៀន (Class)', 'className', 'ប្រើថ្នាក់លំនាំដើម')}
@@ -1026,7 +1026,7 @@ export default function StudentExcelImportModal({
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-100">
           <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
             <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-            <span>ជួរដែលទុកអត្តលេខទទេ នឹងត្រូវបង្កើតលេខកូដ `SEC-2026-XXXX` ដោយស្វ័យប្រវត្តិ។</span>
+            <span>ជួរដែលទុកអត្តលេខទទេ នឹងត្រូវបង្កើតលេខកូដ `0001, 0002...` ដោយស្វ័យប្រវត្តិ។</span>
           </div>
           <div className="flex items-center gap-2.5">
             <button

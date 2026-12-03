@@ -6,6 +6,7 @@ import { useAuth } from '@/context/AuthContext';
 import { api } from '@/lib/api';
 import { Student, SchoolClass, Teacher } from '@/lib/types';
 import { getHomeroomClassesForUser, isStudentInClasses } from '@/lib/imageUtils';
+import { formatStudentCode } from '@/lib/studentUtils';
 import StudentPromotionModal from './StudentPromotionModal';
 import StudentExcelImportModal from './StudentExcelImportModal';
 import {
@@ -346,8 +347,8 @@ export default function StudentsView() {
 
   const handleDeleteStudent = async (student: Student) => {
     const confirmMsg = locale === 'km'
-      ? `តើអ្នកពិតជាចង់ដកឈ្មោះសិស្ស ${student.khmerName} (${student.admissionNumber}) ចេញមែនទេ?`
-      : `Remove student ${student.englishName || student.khmerName} (${student.admissionNumber})?`;
+      ? `តើអ្នកពិតជាចង់ដកឈ្មោះសិស្ស ${student.khmerName} (${formatStudentCode(student.admissionNumber)}) ចេញមែនទេ?`
+      : `Remove student ${student.englishName || student.khmerName} (${formatStudentCode(student.admissionNumber)})?`;
     if (!window.confirm(confirmMsg)) return;
 
     const res = await api.deleteStudent(student.id);
@@ -650,7 +651,7 @@ export default function StudentsView() {
                 filteredStudents.map((student) => (
                   <tr key={student.id} className="hover:bg-slate-50/80 transition-colors">
                     <td className="px-3 py-2 font-mono font-bold text-blue-600 text-[11px] whitespace-nowrap">
-                      {student.admissionNumber}
+                      {formatStudentCode(student.admissionNumber)}
                     </td>
                     <td className="px-3 py-2">
                       <div className="flex items-center gap-2.5">
@@ -1282,7 +1283,7 @@ export default function StudentsView() {
                   <p className="text-xs text-slate-600 font-semibold">{selectedStudent.englishName || '—'}</p>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     <span className="font-mono text-xs font-bold text-blue-700 bg-white px-2.5 py-0.5 rounded-lg border border-blue-200 shadow-sm">
-                      {selectedStudent.admissionNumber}
+                      {formatStudentCode(selectedStudent.admissionNumber)}
                     </span>
                     <button
                       type="button"

@@ -6,6 +6,7 @@ import { useLanguage } from '@/context/LanguageContext';
 import { api } from '@/lib/api';
 import { Student, SchoolClass, Subject, TimetableSlot, Teacher } from '@/lib/types';
 import { compressImageToDataUrl, findTeacherForUser } from '@/lib/imageUtils';
+import { formatStudentCode } from '@/lib/studentUtils';
 import {
   CalendarDays,
   Clock,
@@ -313,7 +314,7 @@ export default function StudentScheduleView() {
     .sort((a, b) => a.className.localeCompare(b.className, 'km', { numeric: true }));
 
   const currentStudent = {
-    admissionNo: activeDbStudent?.admissionNumber || '—',
+    admissionNo: formatStudentCode(activeDbStudent?.admissionNumber),
     nameKhmer: activeDbStudent?.khmerName || (loadingDb ? 'កំពុងទាញយក...' : 'មិនទាន់មានសិស្ស'),
     nameEnglish: activeDbStudent?.englishName || 'Secondary Student',
     avatarUrl: activeDbStudent?.photoUrl || '',
@@ -636,7 +637,7 @@ export default function StudentScheduleView() {
                       ) : (
                         dbStudents.map((stu) => (
                           <option key={stu.id} value={String(stu.id)}>
-                            {stu.admissionNumber} - {stu.khmerName} ({stu.currentClassName || '—'})
+                            {formatStudentCode(stu.admissionNumber)} - {stu.khmerName} ({stu.currentClassName || '—'})
                           </option>
                         ))
                       )}

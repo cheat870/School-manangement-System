@@ -346,6 +346,38 @@ using (var scope = app.Services.CreateScope())
         logger.LogInformation("Seeding initial data...");
         await DbInitializer.SeedAsync(context, passwordHasher);
 
+        var allAdmissions = await context.Students
+            .Select(s => new { s.Id, s.AdmissionNumber })
+            .ToListAsync();
+        var usedAdmissionCodes = new HashSet<string>(
+            allAdmissions.Select(s => s.AdmissionNumber),
+            StringComparer.OrdinalIgnoreCase
+        );
+        var prefixedStudents = await context.Students
+            .Where(s => s.AdmissionNumber.StartsWith("SEC-"))
+            .ToListAsync();
+        var normalizedAdmissionsCount = 0;
+        foreach (var student in prefixedStudents)
+        {
+            var match = System.Text.RegularExpressions.Regex.Match(
+                student.AdmissionNumber,
+                @"^SEC-\d{4}-(.+)$",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase
+            );
+            if (!match.Success) continue;
+            var cleanCode = match.Groups[1].Value.Trim();
+            if (string.IsNullOrWhiteSpace(cleanCode) || usedAdmissionCodes.Contains(cleanCode)) continue;
+            usedAdmissionCodes.Remove(student.AdmissionNumber);
+            usedAdmissionCodes.Add(cleanCode);
+            student.AdmissionNumber = cleanCode;
+            normalizedAdmissionsCount++;
+        }
+        if (normalizedAdmissionsCount > 0)
+        {
+            await context.SaveChangesAsync();
+            logger.LogInformation("Normalized {Count} student admission numbers (removed SEC-YYYY- prefix).", normalizedAdmissionsCount);
+        }
+
         var rebalancedSlots = await School.Application.Services.MoeysTimetableBuilder.RebalanceOverloadedTeachersIfNeededAsync(context);
         if (rebalancedSlots > 0)
         {

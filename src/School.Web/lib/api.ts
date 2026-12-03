@@ -42,6 +42,7 @@ import {
   removeOfflineQueueItem
 } from './offlineSync';
 import { getCambodiaDateString } from './dateUtils';
+import { formatStudentCode } from './studentUtils';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'https://school-api-jpx1.onrender.com/api/v1';
 
@@ -1223,7 +1224,7 @@ export const api = {
         csv += '"ល.រ","អត្តលេខ","គោត្តនាម និងនាម","ឈ្មោះឡាតាំង","ភេទ","ទូរស័ព្ទ","ថ្នាក់រៀន","អាសយដ្ឋាន","អាណាព្យាបាល"\n';
         items.forEach((s, idx) => {
           const g = s.gender === 'Female' ? 'ស្រី' : 'ប្រុស';
-          csv += `${idx + 1},"${esc(s.admissionNumber)}","${esc(s.khmerName)}","${esc(s.englishName)}","${g}","${esc(s.phone)}","${esc(s.currentClassName)}","${esc(s.address)}","${esc(s.guardianName)}"\n`;
+          csv += `${idx + 1},"${esc(formatStudentCode(s.admissionNumber))}","${esc(s.khmerName)}","${esc(s.englishName)}","${g}","${esc(s.phone)}","${esc(s.currentClassName)}","${esc(s.address)}","${esc(s.guardianName)}"\n`;
         });
       } else if (type === 'teachers') {
         const res = await api.getTeachers();
@@ -1247,7 +1248,7 @@ export const api = {
         csv += '"ក្រសួងអប់រំ យុវជន និងកីឡា • បញ្ជីស្រង់វត្តមានសិស្ស (Offline)"\n\n';
         csv += '"ល.រ","កាលបរិច្ឆេទ","ថ្នាក់","អត្តលេខ","ឈ្មោះសិស្ស","ស្ថានភាព","ចំណាំ"\n';
         items.forEach((r, idx) => {
-          csv += `${idx + 1},"${r.attendanceDate}","${esc(r.className)}","${esc(r.admissionNumber)}","${esc(r.studentNameKhmer)}","${esc(r.statusName || r.status)}","${esc(r.remarks)}"\n`;
+          csv += `${idx + 1},"${r.attendanceDate}","${esc(r.className)}","${esc(formatStudentCode(r.admissionNumber))}","${esc(r.studentNameKhmer)}","${esc(r.statusName || r.status)}","${esc(r.remarks)}"\n`;
         });
       } else if (type === 'grades') {
         const res = await api.getClassScoreSheet(classId, period);
@@ -1258,7 +1259,7 @@ export const api = {
         csv += headers.join(',') + '\n';
         (sheet?.students || []).forEach((st, idx) => {
           let tot = 0, mx = 0;
-          const cols = [(idx + 1).toString(), `"${esc(st.admissionNumber)}"`, `"${esc(st.khmerName)}"`, `"${esc(st.className)}"`];
+          const cols = [(idx + 1).toString(), `"${esc(formatStudentCode(st.admissionNumber))}"`, `"${esc(st.khmerName)}"`, `"${esc(st.className)}"`];
           subjs.forEach(s => {
             const v = st.scores?.[s.subjectId];
             if (v !== null && v !== undefined) {

@@ -262,16 +262,16 @@ public class StudentService
             return classes.FirstOrDefault();
         }
 
-        var year = DateTime.UtcNow.Year;
         var nextSeq = existingAdmissions.Count + 1;
         string NextAdmissionNo()
         {
             string candidate;
             do
             {
-                candidate = $"SEC-{year}-{nextSeq:D4}";
+                candidate = $"{nextSeq:D4}";
                 nextSeq++;
-            } while (existingAdmissions.Contains(candidate));
+            } while (existingAdmissions.Contains(candidate) ||
+                     existingAdmissions.Any(a => a.EndsWith($"-{candidate}", StringComparison.OrdinalIgnoreCase)));
             return candidate;
         }
 
@@ -515,14 +515,15 @@ public class StudentService
 
     private async Task<string> GenerateAdmissionNumberAsync(CancellationToken cancellationToken)
     {
-        var year = DateTime.UtcNow.Year;
         var count = await _context.Students.CountAsync(cancellationToken) + 1;
         string candidate;
         do
         {
-            candidate = $"SEC-{year}-{count:D4}";
+            candidate = $"{count:D4}";
             count++;
-        } while (await _context.Students.AnyAsync(s => s.AdmissionNumber == candidate, cancellationToken));
+        } while (await _context.Students.AnyAsync(
+                     s => s.AdmissionNumber == candidate || s.AdmissionNumber.EndsWith($"-{candidate}"),
+                     cancellationToken));
 
         return candidate;
     }

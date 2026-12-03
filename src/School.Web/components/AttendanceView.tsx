@@ -5,6 +5,7 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/context/AuthContext';
 import { api } from '@/lib/api';
 import { formatGregorianDateLabel, getCambodiaDateString } from '@/lib/dateUtils';
+import { formatStudentCode } from '@/lib/studentUtils';
 import {
   AttendanceRecord,
   AttendanceSubmissionNotification,
@@ -33,7 +34,7 @@ function buildAttendanceRows(students: Student[], existing: AttendanceRecord[]):
     const saved = existingMap.get(st.id);
     return {
       studentId: st.id,
-      admissionNo: st.admissionNumber,
+      admissionNo: formatStudentCode(st.admissionNumber),
       nameKhmer: st.khmerName,
       nameEnglish: st.englishName || '',
       gender: st.gender === 'Female' ? 'ស្រី' : (st.gender === 'Male' ? 'ប្រុស' : '—'),

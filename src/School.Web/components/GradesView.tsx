@@ -5,6 +5,7 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/context/AuthContext';
 import { api } from '@/lib/api';
 import { getHomeroomClassesForUser } from '@/lib/imageUtils';
+import { formatStudentCode } from '@/lib/studentUtils';
 import { GRADE_PERIODS, calculateHighSchoolGrade, isSubjectApplicable } from '@/lib/grading';
 import StudentPromotionModal from './StudentPromotionModal';
 import {
@@ -671,7 +672,7 @@ export default function GradesView({ initialTarget }: GradesViewProps = {}) {
                           <td className="sticky left-[48px] z-20 bg-white min-w-[220px] max-w-[260px] px-4 py-3 border-r-2 border-slate-200 shadow-[3px_0_8px_-2px_rgba(0,0,0,0.12)]">
                             <div className="font-bold text-slate-900 truncate" title={row.khmerName}>{row.khmerName}</div>
                             <div className="flex items-center gap-1.5 mt-0.5 text-[10px]">
-                              <span className="font-mono font-semibold text-blue-600 whitespace-nowrap">{row.admissionNumber}</span>
+                              <span className="font-mono font-semibold text-blue-600 whitespace-nowrap">{formatStudentCode(row.admissionNumber)}</span>
                               {row.className && (
                                 <span className="rounded bg-slate-100 px-1.5 py-0.5 font-bold text-slate-600 whitespace-nowrap truncate max-w-[140px]">
                                   {row.className}

@@ -10,6 +10,7 @@ import {
   Student
 } from '@/lib/types';
 import { calculateHighSchoolGrade, isSubjectApplicable } from '@/lib/grading';
+import { formatStudentCode } from '@/lib/studentUtils';
 import {
   AlertCircle,
   ArrowRight,
@@ -548,7 +549,7 @@ export default function StudentPromotionModal({
                     <td className="p-3">
                       <div className="font-bold text-slate-900">{item.student.khmerName}</div>
                       <div className="text-[11px] font-mono text-blue-600">
-                        {item.student.admissionNumber} • {item.student.gender === 'Female' ? 'ស្រី' : 'ប្រុស'}
+                        {formatStudentCode(item.student.admissionNumber)} • {item.student.gender === 'Female' ? 'ស្រី' : 'ប្រុស'}
                       </div>
                     </td>
                     <td className="p-3 text-center">
