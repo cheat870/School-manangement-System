@@ -620,6 +620,9 @@ public class AcademicService
             return ApiResponse<TimetableDto>.Fail("TEACHER_BUSY", $"{tName} មានម៉ោងបង្រៀននៅ {cName} ក្នុងពេលនេះរួចហើយ! មិនអាចបង្រៀនជាន់ម៉ោងគ្នាបានទេ។");
         }
 
+        var limitError = await ValidateTeacherWeeklyLimitAsync(request.TeacherId, null, cancellationToken);
+        if (limitError != null) return limitError;
+
         var slot = new Timetable
         {
             ClassId = request.ClassId,
@@ -665,6 +668,12 @@ public class AcademicService
             return ApiResponse<TimetableDto>.Fail("TEACHER_BUSY", $"{tName} មានម៉ោងបង្រៀននៅ {cName} ក្នុងពេលនេះរួចហើយ! មិនអាចបង្រៀនជាន់ម៉ោងគ្នាបានទេ។");
         }
 
+        if (slot.TeacherId != request.TeacherId)
+        {
+            var limitError = await ValidateTeacherWeeklyLimitAsync(request.TeacherId, id, cancellationToken);
+            if (limitError != null) return limitError;
+        }
+
         // If moved into an occupied slot of the same class, swap the two slots cleanly
         var targetConflict = await _context.Timetables.FirstOrDefaultAsync(
             t => t.Id != id &&
@@ -703,6 +712,31 @@ public class AcademicService
         await _auditService.LogAsync("DeleteTimetableSlot", "Timetable", id.ToString(), "Removed timetable slot", cancellationToken);
 
         return ApiResponse<bool>.Ok(true, "Timetable slot removed.");
+    }
+
+    private async Task<ApiResponse<TimetableDto>?> ValidateTeacherWeeklyLimitAsync(
+        long teacherId,
+        long? excludeSlotId,
+        CancellationToken cancellationToken)
+    {
+        var query = _context.Timetables.Where(t => t.TeacherId == teacherId);
+        if (excludeSlotId.HasValue)
+        {
+            query = query.Where(t => t.Id != excludeSlotId.Value);
+        }
+
+        var weeklyCount = await query.CountAsync(cancellationToken);
+        if (weeklyCount < MoeysTimetableBuilder.StandardHighSchoolWeeklyHours)
+        {
+            return null;
+        }
+
+        var teacher = await _context.Teachers.AsNoTracking()
+            .FirstOrDefaultAsync(t => t.Id == teacherId, cancellationToken);
+        var tName = teacher?.KhmerName ?? "លោកគ្រូ/អ្នកគ្រូ";
+        return ApiResponse<TimetableDto>.Fail(
+            "TEACHER_OVERLOAD",
+            $"{tName} បង្រៀនគ្រប់បទដ្ឋាន {MoeysTimetableBuilder.StandardHighSchoolWeeklyHours} ម៉ោង/សប្តាហ៍រួចហើយ! មិនអាចដាក់លើស ១៨ ម៉ោងបានទេ។");
     }
 
     public async Task<ApiResponse<int>> GenerateMoeysTimetablesAsync(long? classId = null, CancellationToken cancellationToken = default)

@@ -46,4 +46,59 @@ public class MoeysTimetableBuilderTests
         var loads = slots.GroupBy(s => s.TeacherId).Select(g => g.Count()).ToList();
         Assert.All(loads, count => Assert.InRange(count, 1, MoeysTimetableBuilder.StandardHighSchoolWeeklyHours));
     }
+
+    [Fact]
+    public void BuildTimetables_EightSecondaryClassesWith16Teachers_NeverExceeds18HoursPerTeacher()
+    {
+        var classes = new List<SchoolClass>
+        {
+            new() { Id = 1, Name = "7A", GradeLevel = "ថ្នាក់ទី៧", RoomNumber = "A-101" },
+            new() { Id = 2, Name = "8A", GradeLevel = "ថ្នាក់ទី៨", RoomNumber = "A-102" },
+            new() { Id = 3, Name = "9A", GradeLevel = "ថ្នាក់ទី៩", RoomNumber = "A-103" },
+            new() { Id = 4, Name = "10A", GradeLevel = "ថ្នាក់ទី១០", RoomNumber = "A-104" },
+            new() { Id = 5, Name = "11Sc-A", GradeLevel = "ថ្នាក់ទី១១ វិទ្យាសាស្ត្រ", RoomNumber = "A-105" },
+            new() { Id = 6, Name = "11Soc-A", GradeLevel = "ថ្នាក់ទី១១ សង្គម", RoomNumber = "A-106" },
+            new() { Id = 7, Name = "12Sc-A", GradeLevel = "ថ្នាក់ទី១២ វិទ្យាសាស្ត្រ", RoomNumber = "A-107" },
+            new() { Id = 8, Name = "12Soc-A", GradeLevel = "ថ្នាក់ទី១២ សង្គម", RoomNumber = "A-108" }
+        };
+
+        var codes = new[]
+        {
+            "MATH12", "PHYS12", "CHEM12", "BIO12", "KHM12", "ENG12", "HIST12", "GEO12", "CIV12", "ES12", "ICT12", "PE712",
+            "KHM09", "MATH09", "PHYS09", "CHEM09", "BIO09", "ES09", "HIST09", "GEO09", "CIV09", "ENG09"
+        };
+        var subjectsByCode = codes.Select((c, i) => new Subject
+        {
+            Id = i + 1,
+            Code = c,
+            KhmerName = c,
+            EnglishName = c,
+            IsActive = true
+        }).ToDictionary(s => s.Code, s => s);
+
+        var specs = new[]
+        {
+            "គណិតវិទ្យា", "គណិតវិទ្យា", "គណិតវិទ្យា",
+            "ភាសាខ្មែរ", "ភាសាខ្មែរ", "ភាសាខ្មែរ",
+            "រូបវិទ្យា ពត៌មានវិទ្យា", "រូបវិទ្យា",
+            "គីមីវិទ្យា ជីវវិទ្យា", "គីមីវិទ្យា ជីវវិទ្យា",
+            "ប្រវត្តិ ភូមិ សីលធម៌", "ប្រវត្តិ ភូមិ សីលធម៌", "ប្រវត្តិ ភូមិ សីលធម៌",
+            "ភាសាអង់គ្លេស", "ភាសាអង់គ្លេស",
+            "អប់រំកាយ ផែនដី"
+        };
+        var teachers = specs.Select((sp, idx) => new Teacher
+        {
+            Id = idx + 1,
+            EmployeeNumber = $"T-{idx + 1}",
+            KhmerName = $"T-{idx + 1}",
+            Specialization = sp,
+            Status = TeacherStatus.Active
+        }).ToList();
+
+        var slots = MoeysTimetableBuilder.BuildTimetables(classes, subjectsByCode, teachers);
+
+        Assert.Equal(250, slots.Count); // 3*30 + 5*32
+        var maxTeacherHours = slots.GroupBy(s => s.TeacherId).Max(g => g.Count());
+        Assert.True(maxTeacherHours <= MoeysTimetableBuilder.StandardHighSchoolWeeklyHours, $"Expected <= 18 hours/teacher, got {maxTeacherHours}");
+    }
 }

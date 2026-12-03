@@ -181,6 +181,42 @@ public static class MoeysTimetableBuilder
                 Specialization = "ប្រវត្តិវិទ្យា ភូមិវិទ្យា សីលធម៌ & អប់រំកាយ",
                 HireDate = DateTime.UtcNow.AddYears(-4),
                 Status = TeacherStatus.Active
+            },
+            new()
+            {
+                EmployeeNumber = "TCH-2025-015",
+                KhmerName = "អ្នកគ្រូ នាង សុម៉ាលី",
+                EnglishName = "Ms. Somaly Neang",
+                Email = "somaly.neang@school.gov.kh",
+                Phone = "012991122",
+                Department = "ក្រុមបច្ចេកទេស គីមីវិទ្យា & ជីវវិទ្យា",
+                Specialization = "គីមីវិទ្យា & ជីវវិទ្យា ថ្នាក់ទី៧-១២",
+                HireDate = DateTime.UtcNow.AddYears(-3),
+                Status = TeacherStatus.Active
+            },
+            new()
+            {
+                EmployeeNumber = "TCH-2025-016",
+                KhmerName = "លោកគ្រូ អ៊ុក រតនា",
+                EnglishName = "Mr. Ratana Ouk",
+                Email = "ratana.ouk@school.gov.kh",
+                Phone = "012335577",
+                Department = "ក្រុមបច្ចេកទេស វិទ្យាសាស្ត្រសង្គម",
+                Specialization = "ប្រវត្តិវិទ្យា ភូមិវិទ្យា និងសីលធម៌-ពលរដ្ឋ",
+                HireDate = DateTime.UtcNow.AddYears(-5),
+                Status = TeacherStatus.Active
+            },
+            new()
+            {
+                EmployeeNumber = "TCH-2025-017",
+                KhmerName = "អ្នកគ្រូ ឡុង បុប្ផា",
+                EnglishName = "Ms. Bopha Long",
+                Email = "bopha.long@school.gov.kh",
+                Phone = "012446688",
+                Department = "ក្រុមបច្ចេកទេស អប់រំកាយ & ភាសាអង់គ្លេស",
+                Specialization = "អប់រំកាយ និងកីឡា ផែនដី & អង់គ្លេស",
+                HireDate = DateTime.UtcNow.AddYears(-4),
+                Status = TeacherStatus.Active
             }
         };
 
@@ -189,7 +225,7 @@ public static class MoeysTimetableBuilder
         foreach (var t in supplementalTeachers)
         {
             var isCoreFour = t.EmployeeNumber is "TCH-2025-005" or "TCH-2025-006" or "TCH-2025-007" or "TCH-2025-008";
-            if (!isCoreFour && activeCount >= 14) continue;
+            if (!isCoreFour && activeCount >= 16) continue;
             if (!existingEmpNos.Contains(t.EmployeeNumber))
             {
                 context.Teachers.Add(t);
@@ -524,5 +560,103 @@ public static class MoeysTimetableBuilder
         }
 
         return results;
+    }
+
+    /// <summary>
+    /// Ensures no teacher exceeds Cambodia's 18-period/week statutory upper secondary limit
+    /// by reassigning excess slots to available specialist teachers without time conflicts.
+    /// Safe and idempotent to invoke on application startup for existing databases.
+    /// </summary>
+    public static async Task<int> RebalanceOverloadedTeachersIfNeededAsync(
+        IApplicationDbContext context,
+        CancellationToken cancellationToken = default)
+    {
+        var hasOverload = await context.Timetables
+            .GroupBy(t => t.TeacherId)
+            .AnyAsync(g => g.Count() > StandardHighSchoolWeeklyHours, cancellationToken);
+
+        if (!hasOverload)
+        {
+            return 0;
+        }
+
+        await EnsureMoeysBaselineDataAsync(context, cancellationToken);
+
+        var allSlots = await context.Timetables
+            .Include(t => t.Subject)
+            .Include(t => t.Class)
+            .OrderBy(t => t.DayOfWeek)
+            .ThenBy(t => t.StartTime)
+            .ToListAsync(cancellationToken);
+
+        var activeTeachers = await context.Teachers
+            .Where(t => t.Status == TeacherStatus.Active)
+            .ToListAsync(cancellationToken);
+
+        if (activeTeachers.Count == 0)
+        {
+            return 0;
+        }
+
+        var teachersById = activeTeachers.ToDictionary(t => t.Id);
+        var occupied = new HashSet<(DayOfWeek Day, string Start, long TeacherId)>();
+        var teacherLoad = new Dictionary<long, int>();
+
+        foreach (var s in allSlots)
+        {
+            occupied.Add((s.DayOfWeek, s.StartTime, s.TeacherId));
+            teacherLoad[s.TeacherId] = teacherLoad.GetValueOrDefault(s.TeacherId, 0) + 1;
+        }
+
+        var reassignedCount = 0;
+        var overloadedIds = teacherLoad
+            .Where(kv => kv.Value > StandardHighSchoolWeeklyHours)
+            .Select(kv => kv.Key)
+            .ToList();
+
+        foreach (var tid in overloadedIds)
+        {
+            teachersById.TryGetValue(tid, out var currentTeacher);
+            var slotsForTeacher = allSlots
+                .Where(s => s.TeacherId == tid)
+                // Keep specialist-matching & upper-secondary slots first within the 18-hour quota
+                .OrderByDescending(s => currentTeacher != null && s.Subject != null && MatchesSubjectSpecialization(s.Subject.Code, currentTeacher) ? 1 : 0)
+                .ThenByDescending(s => s.Class != null && !IsLowerSecondary(s.Class) ? 1 : 0)
+                .ThenBy(s => s.DayOfWeek)
+                .ThenBy(s => s.StartTime)
+                .ToList();
+
+            var excessSlots = slotsForTeacher.Skip(StandardHighSchoolWeeklyHours).ToList();
+            foreach (var slot in excessSlots)
+            {
+                var subjectCode = slot.Subject?.Code ?? string.Empty;
+                var candidates = GetCandidateTeachers(subjectCode, activeTeachers);
+
+                var replacement = candidates
+                    .Where(c => c.Teacher.Id != tid &&
+                                !occupied.Contains((slot.DayOfWeek, slot.StartTime, c.Teacher.Id)) &&
+                                teacherLoad.GetValueOrDefault(c.Teacher.Id, 0) < StandardHighSchoolWeeklyHours)
+                    .OrderByDescending(c => c.IsSpecialist ? 1 : 0)
+                    .ThenBy(c => teacherLoad.GetValueOrDefault(c.Teacher.Id, 0))
+                    .FirstOrDefault();
+
+                if (replacement.Teacher == null) continue;
+
+                occupied.Remove((slot.DayOfWeek, slot.StartTime, tid));
+                teacherLoad[tid] = Math.Max(0, teacherLoad.GetValueOrDefault(tid, 0) - 1);
+
+                slot.TeacherId = replacement.Teacher.Id;
+                occupied.Add((slot.DayOfWeek, slot.StartTime, replacement.Teacher.Id));
+                teacherLoad[replacement.Teacher.Id] = teacherLoad.GetValueOrDefault(replacement.Teacher.Id, 0) + 1;
+                reassignedCount++;
+            }
+        }
+
+        if (reassignedCount > 0)
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        return reassignedCount;
     }
 }

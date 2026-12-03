@@ -294,9 +294,11 @@ export default function AcademicsView() {
 
   const openAddSlotForCell = (dayOfWeek = 1, startTime = '07:00', endTime = '07:50') => {
     setEditingSlot(null);
+    const availableTeacher =
+      teachers.find(tc => tc.activeWorkloadHours < (tc.standardWorkloadHours || 18)) || teachers[0];
     setSlotForm({
       subjectId: subjects[0]?.id || 0,
-      teacherId: teachers[0]?.id || 0,
+      teacherId: availableTeacher?.id || 0,
       dayOfWeek,
       startTime,
       endTime,
@@ -341,8 +343,9 @@ export default function AcademicsView() {
     if (res.success) {
       setShowAddSlot(false);
       setEditingSlot(null);
-      const tRes = await api.getTimetable(selectedClassId);
+      const [tRes, tchRes] = await Promise.all([api.getTimetable(selectedClassId), api.getTeachers()]);
       if (tRes.success && tRes.data) setTimetableSlots(tRes.data);
+      if (tchRes.success && tchRes.data) setTeachers(tchRes.data);
       showToast(
         'success',
         editingSlot
@@ -1232,9 +1235,10 @@ export default function AcademicsView() {
                   {teachers.map(tc => {
                     const std = tc.standardWorkloadHours || 18;
                     const over = tc.activeWorkloadHours >= std;
+                    const lockedOut = over && editingSlot?.teacherId !== tc.id;
                     return (
-                      <option key={tc.id} value={tc.id}>
-                        {tc.khmerName} ({tc.activeWorkloadHours}/{std} {locale === 'km' ? 'ម៉ោង' : 'h'}{over ? ' ⚠️' : ''})
+                      <option key={tc.id} value={tc.id} disabled={lockedOut}>
+                        {tc.khmerName} ({tc.activeWorkloadHours}/{std} {locale === 'km' ? 'ម៉ោង' : 'h'}{over ? (locale === 'km' ? ' - ពេញ ១៨ ម៉ោង' : ' - Full') : ''})
                       </option>
                     );
                   })}
@@ -1242,12 +1246,12 @@ export default function AcademicsView() {
                 {(() => {
                   const selTch = teachers.find(tc => tc.id === slotForm.teacherId);
                   const std = selTch?.standardWorkloadHours || 18;
-                  if (selTch && selTch.activeWorkloadHours >= std) {
+                  if (selTch && selTch.activeWorkloadHours >= std && editingSlot?.teacherId !== selTch.id) {
                     return (
-                      <p className="mt-1 text-[11px] font-semibold text-amber-700">
+                      <p className="mt-1 text-[11px] font-semibold text-rose-700">
                         {locale === 'km'
-                          ? `ចំណាំ៖ ${selTch.khmerName} មាន ${selTch.activeWorkloadHours}/${std} ម៉ោង/សប្តាហ៍រួចហើយ (បទដ្ឋានគ្រូឧត្តម ១៨ ម៉ោង)`
-                          : `Note: ${selTch.khmerName} already has ${selTch.activeWorkloadHours}/${std} weekly periods (MoEYS 18h norm).`}
+                          ? `${selTch.khmerName} មាន ${selTch.activeWorkloadHours}/${std} ម៉ោង/សប្តាហ៍រួចហើយ (មិនអាចដាក់លើស ១៨ ម៉ោងបានទេ)។`
+                          : `${selTch.khmerName} already reached ${selTch.activeWorkloadHours}/${std} weekly hours (18h max).`}
                       </p>
                     );
                   }

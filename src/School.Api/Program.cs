@@ -326,6 +326,13 @@ using (var scope = app.Services.CreateScope())
 
         logger.LogInformation("Seeding initial data...");
         await DbInitializer.SeedAsync(context, passwordHasher);
+
+        var rebalancedSlots = await School.Application.Services.MoeysTimetableBuilder.RebalanceOverloadedTeachersIfNeededAsync(context);
+        if (rebalancedSlots > 0)
+        {
+            logger.LogInformation("Rebalanced {Count} timetable slots to enforce the 18-hour MoEYS weekly teaching limit.", rebalancedSlots);
+        }
+
         logger.LogInformation("Database initialized and seeded successfully.");
     }
     catch (Exception ex)

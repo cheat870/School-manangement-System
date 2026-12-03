@@ -527,4 +527,91 @@ public class AuthAndEndpointIntegrationTests : IClassFixture<WebApplicationFacto
             if (teacherId > 0) await adminClient.DeleteAsync($"/api/v1/teachers/{teacherId}");
         }
     }
+
+    [Fact]
+    public async Task CreateTimetableSlot_Exceeding18HoursPerWeek_ReturnsTeacherOverloadError()
+    {
+        using var adminClient = _factory.CreateClient();
+        var adminLogin = await adminClient.PostAsJsonAsync("/api/v1/auth/login", new LoginRequestDto
+        {
+            Username = "admin",
+            Password = "Admin@123"
+        });
+        adminLogin.EnsureSuccessStatusCode();
+        var adminToken = (await adminLogin.Content.ReadFromJsonAsync<ApiResponse<LoginResponseDto>>())!.Data!.AccessToken;
+        adminClient.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", adminToken);
+
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        long teacherId = 0;
+        long classId = 0;
+        var slotIds = new List<long>();
+
+        try
+        {
+            var tchResp = await adminClient.PostAsJsonAsync("/api/v1/teachers", new CreateTeacherDto
+            {
+                EmployeeNumber = $"LIM-{tag}",
+                KhmerName = $"គ្រូកម្រិត ១៨ម៉ោង {tag}",
+                Email = $"lim18.{tag}@school.local"
+            });
+            tchResp.EnsureSuccessStatusCode();
+            teacherId = (await tchResp.Content.ReadFromJsonAsync<ApiResponse<TeacherDto>>())!.Data!.Id;
+
+            var clsResp = await adminClient.PostAsJsonAsync("/api/v1/academics/classes", new CreateSchoolClassDto
+            {
+                Name = $"LIM-CLS-{tag}",
+                GradeLevel = "ថ្នាក់ទី១២ (Test)",
+                Capacity = 40
+            });
+            clsResp.EnsureSuccessStatusCode();
+            classId = (await clsResp.Content.ReadFromJsonAsync<ApiResponse<SchoolClassDto>>())!.Data!.Id;
+
+            var subjects = (await (await adminClient.GetAsync("/api/v1/academics/subjects"))
+                .Content.ReadFromJsonAsync<ApiResponse<List<SubjectDto>>>())!.Data!;
+
+            var days = new[] { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday };
+            var bells = new[] { ("07:00", "07:50"), ("08:00", "08:50"), ("09:05", "09:55"), ("10:05", "10:55") };
+
+            var combos = (from d in days from b in bells select (d, b)).ToList();
+
+            for (int i = 0; i < 18; i++)
+            {
+                var (d, b) = combos[i];
+                var res = await adminClient.PostAsJsonAsync("/api/v1/academics/timetable", new CreateTimetableDto
+                {
+                    ClassId = classId,
+                    SubjectId = subjects[0].Id,
+                    TeacherId = teacherId,
+                    DayOfWeek = d,
+                    StartTime = b.Item1,
+                    EndTime = b.Item2
+                });
+                Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+                slotIds.Add((await res.Content.ReadFromJsonAsync<ApiResponse<TimetableDto>>())!.Data!.Id);
+            }
+
+            // 19th slot for the same teacher must be rejected with TEACHER_OVERLOAD
+            var (extraDay, extraBell) = combos[18];
+            var extraRes = await adminClient.PostAsJsonAsync("/api/v1/academics/timetable", new CreateTimetableDto
+            {
+                ClassId = classId,
+                SubjectId = subjects[0].Id,
+                TeacherId = teacherId,
+                DayOfWeek = extraDay,
+                StartTime = extraBell.Item1,
+                EndTime = extraBell.Item2
+            });
+            Assert.Equal(HttpStatusCode.BadRequest, extraRes.StatusCode);
+            var errBody = await extraRes.Content.ReadFromJsonAsync<ApiResponse<TimetableDto>>();
+            Assert.False(errBody!.Success);
+            Assert.Equal("TEACHER_OVERLOAD", errBody.Error?.Code);
+        }
+        finally
+        {
+            foreach (var sid in slotIds) await adminClient.DeleteAsync($"/api/v1/academics/timetable/{sid}");
+            if (classId > 0) await adminClient.DeleteAsync($"/api/v1/academics/classes/{classId}");
+            if (teacherId > 0) await adminClient.DeleteAsync($"/api/v1/teachers/{teacherId}");
+        }
+    }
 }
