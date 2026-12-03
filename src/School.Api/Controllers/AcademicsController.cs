@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using School.Application.Common;
@@ -110,9 +111,29 @@ public class AcademicsController : ControllerBase
         return Ok(result);
     }
 
+    private bool IsTeacherOnlyCaller() =>
+        User.IsInRole("Teacher") &&
+        !User.IsInRole("SuperAdmin") &&
+        !User.IsInRole("SchoolAdmin") &&
+        !User.IsInRole("Principal") &&
+        !User.IsInRole("Registrar");
+
+    private async Task<bool> CanAccessTeacherTimetableAsync(long teacherId, CancellationToken cancellationToken)
+    {
+        if (!IsTeacherOnlyCaller()) return true;
+        var rawId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!long.TryParse(rawId, out var userId)) return false;
+        var ownTeacherId = await _academicService.ResolveTeacherIdForUserAsync(userId, cancellationToken);
+        return ownTeacherId.HasValue && ownTeacherId.Value == teacherId;
+    }
+
     [HttpGet("teachers/{teacherId:long}/timetable")]
     public async Task<ActionResult<ApiResponse<List<TimetableDto>>>> GetTeacherTimetable(long teacherId, CancellationToken cancellationToken)
     {
+        if (!await CanAccessTeacherTimetableAsync(teacherId, cancellationToken))
+        {
+            return StatusCode(403, ApiResponse<List<TimetableDto>>.Fail("FORBIDDEN", "Teachers can only view their own timetable."));
+        }
         var result = await _academicService.GetTeacherTimetableAsync(teacherId, cancellationToken);
         return Ok(result);
     }
@@ -125,6 +146,10 @@ public class AcademicsController : ControllerBase
     {
         if (teacherId is > 0)
         {
+            if (!await CanAccessTeacherTimetableAsync(teacherId.Value, cancellationToken))
+            {
+                return StatusCode(403, ApiResponse<List<TimetableDto>>.Fail("FORBIDDEN", "Teachers can only view their own timetable."));
+            }
             return Ok(await _academicService.GetTeacherTimetableAsync(teacherId.Value, cancellationToken));
         }
 

@@ -501,13 +501,19 @@ public class AuthAndEndpointIntegrationTests : IClassFixture<WebApplicationFacto
             });
             Assert.Equal(HttpStatusCode.OK, changeResp.StatusCode);
 
-            // 5. Verify teacher can log in with the new custom password
+            // 5. Verify teacher can log in with the new custom password and only view own timetable
             var finalLoginResp = await anonClient.PostAsJsonAsync("/api/v1/auth/login", new LoginRequestDto
             {
                 Username = teacherEmail,
                 Password = customPassword
             });
             Assert.Equal(HttpStatusCode.OK, finalLoginResp.StatusCode);
+
+            var ownTtResp = await teacherClient.GetAsync($"/api/v1/academics/teachers/{teacherId}/timetable");
+            Assert.Equal(HttpStatusCode.OK, ownTtResp.StatusCode);
+
+            var otherTtResp = await teacherClient.GetAsync($"/api/v1/academics/teachers/{teacherId + 999}/timetable");
+            Assert.Equal(HttpStatusCode.Forbidden, otherTtResp.StatusCode);
         }
         finally
         {

@@ -68,8 +68,11 @@ export default function StudentScheduleView() {
     user?.role === 'Registrar';
 
   const [scheduleModeOverride, setScheduleModeOverride] = useState<'teacher' | 'student' | null>(null);
-  const scheduleMode: 'teacher' | 'student' =
-    scheduleModeOverride ?? (isTeacherRole ? 'teacher' : 'student');
+  const scheduleMode: 'teacher' | 'student' = isTeacherRole
+    ? 'teacher'
+    : isStudentOrParentRole
+      ? 'student'
+      : (scheduleModeOverride ?? 'student');
   const isTeacherMode = scheduleMode === 'teacher';
 
   const [dbStudents, setDbStudents] = useState<Student[]>([]);
@@ -161,13 +164,15 @@ export default function StudentScheduleView() {
     };
   }, [user, isTeacherRole]);
 
-  const activeDbStudent =
-    dbStudents.find((s) => String(s.id) === selectedStudentId) || dbStudents[0];
+  const activeDbStudent = isStudentOrParentRole && user?.studentId
+    ? dbStudents.find((s) => s.id === user.studentId)
+    : (dbStudents.find((s) => String(s.id) === selectedStudentId) || dbStudents[0]);
 
-  const activeDbTeacher =
-    dbTeachers.find((t) => String(t.id) === selectedTeacherId) ||
-    findTeacherForUser(dbTeachers, user) ||
-    dbTeachers[0];
+  const activeDbTeacher = isTeacherRole
+    ? findTeacherForUser(dbTeachers, user)
+    : (dbTeachers.find((t) => String(t.id) === selectedTeacherId) ||
+       findTeacherForUser(dbTeachers, user) ||
+       dbTeachers[0]);
 
   const activeDbClass =
     dbClasses.find((c) => c.id === activeDbStudent?.currentClassId) ||
@@ -515,7 +520,7 @@ export default function StudentScheduleView() {
           </div>
 
           <div className="flex flex-col items-stretch sm:items-end gap-3">
-            {!isStudentOrParentRole && (
+            {isAdminStaff && (
               <div className="inline-flex rounded-xl bg-slate-800/90 p-1 border border-slate-700/80 self-start sm:self-end">
                 <button
                   type="button"
@@ -543,50 +548,52 @@ export default function StudentScheduleView() {
             )}
 
             <div className="flex flex-wrap items-end gap-3">
-              {isTeacherMode ? (
-                <div className="flex flex-col">
-                  <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
-                    {locale === 'km'
-                      ? 'ប្តូរលោកគ្រូ-អ្នកគ្រូ (ពីមូលដ្ឋានទិន្នន័យ)'
-                      : 'Select Teacher (Database)'}
-                  </label>
-                  <select
-                    value={String(activeDbTeacher?.id || selectedTeacherId)}
-                    onChange={(e) => setSelectedTeacherId(e.target.value)}
-                    className="rounded-xl border border-slate-700 bg-slate-800/90 px-3.5 py-2 text-xs font-semibold text-white shadow-inner focus:border-blue-500 focus:outline-none"
-                  >
-                    {dbTeachers.length === 0 ? (
-                      <option value="">{loadingDb ? 'Loading...' : 'No teachers in DB'}</option>
-                    ) : (
-                      dbTeachers.map((tch) => (
-                        <option key={tch.id} value={String(tch.id)}>
-                          {tch.employeeNumber} - {tch.khmerName} ({tch.specialization || tch.department || 'គ្រូបង្រៀន'})
-                        </option>
-                      ))
-                    )}
-                  </select>
-                </div>
-              ) : (
-                <div className="flex flex-col">
-                  <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
-                    {locale === 'km' ? 'ប្តូរសិស្ស / ថ្នាក់រៀន (ពីមូលដ្ឋានទិន្នន័យ)' : 'Select Student (Database)'}
-                  </label>
-                  <select
-                    value={String(activeDbStudent?.id || selectedStudentId)}
-                    onChange={(e) => setSelectedStudentId(e.target.value)}
-                    className="rounded-xl border border-slate-700 bg-slate-800/90 px-3.5 py-2 text-xs font-semibold text-white shadow-inner focus:border-blue-500 focus:outline-none"
-                  >
-                    {dbStudents.length === 0 ? (
-                      <option value="">{loadingDb ? 'Loading...' : 'No students in DB'}</option>
-                    ) : (
-                      dbStudents.map((stu) => (
-                        <option key={stu.id} value={String(stu.id)}>
-                          {stu.admissionNumber} - {stu.khmerName} ({stu.currentClassName || '—'})
-                        </option>
-                      ))
-                    )}
-                  </select>
-                </div>
+              {isAdminStaff && (
+                isTeacherMode ? (
+                  <div className="flex flex-col">
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                      {locale === 'km'
+                        ? 'ប្តូរលោកគ្រូ-អ្នកគ្រូ (ពីមូលដ្ឋានទិន្នន័យ)'
+                        : 'Select Teacher (Database)'}
+                    </label>
+                    <select
+                      value={String(activeDbTeacher?.id || selectedTeacherId)}
+                      onChange={(e) => setSelectedTeacherId(e.target.value)}
+                      className="rounded-xl border border-slate-700 bg-slate-800/90 px-3.5 py-2 text-xs font-semibold text-white shadow-inner focus:border-blue-500 focus:outline-none"
+                    >
+                      {dbTeachers.length === 0 ? (
+                        <option value="">{loadingDb ? 'Loading...' : 'No teachers in DB'}</option>
+                      ) : (
+                        dbTeachers.map((tch) => (
+                          <option key={tch.id} value={String(tch.id)}>
+                            {tch.employeeNumber} - {tch.khmerName} ({tch.specialization || tch.department || 'គ្រូបង្រៀន'})
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </div>
+                ) : (
+                  <div className="flex flex-col">
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                      {locale === 'km' ? 'ប្តូរសិស្ស / ថ្នាក់រៀន (ពីមូលដ្ឋានទិន្នន័យ)' : 'Select Student (Database)'}
+                    </label>
+                    <select
+                      value={String(activeDbStudent?.id || selectedStudentId)}
+                      onChange={(e) => setSelectedStudentId(e.target.value)}
+                      className="rounded-xl border border-slate-700 bg-slate-800/90 px-3.5 py-2 text-xs font-semibold text-white shadow-inner focus:border-blue-500 focus:outline-none"
+                    >
+                      {dbStudents.length === 0 ? (
+                        <option value="">{loadingDb ? 'Loading...' : 'No students in DB'}</option>
+                      ) : (
+                        dbStudents.map((stu) => (
+                          <option key={stu.id} value={String(stu.id)}>
+                            {stu.admissionNumber} - {stu.khmerName} ({stu.currentClassName || '—'})
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </div>
+                )
               )}
 
               {canEditActiveTeacherPhoto && (

@@ -943,4 +943,22 @@ public class AcademicService
 
         return ApiResponse<List<TimetableDto>>.Ok(slots.Select(MapToTimetableDto).ToList());
     }
+
+    public async Task<long?> ResolveTeacherIdForUserAsync(long userId, CancellationToken cancellationToken = default)
+    {
+        var user = await _context.Users.AsNoTracking()
+            .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
+        if (user == null) return null;
+        if (user.TeacherId.HasValue) return user.TeacherId.Value;
+
+        var emailLower = user.Email?.Trim().ToLowerInvariant();
+        var khmerName = user.FullNameKhmer?.Trim();
+        var teacher = await _context.Teachers.AsNoTracking()
+            .FirstOrDefaultAsync(
+                t => t.UserId == user.Id ||
+                     (!string.IsNullOrEmpty(emailLower) && t.Email != null && t.Email.ToLower() == emailLower) ||
+                     (!string.IsNullOrEmpty(khmerName) && t.KhmerName == khmerName),
+                cancellationToken);
+        return teacher?.Id;
+    }
 }
