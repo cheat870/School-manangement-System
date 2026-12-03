@@ -31,6 +31,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="km" className={`${inter.variable} ${khmerFont.variable}`}>
+      <head>
+        <link rel="preconnect" href="https://school-api-jpx1.onrender.com" crossOrigin="anonymous" />
+        <link rel="dns-prefetch" href="https://school-api-jpx1.onrender.com" />
+      </head>
       <body className="min-h-screen bg-slate-50 font-sans antialiased text-slate-800 selection:bg-blue-600 selection:text-white">
         <OfflineProvider>
           <LanguageProvider>

@@ -28,21 +28,50 @@ export default function AttendanceView() {
   const [showAttendanceReportModal, setShowAttendanceReportModal] = useState(false);
 
   useEffect(() => {
+    const cachedClasses = api.cached.getClasses();
+    if (cachedClasses?.success && cachedClasses.data && cachedClasses.data.length > 0) {
+      setClasses(cachedClasses.data);
+      setSelectedClassId(cachedClasses.data[0].id);
+    }
     async function loadClasses() {
       const res = await api.getClasses();
       if (res.success && res.data && res.data.length > 0) {
         setClasses(res.data);
-        setSelectedClassId(res.data[0].id);
-      } else {
+        setSelectedClassId(prev => (prev > 0 ? prev : res.data![0].id));
+      } else if (!cachedClasses?.data?.length) {
         setLoading(false);
       }
     }
     loadClasses();
   }, []);
 
+  const buildRows = (students: any[], existing: AttendanceRecord[]): AttendanceRow[] => {
+    const existingMap = new Map(existing.map(rec => [rec.studentId, rec]));
+    return students.map(st => {
+      const saved = existingMap.get(st.id);
+      return {
+        studentId: st.id,
+        admissionNo: st.admissionNumber,
+        nameKhmer: st.khmerName,
+        nameEnglish: st.englishName || '',
+        gender: st.gender === 'Female' ? 'ស្រី' : (st.gender === 'Male' ? 'ប្រុស' : '—'),
+        status: saved ? saved.status : 'Present',
+        remarks: saved?.remarks || ''
+      };
+    });
+  };
+
   const loadAttendanceSheet = async (classId: number, date: string) => {
     if (!classId) return;
-    setLoading(true);
+    const cachedStudents = api.cached.getStudents('', classId);
+    const cachedAtt = api.cached.getAttendance(classId, date);
+    if (cachedStudents?.success && cachedStudents.data) {
+      setRows(buildRows(cachedStudents.data.items, cachedAtt?.data || []));
+      setLoading(false);
+    } else if (rows.length === 0) {
+      setLoading(true);
+    }
+
     const [studentsRes, attendanceRes] = await Promise.all([
       api.getStudents('', classId),
       api.getAttendance(classId, date)
@@ -50,22 +79,8 @@ export default function AttendanceView() {
 
     const students = studentsRes.success && studentsRes.data ? studentsRes.data.items : [];
     const existing = attendanceRes.success && attendanceRes.data ? attendanceRes.data : [];
-    const existingMap = new Map(existing.map(rec => [rec.studentId, rec]));
 
-    setRows(
-      students.map(st => {
-        const saved = existingMap.get(st.id);
-        return {
-          studentId: st.id,
-          admissionNo: st.admissionNumber,
-          nameKhmer: st.khmerName,
-          nameEnglish: st.englishName || '',
-          gender: st.gender === 'Female' ? 'ស្រី' : (st.gender === 'Male' ? 'ប្រុស' : '—'),
-          status: saved ? saved.status : 'Present',
-          remarks: saved?.remarks || ''
-        };
-      })
-    );
+    setRows(buildRows(students, existing));
     setLoading(false);
   };
 

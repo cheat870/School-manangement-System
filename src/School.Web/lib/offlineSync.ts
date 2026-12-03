@@ -12,6 +12,13 @@ const CACHE_PREFIX = 'sms_api_cache:';
 const QUEUE_KEY = 'sms_offline_queue';
 const SYNC_EVENT = 'sms-offline-updated';
 
+interface MemoryCacheEntry {
+  cachedAtMs: number;
+  payload: any;
+}
+
+const memoryCache = new Map<string, MemoryCacheEntry>();
+
 function emitOfflineUpdate() {
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(SYNC_EVENT));
@@ -24,25 +31,73 @@ export function onOfflineUpdate(listener: () => void): () => void {
   return () => window.removeEventListener(SYNC_EVENT, listener);
 }
 
-export function getCachedApiResponse<T = any>(path: string): T | null {
+export function getCachedEntry<T = any>(path: string): { payload: T; cachedAtMs: number } | null {
   if (typeof window === 'undefined') return null;
+  const mem = memoryCache.get(path);
+  if (mem) {
+    return mem as { payload: T; cachedAtMs: number };
+  }
   try {
     const raw = localStorage.getItem(`${CACHE_PREFIX}${path}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    return parsed?.payload ?? null;
+    if (parsed?.payload === undefined) return null;
+    const cachedAtMs = parsed?.cachedAt ? Date.parse(parsed.cachedAt) || 0 : 0;
+    const entry = { cachedAtMs, payload: parsed.payload };
+    memoryCache.set(path, entry);
+    return entry;
   } catch {
     return null;
   }
 }
 
+export function getCachedApiResponse<T = any>(path: string): T | null {
+  return getCachedEntry<T>(path)?.payload ?? null;
+}
+
+export function isCachedApiFresh(path: string, maxAgeMs: number): boolean {
+  if (maxAgeMs <= 0) return false;
+  const entry = getCachedEntry(path);
+  if (!entry || !entry.cachedAtMs) return false;
+  return Date.now() - entry.cachedAtMs < maxAgeMs;
+}
+
+export function invalidateCachedPrefixes(prefixes: string[]): void {
+  for (const [key, entry] of memoryCache.entries()) {
+    if (prefixes.some((p) => key.startsWith(p))) {
+      // Mark stale for online revalidation while keeping payload for offline fallback
+      memoryCache.set(key, { cachedAtMs: 0, payload: entry.payload });
+    }
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const storageKey = localStorage.key(i);
+        if (!storageKey || !storageKey.startsWith(CACHE_PREFIX)) continue;
+        const path = storageKey.slice(CACHE_PREFIX.length);
+        if (prefixes.some((p) => path.startsWith(p)) && !memoryCache.has(path)) {
+          const raw = localStorage.getItem(storageKey);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed?.payload !== undefined) {
+              memoryCache.set(path, { cachedAtMs: 0, payload: parsed.payload });
+            }
+          }
+        }
+      }
+    } catch {}
+  }
+}
+
 export function setCachedApiResponse(path: string, payload: unknown): void {
   if (typeof window === 'undefined') return;
+  const nowIso = new Date().toISOString();
+  memoryCache.set(path, { cachedAtMs: Date.now(), payload });
   try {
     localStorage.setItem(
       `${CACHE_PREFIX}${path}`,
       JSON.stringify({
-        cachedAt: new Date().toISOString(),
+        cachedAt: nowIso,
         payload
       })
     );
@@ -67,7 +122,7 @@ export function setCachedApiResponse(path: string, payload: unknown): void {
       }
       localStorage.setItem(
         `${CACHE_PREFIX}${path}`,
-        JSON.stringify({ cachedAt: new Date().toISOString(), payload })
+        JSON.stringify({ cachedAt: nowIso, payload })
       );
     } catch {}
   }

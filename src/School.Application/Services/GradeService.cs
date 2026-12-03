@@ -420,6 +420,7 @@ public class GradeService
     {
         var normalizedPeriod = NormalizePeriod(period);
         var studentsQuery = _context.Students
+            .AsNoTracking()
             .Include(s => s.Enrollments)
                 .ThenInclude(e => e.Class)
             .Include(s => s.GradeRecords)
@@ -432,7 +433,7 @@ public class GradeService
         }
 
         var students = await studentsQuery.OrderBy(s => s.KhmerName).ToListAsync(cancellationToken);
-        var allSubjects = await _context.Subjects.Where(s => s.IsActive).OrderBy(s => s.Code).ToListAsync(cancellationToken);
+        var allSubjects = await _context.Subjects.AsNoTracking().Where(s => s.IsActive).OrderBy(s => s.Code).ToListAsync(cancellationToken);
         var subjectsByCode = allSubjects.ToDictionary(s => s.Code, s => s);
 
         SchoolClass? targetClass = classId.HasValue

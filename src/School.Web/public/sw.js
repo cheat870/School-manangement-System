@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'sms-offline-v1';
+const CACHE_VERSION = 'sms-offline-v2';
 const APP_SHELL_ASSETS = [
   '/',
   '/manifest.webmanifest',
@@ -54,25 +54,28 @@ self.addEventListener('fetch', (event) => {
 
   if (!isSameOrigin && !isGoogleFont) return;
 
-  // Navigation requests: network-first, fall back to cached app shell
+  // Navigation requests: fast network-first with 3.5s timeout, falling back to cached app shell
   if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response && response.ok) {
-            const copy = response.clone();
-            caches.open(CACHE_VERSION).then((cache) => cache.put('/', copy));
-          }
-          return response;
-        })
-        .catch(async () => {
-          const cached =
-            (await caches.match(request)) ||
-            (await caches.match('/')) ||
-            (await caches.match('/index.html'));
-          return cached || new Response('Offline', { status: 503 });
-        })
-    );
+    event.respondWith((async () => {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 3500) : null;
+      try {
+        const response = await fetch(request, controller ? { signal: controller.signal } : undefined);
+        if (timer) clearTimeout(timer);
+        if (response && response.ok) {
+          const copy = response.clone();
+          caches.open(CACHE_VERSION).then((cache) => cache.put('/', copy));
+        }
+        return response;
+      } catch {
+        if (timer) clearTimeout(timer);
+        const cached =
+          (await caches.match(request)) ||
+          (await caches.match('/')) ||
+          (await caches.match('/index.html'));
+        return cached || new Response('Offline', { status: 503 });
+      }
+    })());
     return;
   }
 

@@ -175,11 +175,39 @@ export default function GradesView() {
   const [absentMap, setAbsentMap] = useState<Record<number, number>>({});
   const [reportSortBy, setReportSortBy] = useState<'name' | 'rank'>('name');
 
+  const applyAttendanceCounts = (attData: any[] | undefined, activePeriod: string) => {
+    if (!attData) return;
+    const counts: Record<number, number> = {};
+    const monthMatch = activePeriod.startsWith('month-') ? activePeriod.slice(6) : null;
+    const monthFiltered = monthMatch
+      ? attData.filter(r => (r.attendanceDate || '').slice(5, 7) === monthMatch)
+      : attData;
+    const sourceRecords = monthMatch && monthFiltered.length > 0 ? monthFiltered : attData;
+    sourceRecords.forEach(r => {
+      if (r.status === 'Absent') {
+        counts[r.studentId] = (counts[r.studentId] || 0) + 1;
+      }
+    });
+    setAbsentMap(counts);
+  };
+
   const loadScoreSheet = async (clsId?: number, period?: string) => {
     const activePeriod = period || selectedPeriod;
+    const targetCls = clsId && clsId > 0 ? clsId : undefined;
+
+    const cachedSheet = api.cached.getClassScoreSheet(targetCls, activePeriod);
+    const cachedAtt = api.cached.getAttendance(targetCls);
+    if (cachedSheet?.success && cachedSheet.data) {
+      setSheetSubjects(cachedSheet.data.subjects);
+      setSheetRows(cachedSheet.data.students);
+    }
+    if (cachedAtt?.success && cachedAtt.data) {
+      applyAttendanceCounts(cachedAtt.data, activePeriod);
+    }
+
     const [res, attRes] = await Promise.all([
-      api.getClassScoreSheet(clsId && clsId > 0 ? clsId : undefined, activePeriod),
-      api.getAttendance(clsId && clsId > 0 ? clsId : undefined)
+      api.getClassScoreSheet(targetCls, activePeriod),
+      api.getAttendance(targetCls)
     ]);
     if (res.success && res.data) {
       setSheetSubjects(res.data.subjects);
@@ -187,24 +215,45 @@ export default function GradesView() {
       setDirtyCells({});
     }
     if (attRes.success && attRes.data) {
-      const counts: Record<number, number> = {};
-      const monthMatch = activePeriod.startsWith('month-') ? activePeriod.slice(6) : null;
-      const monthFiltered = monthMatch
-        ? attRes.data.filter(r => (r.attendanceDate || '').slice(5, 7) === monthMatch)
-        : attRes.data;
-      const sourceRecords = monthMatch && monthFiltered.length > 0 ? monthFiltered : attRes.data;
-      sourceRecords.forEach(r => {
-        if (r.status === 'Absent') {
-          counts[r.studentId] = (counts[r.studentId] || 0) + 1;
-        }
-      });
-      setAbsentMap(counts);
+      applyAttendanceCounts(attRes.data, activePeriod);
     }
   };
 
   useEffect(() => {
     async function init() {
-      setLoading(true);
+      const cSt = api.cached.getStudents();
+      const cCls = api.cached.getClasses();
+      const cSubj = api.cached.getSubjects();
+      let cachedClassId = 0;
+
+      if (cSubj?.success && cSubj.data) {
+        setAllSubjects(cSubj.data);
+        if (cSubj.data.length > 0) setExtraSubjectId(cSubj.data[0].id);
+      }
+      if (cCls?.success && cCls.data) {
+        setClasses(cCls.data);
+        if (cCls.data.length > 0) {
+          cachedClassId = cCls.data[0].id;
+          setSelectedClassId(cachedClassId);
+        }
+      }
+      if (cSt?.success && cSt.data && cSt.data.items.length > 0) {
+        setStudents(cSt.data.items);
+        setSelectedStudentId(cSt.data.items[0].id);
+      }
+
+      const cSheet = api.cached.getClassScoreSheet(cachedClassId > 0 ? cachedClassId : undefined, 'sem1');
+      if (cSheet?.success && cSheet.data) {
+        setSheetSubjects(cSheet.data.subjects);
+        setSheetRows(cSheet.data.students);
+      }
+
+      if (cSt?.data?.items?.length && cCls?.data?.length && cSubj?.data?.length && cSheet?.data) {
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
+
       const [stRes, clsRes, subjRes] = await Promise.all([
         api.getStudents(),
         api.getClasses(),
@@ -213,19 +262,19 @@ export default function GradesView() {
 
       if (subjRes.success && subjRes.data) {
         setAllSubjects(subjRes.data);
-        if (subjRes.data.length > 0) setExtraSubjectId(subjRes.data[0].id);
+        if (subjRes.data.length > 0) setExtraSubjectId(prev => prev > 0 ? prev : subjRes.data![0].id);
       }
-      let initialClassId = 0;
+      let initialClassId = cachedClassId;
       if (clsRes.success && clsRes.data) {
         setClasses(clsRes.data);
         if (clsRes.data.length > 0) {
           initialClassId = clsRes.data[0].id;
-          setSelectedClassId(initialClassId);
+          setSelectedClassId(prev => (prev > 0 ? prev : initialClassId));
         }
       }
       if (stRes.success && stRes.data && stRes.data.items.length > 0) {
         setStudents(stRes.data.items);
-        setSelectedStudentId(stRes.data.items[0].id);
+        setSelectedStudentId(prev => (prev > 0 ? prev : stRes.data!.items[0].id));
       }
       await loadScoreSheet(initialClassId, 'sem1');
       setLoading(false);
@@ -241,7 +290,12 @@ export default function GradesView() {
 
   const loadReportCard = async (studentId: number, period?: string) => {
     if (!studentId) return;
-    const res = await api.getStudentReportCard(studentId, period || selectedPeriod);
+    const p = period || selectedPeriod;
+    const cached = api.cached.getStudentReportCard(studentId, p);
+    if (cached?.success && cached.data) {
+      setReportCard(cached.data);
+    }
+    const res = await api.getStudentReportCard(studentId, p);
     if (res.success && res.data) {
       setReportCard(res.data);
     }

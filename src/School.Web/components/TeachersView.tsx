@@ -26,11 +26,17 @@ export default function TeachersView() {
   });
 
   const loadTeachers = async () => {
-    setLoading(true);
+    const cached = api.cached.getTeachers();
+    if (cached?.success && cached.data) {
+      setTeachers(cached.data);
+      setLoading(false);
+    } else if (teachers.length === 0) {
+      setLoading(true);
+    }
     const res = await api.getTeachers();
     if (res.success && res.data) {
       setTeachers(res.data);
-    } else if (!res.success) {
+    } else if (!res.success && !cached?.data) {
       setFeedback({ type: 'error', text: res.error?.message || 'Failed to load teachers' });
     }
     setLoading(false);

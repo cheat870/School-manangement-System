@@ -37,13 +37,25 @@ export default function CourseRegistrationView() {
   const [showSlipModal, setShowSlipModal] = useState(false);
 
   useEffect(() => {
-    async function loadInitial() {
+    const cSt = api.cached.getStudents();
+    const cSubj = api.cached.getSubjects();
+    if (cSubj?.success && cSubj.data) setCatalogSubjects(cSubj.data);
+    if (cSt?.success && cSt.data && cSt.data.items.length > 0) {
+      setStudents(cSt.data.items);
+      setSelectedStudentId(cSt.data.items[0].id);
+    }
+    if (cSt?.data?.items?.length && cSubj?.data) {
+      setLoading(false);
+    } else {
       setLoading(true);
+    }
+
+    async function loadInitial() {
       const [stRes, subjRes] = await Promise.all([api.getStudents(), api.getSubjects()]);
       if (subjRes.success && subjRes.data) setCatalogSubjects(subjRes.data);
       if (stRes.success && stRes.data && stRes.data.items.length > 0) {
         setStudents(stRes.data.items);
-        setSelectedStudentId(stRes.data.items[0].id);
+        setSelectedStudentId(prev => (prev > 0 ? prev : stRes.data!.items[0].id));
       }
       setLoading(false);
     }
@@ -52,6 +64,10 @@ export default function CourseRegistrationView() {
 
   const loadStudentSubjects = async (studentId: number) => {
     if (!studentId) return;
+    const cached = api.cached.getStudentSubjects(studentId);
+    if (cached?.success && cached.data) {
+      setEnrolledList(cached.data);
+    }
     const res = await api.getStudentSubjects(studentId);
     if (res.success && res.data) {
       setEnrolledList(res.data);

@@ -23,7 +23,13 @@ export default function AnnouncementsView() {
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const loadAnnouncements = async () => {
-    setLoading(true);
+    const cached = api.cached.getAnnouncements();
+    if (cached?.success && cached.data) {
+      setAnnouncements(cached.data);
+      setLoading(false);
+    } else if (announcements.length === 0) {
+      setLoading(true);
+    }
     const res = await api.getAnnouncements();
     if (res.success && res.data) {
       setAnnouncements(res.data);

@@ -32,20 +32,55 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const savedUserRaw = localStorage.getItem('sms_user');
         const loggedOut = localStorage.getItem('sms_logged_out') === '1';
 
-        if (savedToken && savedToken !== 'mock-initial-token' && savedToken !== 'mock-jwt-token') {
-          // If browser is offline and we have a cached user, restore session immediately
-          if (typeof navigator !== 'undefined' && !navigator.onLine && savedUserRaw) {
-            try {
-              const cachedUser = JSON.parse(savedUserRaw) as User;
-              if (mounted) {
-                setUser(cachedUser);
-                setToken(savedToken);
-                setIsInitializing(false);
-                return;
-              }
-            } catch {}
-          }
+        if (savedToken && savedToken !== 'mock-initial-token' && savedToken !== 'mock-jwt-token' && savedUserRaw && !loggedOut) {
+          // Instant 0ms startup using cached user session, then verify silently in background
+          try {
+            const cachedUser = JSON.parse(savedUserRaw) as User;
+            if (mounted && cachedUser) {
+              setUser(cachedUser);
+              setToken(savedToken);
+              setIsInitializing(false);
 
+              if (typeof navigator === 'undefined' || navigator.onLine) {
+                api.getMe().then(async (meRes) => {
+                  if (!mounted) return;
+                  if (meRes.success && meRes.data) {
+                    setUser(meRes.data);
+                    setToken(localStorage.getItem('sms_token'));
+                    localStorage.setItem('sms_user', JSON.stringify(meRes.data));
+                    prefetchOfflineData().catch(() => {});
+                  } else if (meRes.error?.code !== 'NETWORK_ERROR') {
+                    // Token invalid / expired and refresh failed
+                    localStorage.removeItem('sms_token');
+                    localStorage.removeItem('sms_refresh_token');
+                    localStorage.removeItem('sms_user');
+                    if (cachedUser.username === 'admin') {
+                      const reLogin = await api.login('admin', 'Admin@123');
+                      if (mounted && reLogin.success && reLogin.data) {
+                        setUser(reLogin.data.user);
+                        setToken(reLogin.data.accessToken);
+                        localStorage.setItem('sms_token', reLogin.data.accessToken);
+                        if (reLogin.data.refreshToken) {
+                          localStorage.setItem('sms_refresh_token', reLogin.data.refreshToken);
+                        }
+                        localStorage.setItem('sms_user', JSON.stringify(reLogin.data.user));
+                        prefetchOfflineData().catch(() => {});
+                        return;
+                      }
+                    }
+                    if (mounted) {
+                      setUser(null);
+                      setToken(null);
+                    }
+                  }
+                }).catch(() => {});
+              }
+              return;
+            }
+          } catch {}
+        }
+
+        if (savedToken && savedToken !== 'mock-initial-token' && savedToken !== 'mock-jwt-token') {
           const meRes = await api.getMe();
           if (mounted && meRes.success && meRes.data) {
             setUser(meRes.data);

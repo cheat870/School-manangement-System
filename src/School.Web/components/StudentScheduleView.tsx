@@ -64,8 +64,22 @@ export default function StudentScheduleView() {
   const [isPrintSlipOpen, setIsPrintSlipOpen] = useState<boolean>(false);
 
   useEffect(() => {
-    async function loadInitial() {
+    const cStu = api.cached.getStudents();
+    const cCls = api.cached.getClasses();
+    const cSub = api.cached.getSubjects();
+    if (cStu?.success && cStu.data) {
+      setDbStudents(cStu.data.items);
+      if (cStu.data.items.length > 0) setSelectedStudentId(String(cStu.data.items[0].id));
+    }
+    if (cCls?.success && cCls.data) setDbClasses(cCls.data);
+    if (cSub?.success && cSub.data) setDbSubjects(cSub.data);
+    if (cStu?.data && cCls?.data && cSub?.data) {
+      setLoadingDb(false);
+    } else {
       setLoadingDb(true);
+    }
+
+    async function loadInitial() {
       const [stuRes, clsRes, subRes] = await Promise.all([
         api.getStudents(),
         api.getClasses(),
@@ -74,7 +88,7 @@ export default function StudentScheduleView() {
       if (stuRes.success && stuRes.data) {
         setDbStudents(stuRes.data.items);
         if (stuRes.data.items.length > 0) {
-          setSelectedStudentId(String(stuRes.data.items[0].id));
+          setSelectedStudentId(prev => prev || String(stuRes.data!.items[0].id));
         }
       }
       if (clsRes.success && clsRes.data) setDbClasses(clsRes.data);
@@ -98,10 +112,14 @@ export default function StudentScheduleView() {
         setDbSlots([]);
         return;
       }
+      const cachedSlots = api.cached.getTimetable(activeDbClass.id);
+      if (cachedSlots?.success && cachedSlots.data) {
+        setDbSlots(cachedSlots.data);
+      }
       const res = await api.getTimetable(activeDbClass.id);
       if (res.success && res.data) {
         setDbSlots(res.data);
-      } else {
+      } else if (!cachedSlots?.data) {
         setDbSlots([]);
       }
     }

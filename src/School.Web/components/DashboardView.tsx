@@ -25,6 +25,11 @@ export default function DashboardView() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    const cached = api.cached.getDashboardStats();
+    if (cached?.success && cached.data) {
+      setStats(cached.data);
+      setLoading(false);
+    }
     async function load() {
       const res = await api.getDashboardStats();
       if (res.success && res.data) {

@@ -134,6 +134,15 @@ export default function StudentsView() {
   };
 
   const loadClasses = async () => {
+    const cached = api.cached.getClasses();
+    if (cached?.success && cached.data && cached.data.length > 0) {
+      const classList = cached.data;
+      setClasses(classList);
+      setFormData(prev => {
+        if (classList.some(c => c.id === prev.classId)) return prev;
+        return { ...prev, classId: classList[0].id, cohortName: classList[0].name };
+      });
+    }
     const res = await api.getClasses();
     if (res.success && res.data && res.data.length > 0) {
       const classList = res.data;
@@ -146,11 +155,17 @@ export default function StudentsView() {
   };
 
   const loadStudents = async () => {
-    setLoading(true);
+    const cached = api.cached.getStudents(search);
+    if (cached?.success && cached.data) {
+      setStudents(cached.data.items);
+      setLoading(false);
+    } else if (students.length === 0) {
+      setLoading(true);
+    }
     const res = await api.getStudents(search);
     if (res.success && res.data) {
       setStudents(res.data.items);
-    } else {
+    } else if (!cached?.data) {
       showError(res.message || 'មិនអាចទាញយកបញ្ជីសិស្សពីមូលដ្ឋានទិន្នន័យ (Failed to load students from DB)');
     }
     setLoading(false);
@@ -161,7 +176,20 @@ export default function StudentsView() {
   }, []);
 
   useEffect(() => {
-    loadStudents();
+    // Filter cached student list immediately, debounce remote search queries
+    const cached = api.cached.getStudents(search);
+    if (cached?.success && cached.data) {
+      setStudents(cached.data.items);
+      setLoading(false);
+    }
+    if (!search) {
+      loadStudents();
+      return;
+    }
+    const timer = setTimeout(() => {
+      loadStudents();
+    }, 220);
+    return () => clearTimeout(timer);
   }, [search]);
 
   const resetForm = () => {

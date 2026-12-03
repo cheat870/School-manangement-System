@@ -22,6 +22,8 @@ import {
 import {
   getCachedApiResponse,
   setCachedApiResponse,
+  isCachedApiFresh,
+  invalidateCachedPrefixes,
   enqueueOfflineMutation,
   getOfflineQueue,
   removeOfflineQueueItem
@@ -145,6 +147,85 @@ const NON_QUEUEABLE_PATHS = new Set([
   '/cloud-storage/sync'
 ]);
 
+const DEFAULT_GET_FRESH_TTL_MS = 15_000;
+const inFlightGets = new Map<string, Promise<ApiResult<any>>>();
+
+function invalidateRelatedCaches(path: string): void {
+  if (path.startsWith('/students')) {
+    invalidateCachedPrefixes(['/students', '/dashboard', '/grades', '/academics/classes']);
+  } else if (path.startsWith('/teachers')) {
+    invalidateCachedPrefixes(['/teachers', '/dashboard', '/academics']);
+  } else if (path.startsWith('/academics')) {
+    invalidateCachedPrefixes(['/academics', '/dashboard', '/grades', '/students']);
+  } else if (path.startsWith('/attendance')) {
+    invalidateCachedPrefixes(['/attendance', '/dashboard']);
+  } else if (path.startsWith('/grades')) {
+    invalidateCachedPrefixes(['/grades', '/dashboard']);
+  } else if (path.startsWith('/finance')) {
+    invalidateCachedPrefixes(['/finance', '/dashboard']);
+  } else if (path.startsWith('/announcements')) {
+    invalidateCachedPrefixes(['/announcements', '/dashboard']);
+  }
+}
+
+function getCachedOrDerived<T>(path: string): ApiResult<T> | null {
+  const cached = getCachedApiResponse<ApiResult<T>>(path);
+  if (cached && cached.success !== false) {
+    return { ...cached, fromCache: true };
+  }
+
+  if (path.startsWith('/students?')) {
+    const fullCached = getCachedApiResponse<ApiResult<{ items: any[]; totalCount: number }>>(
+      '/students?search=&pageNumber=1&pageSize=200'
+    );
+    if (fullCached?.success && fullCached.data?.items) {
+      const qs = path.split('?')[1] || '';
+      const params = new URLSearchParams(qs);
+      const clsId = params.get('classId');
+      const q = (params.get('search') || '').toLowerCase().trim();
+      let items = fullCached.data.items;
+      if (clsId) {
+        items = items.filter((st: any) => String(st.currentClassId) === clsId);
+      }
+      if (q) {
+        items = items.filter(
+          (st: any) =>
+            (st.khmerName || '').toLowerCase().includes(q) ||
+            (st.englishName || '').toLowerCase().includes(q) ||
+            (st.admissionNumber || '').toLowerCase().includes(q)
+        );
+      }
+      return {
+        success: true,
+        data: { items, totalCount: items.length } as unknown as T,
+        fromCache: true
+      };
+    }
+  }
+
+  if (path.startsWith('/grades/class-sheet?')) {
+    const qs = path.split('?')[1] || '';
+    const params = new URLSearchParams(qs);
+    const period = params.get('period');
+    const fullCached =
+      (period ? getCachedApiResponse<ApiResult<ClassScoreSheet>>(`/grades/class-sheet?period=${encodeURIComponent(period)}`) : null) ||
+      getCachedApiResponse<ApiResult<ClassScoreSheet>>('/grades/class-sheet');
+    if (fullCached?.success && fullCached.data) {
+      const clsId = params.get('classId');
+      const filteredStudents = clsId
+        ? fullCached.data.students.filter((st) => String(st.classId) === clsId)
+        : fullCached.data.students;
+      return {
+        success: true,
+        data: { ...fullCached.data, students: filteredStudents } as unknown as T,
+        fromCache: true
+      };
+    }
+  }
+
+  return null;
+}
+
 function handleOfflineFallback<T>(
   path: string,
   method: string,
@@ -152,62 +233,11 @@ function handleOfflineFallback<T>(
   errMessage?: string
 ): ApiResult<T> {
   if (method === 'GET') {
-    const cached = getCachedApiResponse<ApiResult<T>>(path);
-    if (cached) {
-      return { ...cached, fromCache: true };
-    }
-
-    if (path.startsWith('/students?')) {
-      const fullCached = getCachedApiResponse<ApiResult<{ items: any[]; totalCount: number }>>(
-        '/students?search=&pageNumber=1&pageSize=200'
-      );
-      if (fullCached?.success && fullCached.data?.items) {
-        const qs = path.split('?')[1] || '';
-        const params = new URLSearchParams(qs);
-        const clsId = params.get('classId');
-        const q = (params.get('search') || '').toLowerCase().trim();
-        let items = fullCached.data.items;
-        if (clsId) {
-          items = items.filter((st: any) => String(st.currentClassId) === clsId);
-        }
-        if (q) {
-          items = items.filter(
-            (st: any) =>
-              (st.khmerName || '').toLowerCase().includes(q) ||
-              (st.englishName || '').toLowerCase().includes(q) ||
-              (st.admissionNumber || '').toLowerCase().includes(q)
-          );
-        }
-        return {
-          success: true,
-          data: { items, totalCount: items.length } as unknown as T,
-          fromCache: true
-        };
-      }
-    }
+    const derived = getCachedOrDerived<T>(path);
+    if (derived) return derived;
 
     if (path.startsWith('/attendance?')) {
       return { success: true, data: [] as unknown as T, fromCache: true };
-    }
-
-    if (path.startsWith('/grades/class-sheet?')) {
-      const qs = path.split('?')[1] || '';
-      const params = new URLSearchParams(qs);
-      const period = params.get('period');
-      const fullCached =
-        (period ? getCachedApiResponse<ApiResult<ClassScoreSheet>>(`/grades/class-sheet?period=${encodeURIComponent(period)}`) : null) ||
-        getCachedApiResponse<ApiResult<ClassScoreSheet>>('/grades/class-sheet');
-      if (fullCached?.success && fullCached.data) {
-        const clsId = params.get('classId');
-        const filteredStudents = clsId
-          ? fullCached.data.students.filter((st) => String(st.classId) === clsId)
-          : fullCached.data.students;
-        return {
-          success: true,
-          data: { ...fullCached.data, students: filteredStudents } as unknown as T,
-          fromCache: true
-        };
-      }
     }
 
     return {
@@ -222,6 +252,7 @@ function handleOfflineFallback<T>(
   if (['POST', 'PUT', 'DELETE'].includes(method) && !NON_QUEUEABLE_PATHS.has(path)) {
     const bodyStr = typeof body === 'string' ? body : undefined;
     enqueueOfflineMutation(path, method, bodyStr);
+    invalidateRelatedCaches(path);
 
     if (path.startsWith('/grades/class-sheet') && bodyStr) {
       try {
@@ -261,7 +292,12 @@ function handleOfflineFallback<T>(
   };
 }
 
-async function apiFetch<T>(path: string, options: RequestInit = {}, retried = false): Promise<ApiResult<T>> {
+async function apiFetch<T>(
+  path: string,
+  options: RequestInit = {},
+  retried = false,
+  cacheOptions?: { freshTtlMs?: number; forceRefresh?: boolean }
+): Promise<ApiResult<T>> {
   const token = getToken();
   const method = (options.method || 'GET').toUpperCase();
 
@@ -269,49 +305,96 @@ async function apiFetch<T>(path: string, options: RequestInit = {}, retried = fa
     return handleOfflineFallback<T>(path, method, options.body, 'Offline mode active');
   }
 
-  try {
-    const res = await fetch(`${API_BASE}${path}`, {
-      ...options,
-      headers: {
-        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...(options.headers || {})
-      }
-    });
-
-    if (res.status === 401 && !retried) {
-      const newToken = await tryRefreshToken();
-      if (newToken) {
-        return apiFetch<T>(path, options, true);
+  // Serve hot in-memory/local cache immediately for repeat tab switches within TTL
+  const isAuthPath = path.startsWith('/auth/');
+  const freshTtlMs = isAuthPath ? 0 : (cacheOptions?.freshTtlMs ?? DEFAULT_GET_FRESH_TTL_MS);
+  if (method === 'GET' && !retried && !cacheOptions?.forceRefresh && freshTtlMs > 0) {
+    if (isCachedApiFresh(path, freshTtlMs)) {
+      const cached = getCachedApiResponse<ApiResult<T>>(path);
+      if (cached && cached.success !== false) {
+        return { ...cached, fromCache: true };
       }
     }
-
-    const text = await res.text();
-    let json: any = null;
-    try {
-      json = text ? JSON.parse(text) : null;
-    } catch {
-      json = null;
-    }
-
-    if (!res.ok) {
-      return {
-        success: false,
-        error: {
-          code: json?.error?.code || `HTTP_${res.status}`,
-          message: json?.error?.message || json?.message || `Server returned ${res.status}`
-        }
-      };
-    }
-
-    const result: ApiResult<T> = json ?? { success: true };
-    if (method === 'GET' && result.success !== false) {
-      setCachedApiResponse(path, result);
-    }
-    return result;
-  } catch (err: any) {
-    return handleOfflineFallback<T>(path, method, options.body, err?.message);
   }
+
+  if (method === 'GET' && !retried) {
+    const existingFlight = inFlightGets.get(path);
+    if (existingFlight) {
+      return existingFlight as Promise<ApiResult<T>>;
+    }
+  }
+
+  const execute = async (): Promise<ApiResult<T>> => {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const hasCachedFallback = method === 'GET' && getCachedOrDerived<T>(path) !== null;
+    const timeoutMs =
+      method !== 'GET' || isAuthPath
+        ? 45_000
+        : hasCachedFallback
+          ? 12_000
+          : 25_000;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+
+    try {
+      const res = await fetch(`${API_BASE}${path}`, {
+        ...options,
+        signal: controller ? controller.signal : options.signal,
+        headers: {
+          ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(options.headers || {})
+        }
+      });
+      if (timeoutId) clearTimeout(timeoutId);
+
+      if (res.status === 401 && !retried) {
+        const newToken = await tryRefreshToken();
+        if (newToken) {
+          return apiFetch<T>(path, options, true, cacheOptions);
+        }
+      }
+
+      const text = await res.text();
+      let json: any = null;
+      try {
+        json = text ? JSON.parse(text) : null;
+      } catch {
+        json = null;
+      }
+
+      if (!res.ok) {
+        return {
+          success: false,
+          error: {
+            code: json?.error?.code || `HTTP_${res.status}`,
+            message: json?.error?.message || json?.message || `Server returned ${res.status}`
+          }
+        };
+      }
+
+      const result: ApiResult<T> = json ?? { success: true };
+      if (method === 'GET' && result.success !== false && !isAuthPath) {
+        setCachedApiResponse(path, result);
+      } else if (method !== 'GET' && result.success !== false) {
+        invalidateRelatedCaches(path);
+      }
+      return result;
+    } catch (err: any) {
+      if (timeoutId) clearTimeout(timeoutId);
+      const errMsg = err?.name === 'AbortError' ? 'Request timed out' : err?.message;
+      return handleOfflineFallback<T>(path, method, options.body, errMsg);
+    }
+  };
+
+  if (method === 'GET' && !retried) {
+    const promise = execute().finally(() => {
+      inFlightGets.delete(path);
+    });
+    inFlightGets.set(path, promise);
+    return promise;
+  }
+
+  return execute();
 }
 
 export async function syncPendingOfflineMutations(): Promise<{
@@ -375,24 +458,63 @@ export async function syncPendingOfflineMutations(): Promise<{
   return { syncedCount, remainingCount: getOfflineQueue().length };
 }
 
-export async function prefetchOfflineData(): Promise<void> {
+let activePrefetchPromise: Promise<void> | null = null;
+
+export async function prefetchOfflineData(immediate = false): Promise<void> {
   if (typeof window === 'undefined' || !navigator.onLine) return;
-  const endpoints = [
-    '/dashboard/stats',
-    '/students?search=&pageNumber=1&pageSize=200',
-    '/teachers',
-    '/academics/years',
-    '/academics/classes',
-    '/academics/subjects',
-    '/grades/class-sheet',
-    '/grades/class-sheet?period=sem1',
-    '/grades/class-sheet?period=sem2',
-    '/grades/class-sheet?period=annual',
-    '/finance/categories',
-    '/attendance?',
-    '/announcements'
-  ];
-  await Promise.allSettled(endpoints.map((ep) => apiFetch(ep)));
+  if (activePrefetchPromise) return activePrefetchPromise;
+
+  activePrefetchPromise = (async () => {
+    // Let the active screen finish rendering and fetching first so we don't starve browser sockets
+    if (!immediate) {
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      if (!navigator.onLine) return;
+    }
+
+    const PREFETCH_FRESH_MS = 120_000;
+    const coreEndpoints = [
+      '/academics/classes',
+      '/academics/subjects',
+      '/students?search=&pageNumber=1&pageSize=200',
+      '/teachers',
+      '/academics/years',
+      '/announcements',
+      '/finance/categories',
+      '/attendance?',
+      '/dashboard/stats'
+    ];
+
+    // Fetch core endpoints gently with max concurrency = 2
+    for (let i = 0; i < coreEndpoints.length; i += 2) {
+      if (!navigator.onLine) return;
+      const batch = coreEndpoints
+        .slice(i, i + 2)
+        .filter((ep) => !isCachedApiFresh(ep, PREFETCH_FRESH_MS));
+      if (batch.length > 0) {
+        await Promise.allSettled(
+          batch.map((ep) => apiFetch(ep, {}, false, { freshTtlMs: PREFETCH_FRESH_MS }))
+        );
+      }
+    }
+
+    // Fetch heavier score-sheet endpoints sequentially so Render SQLite & sockets stay responsive
+    const heavyEndpoints = [
+      '/grades/class-sheet?period=sem1',
+      '/grades/class-sheet',
+      '/grades/class-sheet?period=sem2',
+      '/grades/class-sheet?period=annual'
+    ];
+    for (const ep of heavyEndpoints) {
+      if (!navigator.onLine) return;
+      if (!isCachedApiFresh(ep, PREFETCH_FRESH_MS)) {
+        await apiFetch(ep, {}, false, { freshTtlMs: PREFETCH_FRESH_MS }).catch(() => {});
+      }
+    }
+  })().finally(() => {
+    activePrefetchPromise = null;
+  });
+
+  return activePrefetchPromise;
 }
 
 export const api = {
@@ -940,5 +1062,85 @@ export const api = {
 
   async syncToCloudStorage(): Promise<ApiResult<any>> {
     return apiFetch<any>('/cloud-storage/sync', { method: 'POST' });
+  },
+
+  // --- Synchronous Instant Cache Readers (0ms SWR Hydration) ---
+  cached: {
+    getDashboardStats(): ApiResult<DashboardStats> | null {
+      return getCachedOrDerived<DashboardStats>('/dashboard/stats');
+    },
+    getStudents(search = '', classId?: number): ApiResult<{ items: Student[]; totalCount: number }> | null {
+      const params = new URLSearchParams({
+        search,
+        pageNumber: '1',
+        pageSize: '200'
+      });
+      if (classId) params.set('classId', String(classId));
+      const res = getCachedOrDerived<any>(`/students?${params.toString()}`);
+      if (res?.success && res.data) {
+        return {
+          success: true,
+          fromCache: true,
+          data: {
+            items: (res.data.items || []).map(normalizeStudent),
+            totalCount: res.data.totalCount ?? 0
+          }
+        };
+      }
+      return null;
+    },
+    getTeachers(search = ''): ApiResult<Teacher[]> | null {
+      const qs = search ? `?search=${encodeURIComponent(search)}` : '';
+      const res = getCachedOrDerived<any[]>(`/teachers${qs}`);
+      if (res?.success && res.data) {
+        return { success: true, fromCache: true, data: res.data.map(normalizeTeacher) };
+      }
+      return null;
+    },
+    getAcademicYears(): ApiResult<AcademicYear[]> | null {
+      return getCachedOrDerived<AcademicYear[]>('/academics/years');
+    },
+    getClasses(): ApiResult<SchoolClass[]> | null {
+      return getCachedOrDerived<SchoolClass[]>('/academics/classes');
+    },
+    getSubjects(): ApiResult<Subject[]> | null {
+      return getCachedOrDerived<Subject[]>('/academics/subjects');
+    },
+    getTimetable(classId: number): ApiResult<TimetableSlot[]> | null {
+      return getCachedOrDerived<TimetableSlot[]>(`/academics/classes/${classId}/timetable`);
+    },
+    getStudentSubjects(studentId: number): ApiResult<StudentSubjectEnrollment[]> | null {
+      return getCachedOrDerived<StudentSubjectEnrollment[]>(`/academics/students/${studentId}/subjects`);
+    },
+    getAttendance(classId?: number, date?: string): ApiResult<AttendanceRecord[]> | null {
+      const params = new URLSearchParams();
+      if (classId) params.set('classId', String(classId));
+      if (date) {
+        params.set('fromDate', date);
+        params.set('toDate', date);
+      }
+      const res = getCachedOrDerived<any[]>(`/attendance?${params.toString()}`);
+      if (res?.success && res.data) {
+        return { success: true, fromCache: true, data: res.data.map(normalizeAttendance) };
+      }
+      return null;
+    },
+    getClassScoreSheet(classId?: number, period?: string): ApiResult<ClassScoreSheet> | null {
+      const params = new URLSearchParams();
+      if (classId && classId > 0) params.set('classId', String(classId));
+      if (period) params.set('period', period);
+      const qs = params.toString() ? `?${params.toString()}` : '';
+      return getCachedOrDerived<ClassScoreSheet>(`/grades/class-sheet${qs}`);
+    },
+    getStudentReportCard(studentId: number, period?: string): ApiResult<StudentReportCard> | null {
+      const qs = period ? `?period=${encodeURIComponent(period)}` : '';
+      return getCachedOrDerived<StudentReportCard>(`/grades/students/${studentId}/report-card${qs}`);
+    },
+    getFeeCategories(): ApiResult<FeeCategory[]> | null {
+      return getCachedOrDerived<FeeCategory[]>('/finance/categories');
+    },
+    getAnnouncements(): ApiResult<Announcement[]> | null {
+      return getCachedOrDerived<Announcement[]>('/announcements');
+    }
   }
 };

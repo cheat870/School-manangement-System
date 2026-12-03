@@ -46,6 +46,10 @@ export default function ReportsView() {
   const [previewGrades, setPreviewGrades] = useState<ClassScoreSheet | null>(null);
 
   useEffect(() => {
+    const cached = api.cached.getClasses();
+    if (cached?.success && cached.data) {
+      setClasses(cached.data);
+    }
     async function loadClasses() {
       const res = await api.getClasses();
       if (res.success && res.data) {

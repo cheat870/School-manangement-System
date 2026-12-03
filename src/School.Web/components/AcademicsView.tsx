@@ -101,8 +101,43 @@ export default function AcademicsView() {
   const [slotForm, setSlotForm] = useState({ subjectId: 0, teacherId: 0, dayOfWeek: 1, startTime: '07:00', endTime: '07:50', room: '' });
   const [generating, setGenerating] = useState(false);
 
+  const applyAcademicData = (
+    subjRes?: { success: boolean; data?: Subject[] } | null,
+    clsRes?: { success: boolean; data?: SchoolClass[] } | null,
+    teachRes?: { success: boolean; data?: Teacher[] } | null,
+    yrsRes?: { success: boolean; data?: AcademicYear[] } | null
+  ) => {
+    if (subjRes?.success && subjRes.data) setSubjects(subjRes.data);
+    if (teachRes?.success && teachRes.data) setTeachers(teachRes.data);
+    if (yrsRes?.success && yrsRes.data) {
+      setYears(yrsRes.data);
+      const activeY = yrsRes.data.find(y => y.isActive) || yrsRes.data[0];
+      if (activeY) {
+        setClassForm(prev => (prev.academicYearId > 0 ? prev : { ...prev, academicYearId: activeY.id }));
+      }
+    }
+    if (clsRes?.success && clsRes.data) {
+      const sorted = [...clsRes.data].sort((a, b) => classSortRank(a.name) - classSortRank(b.name));
+      setClasses(sorted);
+      if (sorted.length > 0) {
+        setSelectedClassId(prev => (prev === 0 || !sorted.some(c => c.id === prev) ? sorted[0].id : prev));
+      }
+    }
+  };
+
   const loadAll = async () => {
-    setLoading(true);
+    const cSubj = api.cached.getSubjects();
+    const cCls = api.cached.getClasses();
+    const cTeach = api.cached.getTeachers();
+    const cYrs = api.cached.getAcademicYears();
+    const hasAnyCached = Boolean(cSubj?.data || cCls?.data || cTeach?.data || cYrs?.data);
+    if (hasAnyCached) {
+      applyAcademicData(cSubj, cCls, cTeach, cYrs);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
     const [subjRes, clsRes, teachRes, yrsRes] = await Promise.all([
       api.getSubjects(),
       api.getClasses(),
@@ -110,22 +145,7 @@ export default function AcademicsView() {
       api.getAcademicYears()
     ]);
 
-    if (subjRes.success && subjRes.data) setSubjects(subjRes.data);
-    if (teachRes.success && teachRes.data) setTeachers(teachRes.data);
-    if (yrsRes.success && yrsRes.data) {
-      setYears(yrsRes.data);
-      const activeY = yrsRes.data.find(y => y.isActive) || yrsRes.data[0];
-      if (activeY) {
-        setClassForm(prev => (prev.academicYearId > 0 ? prev : { ...prev, academicYearId: activeY.id }));
-      }
-    }
-    if (clsRes.success && clsRes.data) {
-      const sorted = [...clsRes.data].sort((a, b) => classSortRank(a.name) - classSortRank(b.name));
-      setClasses(sorted);
-      if (sorted.length > 0 && (selectedClassId === 0 || !sorted.some(c => c.id === selectedClassId))) {
-        setSelectedClassId(sorted[0].id);
-      }
-    }
+    applyAcademicData(subjRes, clsRes, teachRes, yrsRes);
     setLoading(false);
   };
 
@@ -136,6 +156,10 @@ export default function AcademicsView() {
   useEffect(() => {
     async function loadTimetable() {
       if (!selectedClassId) return;
+      const cached = api.cached.getTimetable(selectedClassId);
+      if (cached?.success && cached.data) {
+        setTimetableSlots(cached.data);
+      }
       const res = await api.getTimetable(selectedClassId);
       if (res.success && res.data) {
         setTimetableSlots(res.data);
