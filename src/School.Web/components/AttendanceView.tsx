@@ -210,22 +210,32 @@ export default function AttendanceView({ initialTarget }: AttendanceViewProps = 
         text: res.offlineQueued
           ? (locale === 'km'
               ? (isTeacher
-                  ? `វត្តមានសិស្ស ${rows.length} នាក់ ត្រូវបានរក្សាទុក Offline — នឹងបញ្ជូនទៅអ្នកគ្រប់គ្រងដោយស្វ័យប្រវត្តិពេលមាន Internet!`
+                  ? `វត្តមានសិស្ស ${rows.length} នាក់ ត្រូវបានរក្សាទុក Offline (នឹងបញ្ជូនពេលមាន Internet) — តារាងត្រូវបានប្តូរទៅ «វត្តមាន» សម្រាប់ហៅម៉ោងបន្ទាប់!`
                   : `វត្តមានសិស្ស ${rows.length} នាក់ ត្រូវបានរក្សាទុកក្នុងឧបករណ៍ (Offline) — នឹង Sync ចូល Database ដោយស្វ័យប្រវត្តិពេលមាន Internet!`)
               : (isTeacher
-                  ? `Saved attendance for ${rows.length} student(s) offline — will submit to administrator automatically when online!`
+                  ? `Saved attendance for ${rows.length} student(s) offline — sheet reset to Present for the next hour!`
                   : `Saved attendance for ${rows.length} student(s) offline — will sync automatically when online!`))
           : (locale === 'km'
               ? (isTeacher
-                  ? `វត្តមានសិស្ស ${rows.length} នាក់ ត្រូវបានរក្សាទុក និងបញ្ជូនទៅអ្នកគ្រប់គ្រងដោយជោគជ័យ!`
+                  ? `បានបញ្ជូនវត្តមានសិស្ស ${rows.length} នាក់ ទៅអ្នកគ្រប់គ្រងរួចរាល់ — តារាងត្រូវបានប្តូរទៅ «វត្តមាន» សម្រាប់ហៅម៉ោងបន្ទាប់!`
                   : `វត្តមានសិស្ស ${rows.length} នាក់ ត្រូវបានរក្សាទុកក្នុង Database ដោយជោគជ័យ!`)
               : (isTeacher
-                  ? `Submitted attendance for ${rows.length} student(s) to administrator!`
+                  ? `Submitted attendance for ${rows.length} student(s) to administrator — sheet reset to Present for the next hour!`
                   : `Saved attendance for ${rows.length} student(s) to database!`))
       });
-      await loadAttendanceSheet(activeClassId, attendanceDate);
-      if (isAdminReviewer) {
-        await loadAdminSubmissions();
+      if (isTeacher) {
+        setRows(prev => prev.map(r => ({ ...r, status: 'Present', remarks: '' })));
+        if (!res.offlineQueued) {
+          const statusRes = await api.getAttendanceSubmissionStatus(activeClassId, attendanceDate);
+          if (statusRes.success && statusRes.data) {
+            setSubmissionStatus(statusRes.data);
+          }
+        }
+      } else {
+        await loadAttendanceSheet(activeClassId, attendanceDate);
+        if (isAdminReviewer) {
+          await loadAdminSubmissions();
+        }
       }
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new Event('sms-notifications-updated'));
