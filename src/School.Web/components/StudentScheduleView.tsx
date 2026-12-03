@@ -290,9 +290,27 @@ export default function StudentScheduleView() {
     (activeDbClass?.gradeLevel || activeDbStudent?.currentGradeLevel || '').includes('អនុវិទ្យាល័យ') ||
     /^[789]/.test(activeDbClass?.name || activeDbStudent?.currentClassName || '');
 
+  const stripSubjectGradeSuffix = (name: string) =>
+    name
+      .replace(/\s*\((?:ថ្នាក់ទី|អនុវិទ្យាល័យ|Grades?|Upper|Lower|High|Science|Social)[^)]*\)\s*/gi, ' ')
+      .replace(/\s+Grades?\s+\d+(?:-\d+)?/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim() || name;
+
   const distinctTeacherClasses = Array.from(
     new Set(activeSchedule.map((s) => s.classNameKhmer).filter((c) => c && c !== '—'))
   );
+
+  const teacherClassBreakdown = Array.from(
+    activeSchedule.reduce((acc, s) => {
+      if (s.classNameKhmer && s.classNameKhmer !== '—') {
+        acc.set(s.classNameKhmer, (acc.get(s.classNameKhmer) || 0) + 1);
+      }
+      return acc;
+    }, new Map<string, number>())
+  )
+    .map(([className, hours]) => ({ className, hours }))
+    .sort((a, b) => a.className.localeCompare(b.className, 'km', { numeric: true }));
 
   const currentStudent = {
     admissionNo: activeDbStudent?.admissionNumber || '—',
@@ -691,33 +709,64 @@ export default function StudentScheduleView() {
       {/* VIEW MODE 1: WEEKLY TIMETABLE GRID */}
       {viewMode === 'weekly' && (
         <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm">
-            <div>
-              <h2 className="text-base font-black text-slate-800">
-                {isTeacherMode
-                  ? locale === 'km'
-                    ? 'កាលវិភាគបង្រៀនប្រចាំសប្តាហ៍តាមម៉ោង (ច័ន្ទ – សៅរ៍)'
-                    : 'Weekly Teaching Timetable by Hour (Mon – Sat)'
-                  : locale === 'km'
-                    ? 'កាលវិភាគសិក្សាប្រចាំសប្តាហ៍ (ច័ន្ទ – សៅរ៍)'
-                    : 'Weekly Study Timetable (Mon – Sat)'}
-              </h2>
-              <p className="text-xs text-slate-500">
-                {locale === 'km'
-                  ? 'រៀបចំតាមគោលការណ៍ក្រសួងអប់រំ យុវជន និងកីឡា (១ម៉ោង = ៥០នាទី) • ទិន្នន័យផ្ទាល់ពី Database'
-                  : 'Structured by MoEYS curriculum guidelines (50 min/period) • Live from SQLite Database'}
-              </p>
+          <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-black text-slate-800">
+                  {isTeacherMode
+                    ? locale === 'km'
+                      ? 'កាលវិភាគបង្រៀនប្រចាំសប្តាហ៍តាមម៉ោង (ច័ន្ទ – សៅរ៍)'
+                      : 'Weekly Teaching Timetable by Hour (Mon – Sat)'
+                    : locale === 'km'
+                      ? 'កាលវិភាគសិក្សាប្រចាំសប្តាហ៍ (ច័ន្ទ – សៅរ៍)'
+                      : 'Weekly Study Timetable (Mon – Sat)'}
+                </h2>
+                <p className="text-xs text-slate-500">
+                  {locale === 'km'
+                    ? 'រៀបចំតាមគោលការណ៍ក្រសួងអប់រំ យុវជន និងកីឡា (១ម៉ោង = ៥០នាទី) • ទិន្នន័យផ្ទាល់ពី Database'
+                    : 'Structured by MoEYS curriculum guidelines (50 min/period) • Live from SQLite Database'}
+                </p>
+              </div>
+              <div className="flex items-center gap-3 text-xs text-slate-500">
+                <span className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full bg-blue-500" />
+                  <span>{locale === 'km' ? 'មុខវិជ្ជាទ្រឹស្តី' : 'Core Subjects'}</span>
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full bg-amber-500" />
+                  <span>{locale === 'km' ? 'អនុវត្ត / កុំព្យូទ័រ' : 'Lab / Practical'}</span>
+                </span>
+              </div>
             </div>
-            <div className="flex items-center gap-3 text-xs text-slate-500">
-              <span className="flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-full bg-blue-500" />
-                <span>{locale === 'km' ? 'មុខវិជ្ជាទ្រឹស្តី' : 'Core Subjects'}</span>
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-full bg-amber-500" />
-                <span>{locale === 'km' ? 'អនុវត្ត / កុំព្យូទ័រ' : 'Lab / Practical'}</span>
-              </span>
-            </div>
+
+            {isTeacherMode && teacherClassBreakdown.length > 0 && (
+              <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-bold text-slate-600">
+                  {locale === 'km' ? 'បែងចែកតាមថ្នាក់៖' : 'Hours by class:'}
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {teacherClassBreakdown.map((item, idx) => (
+                    <span key={item.className} className="inline-flex items-center gap-1.5">
+                      {idx > 0 && <span className="text-slate-300 font-bold">|</span>}
+                      <span className="inline-flex items-center rounded-lg border border-blue-200 bg-blue-50/90 px-2.5 py-1 font-extrabold text-blue-800">
+                        {item.className} • {item.hours} {locale === 'km' ? 'ម៉ោង' : 'h'}
+                      </span>
+                    </span>
+                  ))}
+                </div>
+                <span
+                  className={`sm:ml-auto inline-flex items-center rounded-lg border px-2.5 py-1 font-black ${
+                    teacherOvertimeHours > 0
+                      ? 'border-amber-300 bg-amber-50 text-amber-800'
+                      : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                  }`}
+                >
+                  {locale === 'km'
+                    ? `សរុប៖ ${activeSchedule.length} / ${teacherStandardHours} ម៉ោង/សប្តាហ៍`
+                    : `Total: ${activeSchedule.length} / ${teacherStandardHours} h/wk`}
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="overflow-x-auto rounded-3xl border border-slate-200/80 bg-white shadow-sm">
@@ -793,35 +842,41 @@ export default function StudentScheduleView() {
                                       </span>
                                     </div>
 
-                                    <h4 className="text-xs font-black leading-tight text-white line-clamp-2">
-                                      {locale === 'km' ? session.courseKhmer : session.courseEnglish}
-                                    </h4>
-
                                     {isTeacherMode ? (
-                                      <p className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-white/20 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                                        <School className="h-3 w-3 shrink-0" />
-                                        <span className="truncate">
-                                          {locale === 'km'
-                                            ? `ថ្នាក់៖ ${session.classNameKhmer}`
-                                            : `Class: ${session.classNameKhmer}`}
-                                        </span>
-                                      </p>
+                                      <>
+                                        <h4 className="text-sm font-black leading-snug text-white flex items-center gap-1.5">
+                                          <School className="h-3.5 w-3.5 shrink-0 text-white/95" />
+                                          <span className="truncate">{session.classNameKhmer}</span>
+                                        </h4>
+                                        <p className="mt-1 inline-flex items-center rounded-md bg-white/20 px-2 py-0.5 text-[11px] font-bold text-white max-w-full">
+                                          <span className="truncate">
+                                            {stripSubjectGradeSuffix(
+                                              locale === 'km' ? session.courseKhmer : session.courseEnglish
+                                            )}
+                                          </span>
+                                        </p>
+                                      </>
                                     ) : (
-                                      <p className="mt-1 text-[10px] text-white/85 font-medium flex items-center gap-1.5">
-                                        {session.teacherPhotoUrl ? (
-                                          /* eslint-disable-next-line @next/next/no-img-element */
-                                          <img
-                                            src={session.teacherPhotoUrl}
-                                            alt={session.lecturerKhmer}
-                                            className="h-4 w-4 rounded-full object-cover ring-1 ring-white/60 shrink-0"
-                                          />
-                                        ) : (
-                                          <User className="h-3 w-3 shrink-0" />
-                                        )}
-                                        <span className="truncate">
-                                          {locale === 'km' ? session.lecturerKhmer : session.lecturerEnglish}
-                                        </span>
-                                      </p>
+                                      <>
+                                        <h4 className="text-xs font-black leading-tight text-white line-clamp-2">
+                                          {locale === 'km' ? session.courseKhmer : session.courseEnglish}
+                                        </h4>
+                                        <p className="mt-1 text-[10px] text-white/85 font-medium flex items-center gap-1.5">
+                                          {session.teacherPhotoUrl ? (
+                                            /* eslint-disable-next-line @next/next/no-img-element */
+                                            <img
+                                              src={session.teacherPhotoUrl}
+                                              alt={session.lecturerKhmer}
+                                              className="h-4 w-4 rounded-full object-cover ring-1 ring-white/60 shrink-0"
+                                            />
+                                          ) : (
+                                            <User className="h-3 w-3 shrink-0" />
+                                          )}
+                                          <span className="truncate">
+                                            {locale === 'km' ? session.lecturerKhmer : session.lecturerEnglish}
+                                          </span>
+                                        </p>
+                                      </>
                                     )}
                                   </div>
 
@@ -947,20 +1002,24 @@ export default function StudentScheduleView() {
                           </span>
                         </div>
 
-                        <h4 className="mt-1.5 text-base font-black text-slate-900">
-                          {locale === 'km' ? item.courseKhmer : item.courseEnglish}
-                        </h4>
+                        {isTeacherMode ? (
+                          <>
+                            <h4 className="mt-1.5 text-base font-black text-slate-900 flex items-center gap-2">
+                              <School className="h-4 w-4 text-blue-600 shrink-0" />
+                              <span>{item.classNameKhmer}</span>
+                            </h4>
+                            <div className="mt-1 text-xs font-bold text-blue-700">
+                              {locale === 'km' ? 'មុខវិជ្ជា៖ ' : 'Subject: '}
+                              {stripSubjectGradeSuffix(locale === 'km' ? item.courseKhmer : item.courseEnglish)}
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <h4 className="mt-1.5 text-base font-black text-slate-900">
+                              {locale === 'km' ? item.courseKhmer : item.courseEnglish}
+                            </h4>
 
-                        <div className="mt-2 flex items-center gap-2 text-xs text-slate-600">
-                          {isTeacherMode ? (
-                            <>
-                              <School className="h-3.5 w-3.5 text-blue-500" />
-                              <span className="font-bold text-blue-700">
-                                {locale === 'km' ? `ថ្នាក់បង្រៀន៖ ${item.classNameKhmer}` : `Class: ${item.classNameKhmer}`}
-                              </span>
-                            </>
-                          ) : (
-                            <>
+                            <div className="mt-2 flex items-center gap-2 text-xs text-slate-600">
                               {item.teacherPhotoUrl ? (
                                 /* eslint-disable-next-line @next/next/no-img-element */
                                 <img
@@ -974,9 +1033,9 @@ export default function StudentScheduleView() {
                               <span className="font-medium">
                                 {locale === 'km' ? item.lecturerKhmer : item.lecturerEnglish}
                               </span>
-                            </>
-                          )}
-                        </div>
+                            </div>
+                          </>
+                        )}
                       </div>
                     </div>
 
@@ -1110,7 +1169,8 @@ export default function StudentScheduleView() {
                         {session.startTime} - {session.endTime}
                       </td>
                       <td className="p-2.5 border-r border-slate-200">
-                        <span className="font-bold text-slate-900">{session.courseCode}:</span> {session.courseKhmer}
+                        <span className="font-bold text-slate-900">{session.courseCode}:</span>{' '}
+                        {isTeacherMode ? stripSubjectGradeSuffix(session.courseKhmer) : session.courseKhmer}
                       </td>
                       <td className="p-2.5 text-center font-bold border-r border-slate-200">
                         ៥០ នាទី

@@ -405,10 +405,10 @@ public static class MoeysTimetableBuilder
             {
                 return
                 [
-                    ("KHM12", 6), ("MATH12", 3), ("HIST12", 4), ("GEO12", 4),
+                    ("KHM12", 6), ("MATH12", 4), ("HIST12", 4), ("GEO12", 4),
                     ("CIV12", 4), ("ENG12", 4), ("PHYS12", 1), ("CHEM12", 1),
-                    ("BIO12", 1), ("ES12", 1), ("PE712", 2), ("ICT12", 1)
-                ]; // 32 periods/week (Grades 11-12 Social Science)
+                    ("BIO12", 1), ("ES12", 1), ("PE712", 1), ("ICT12", 1)
+                ]; // 32 periods/week (Grades 11-12 Social Science: Math 4h)
             }
             return
             [

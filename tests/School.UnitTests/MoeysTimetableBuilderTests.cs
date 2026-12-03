@@ -144,7 +144,7 @@ public class MoeysTimetableBuilderTests
 
         Assert.Equal(32, g12Soc.Values.Sum());
         Assert.Equal(6, g12Soc["KHM12"]);
-        Assert.Equal(3, g12Soc["MATH12"]);
+        Assert.Equal(4, g12Soc["MATH12"]);
         Assert.Equal(4, g12Soc["ENG12"]);
         Assert.InRange(g12Soc["HIST12"], 3, 4);
         Assert.InRange(g12Soc["PHYS12"], 1, 2);
