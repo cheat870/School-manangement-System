@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/context/AuthContext';
 import { api } from '@/lib/api';
+import { getHomeroomClassesForUser, isStudentInClasses } from '@/lib/imageUtils';
 import { GRADE_PERIODS, calculateHighSchoolGrade, isSubjectApplicable } from '@/lib/grading';
 import HonorRollPoster, { RankedHonorEntry } from './HonorRollPoster';
 import StudentPromotionModal from './StudentPromotionModal';
@@ -13,6 +14,7 @@ import {
   Student,
   SchoolClass,
   Subject,
+  Teacher,
   StudentReportCard,
   ClassSheetSubject,
   ClassSheetStudentRow
@@ -69,12 +71,13 @@ function getScoreTier10(score10: number): FollowUpTier {
 
 export default function GradesView() {
   const { t, locale } = useLanguage();
-  const { hasRole } = useAuth();
+  const { user, hasRole } = useAuth();
   const canPromote = hasRole('SuperAdmin', 'SchoolAdmin', 'Principal', 'Registrar');
   const [activeTab, setActiveTab] = useState<'grading' | 'honor' | 'transcript' | 'followup'>('grading');
 
   const [students, setStudents] = useState<Student[]>([]);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
+  const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [allSubjects, setAllSubjects] = useState<Subject[]>([]);
 
   const [selectedClassId, setSelectedClassId] = useState<number>(0);
@@ -161,22 +164,37 @@ export default function GradesView() {
       const cSt = api.cached.getStudents();
       const cCls = api.cached.getClasses();
       const cSubj = api.cached.getSubjects();
+      const cTch = user?.role === 'Teacher' ? api.cached.getTeachers() : null;
       let cachedClassId = 0;
 
+      if (cTch?.success && cTch.data) {
+        setTeachers(cTch.data);
+      }
       if (cSubj?.success && cSubj.data) {
         setAllSubjects(cSubj.data);
         if (cSubj.data.length > 0) setExtraSubjectId(cSubj.data[0].id);
       }
+      const cachedHr =
+        cCls?.success && cCls.data
+          ? getHomeroomClassesForUser(cCls.data, user, cTch?.data)
+          : [];
       if (cCls?.success && cCls.data) {
         setClasses(cCls.data);
-        if (cCls.data.length > 0) {
-          cachedClassId = cCls.data[0].id;
+        const scopedCachedClasses = user?.role === 'Teacher' && cachedHr.length > 0 ? cachedHr : cCls.data;
+        if (scopedCachedClasses.length > 0) {
+          cachedClassId = scopedCachedClasses[0].id;
           setSelectedClassId(cachedClassId);
         }
       }
       if (cSt?.success && cSt.data && cSt.data.items.length > 0) {
         setStudents(cSt.data.items);
-        setSelectedStudentId(cSt.data.items[0].id);
+        const scopedCachedStudents =
+          user?.role === 'Teacher' && cachedHr.length > 0
+            ? cSt.data.items.filter(s => isStudentInClasses(s, cachedHr))
+            : cSt.data.items;
+        if (scopedCachedStudents.length > 0) {
+          setSelectedStudentId(scopedCachedStudents[0].id);
+        }
       }
 
       const cSheet = api.cached.getClassScoreSheet(cachedClassId > 0 ? cachedClassId : undefined, 'sem1');
@@ -191,27 +209,47 @@ export default function GradesView() {
         setLoading(true);
       }
 
-      const [stRes, clsRes, subjRes] = await Promise.all([
+      const [stRes, clsRes, subjRes, tchRes] = await Promise.all([
         api.getStudents(),
         api.getClasses(),
-        api.getSubjects()
+        api.getSubjects(),
+        user?.role === 'Teacher' ? api.getTeachers() : Promise.resolve(null)
       ]);
 
+      const loadedTeachers = tchRes?.success && tchRes.data ? tchRes.data : cTch?.data || [];
+      if (tchRes?.success && tchRes.data) {
+        setTeachers(tchRes.data);
+      }
       if (subjRes.success && subjRes.data) {
         setAllSubjects(subjRes.data);
         if (subjRes.data.length > 0) setExtraSubjectId(prev => prev > 0 ? prev : subjRes.data![0].id);
       }
       let initialClassId = cachedClassId;
+      const loadedHr =
+        clsRes.success && clsRes.data
+          ? getHomeroomClassesForUser(clsRes.data, user, loadedTeachers)
+          : [];
       if (clsRes.success && clsRes.data) {
         setClasses(clsRes.data);
-        if (clsRes.data.length > 0) {
-          initialClassId = clsRes.data[0].id;
-          setSelectedClassId(prev => (prev > 0 ? prev : initialClassId));
+        const scopedClasses = user?.role === 'Teacher' && loadedHr.length > 0 ? loadedHr : clsRes.data;
+        if (scopedClasses.length > 0) {
+          initialClassId = scopedClasses[0].id;
+          setSelectedClassId(prev =>
+            scopedClasses.some(c => c.id === prev) ? prev : initialClassId
+          );
         }
       }
       if (stRes.success && stRes.data && stRes.data.items.length > 0) {
         setStudents(stRes.data.items);
-        setSelectedStudentId(prev => (prev > 0 ? prev : stRes.data!.items[0].id));
+        const scopedStudents =
+          user?.role === 'Teacher' && loadedHr.length > 0
+            ? stRes.data.items.filter(s => isStudentInClasses(s, loadedHr))
+            : stRes.data.items;
+        if (scopedStudents.length > 0) {
+          setSelectedStudentId(prev =>
+            scopedStudents.some(s => s.id === prev) ? prev : scopedStudents[0].id
+          );
+        }
       }
       await loadScoreSheet(initialClassId, 'sem1');
       setLoading(false);
@@ -611,12 +649,19 @@ export default function GradesView() {
     );
   };
 
-  const filteredTranscriptStudents = students.filter(s => matchesStudentQuery(s, transcriptSearch));
+  const homeroomClasses = getHomeroomClassesForUser(classes, user, teachers);
+  const isHomeroomScoped = user?.role === 'Teacher' && homeroomClasses.length > 0;
+  const displayedClasses = isHomeroomScoped ? homeroomClasses : classes;
+  const displayedStudents = isHomeroomScoped
+    ? students.filter(s => isStudentInClasses(s, homeroomClasses))
+    : students;
+
+  const filteredTranscriptStudents = displayedStudents.filter(s => matchesStudentQuery(s, transcriptSearch));
 
   const handleTranscriptSearchChange = (value: string) => {
     setTranscriptSearch(value);
     if (!value.trim()) return;
-    const matches = students.filter(s => matchesStudentQuery(s, value));
+    const matches = displayedStudents.filter(s => matchesStudentQuery(s, value));
     if (matches.length > 0 && !matches.some(m => m.id === selectedStudentId)) {
       setSelectedStudentId(matches[0].id);
     }
@@ -781,14 +826,21 @@ export default function GradesView() {
               <div>
                 <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
                   {locale === 'km' ? 'ថ្នាក់រៀន (Class)' : 'Filter by Class'}
+                  {isHomeroomScoped && (
+                    <span className="ml-1.5 rounded bg-blue-50 px-1.5 py-0.5 text-[9px] font-bold text-blue-700 border border-blue-200 normal-case">
+                      {locale === 'km' ? 'ថ្នាក់បន្ទុក' : 'Homeroom'}
+                    </span>
+                  )}
                 </label>
                 <select
                   value={selectedClassId}
                   onChange={(e) => setSelectedClassId(Number(e.target.value))}
                   className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 focus:border-blue-500 focus:outline-none"
                 >
-                  <option value={0}>{locale === 'km' ? 'ទាំងអស់ (គ្រប់ថ្នាក់)' : 'All Classes'}</option>
-                  {classes.map(c => (
+                  {!isHomeroomScoped && (
+                    <option value={0}>{locale === 'km' ? 'ទាំងអស់ (គ្រប់ថ្នាក់)' : 'All Classes'}</option>
+                  )}
+                  {displayedClasses.map(c => (
                     <option key={c.id} value={c.id}>{c.name} — {c.gradeLevel}</option>
                   ))}
                 </select>
@@ -1167,7 +1219,7 @@ export default function GradesView() {
       ) : activeTab === 'honor' ? (
         <HonorRollPoster
           entries={honorEntries}
-          classes={classes}
+          classes={displayedClasses}
           selectedClassId={selectedClassId}
           onSelectClassId={setSelectedClassId}
           currentClass={currentClass}
@@ -1186,8 +1238,8 @@ export default function GradesView() {
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-bold text-slate-500 mr-1">
                 {locale === 'km'
-                  ? `សិស្សទាំងអស់ក្នុង Database (${filteredTranscriptStudents.length}/${students.length})៖`
-                  : `Database Students (${filteredTranscriptStudents.length}/${students.length}):`}
+                  ? `សិស្ស${isHomeroomScoped ? 'ក្នុងថ្នាក់បន្ទុក' : 'ទាំងអស់'} (${filteredTranscriptStudents.length}/${displayedStudents.length})៖`
+                  : `Students (${filteredTranscriptStudents.length}/${displayedStudents.length}):`}
               </span>
               {filteredTranscriptStudents.length === 0 ? (
                 <span className="text-xs text-slate-400 italic">
@@ -1362,8 +1414,8 @@ export default function GradesView() {
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-bold text-slate-500 mr-1">
                   {locale === 'km'
-                    ? `សិស្ស (${filteredTranscriptStudents.length}/${students.length})៖`
-                    : `Students (${filteredTranscriptStudents.length}/${students.length}):`}
+                    ? `សិស្ស (${filteredTranscriptStudents.length}/${displayedStudents.length})៖`
+                    : `Students (${filteredTranscriptStudents.length}/${displayedStudents.length}):`}
                 </span>
                 {filteredTranscriptStudents.length === 0 ? (
                   <span className="text-xs text-slate-400 italic">

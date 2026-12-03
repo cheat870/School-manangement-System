@@ -4,8 +4,8 @@ import React, { useEffect, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { api } from '@/lib/api';
-import { Teacher } from '@/lib/types';
-import { compressImageToDataUrl, findTeacherForUser } from '@/lib/imageUtils';
+import { Teacher, SchoolClass } from '@/lib/types';
+import { compressImageToDataUrl, findTeacherForUser, getHomeroomClassesForUser } from '@/lib/imageUtils';
 import {
   CalendarDays,
   CalendarCheck,
@@ -25,27 +25,41 @@ export default function TeacherPortalView({ onNavigate }: TeacherPortalViewProps
   const { user } = useAuth();
   const { locale } = useLanguage();
   const [matchedTeacher, setMatchedTeacher] = useState<Teacher | null>(null);
+  const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
 
   useEffect(() => {
     let active = true;
     const cached = api.cached.getTeachers();
-    if (cached?.data && active) {
+    const cachedClasses = api.cached.getClasses();
+    if ((cached?.data || cachedClasses?.data) && active) {
       Promise.resolve().then(() => {
         if (!active) return;
-        const found = findTeacherForUser(cached.data || [], user);
+        const found = findTeacherForUser(cached?.data || [], user);
         if (found) setMatchedTeacher(found);
+        if (cachedClasses?.data) setClasses(cachedClasses.data);
       });
     }
-    api.getTeachers().then((res) => {
-      if (!active || !res.success || !res.data) return;
-      const found = findTeacherForUser(res.data, user);
-      if (found) setMatchedTeacher(found);
+    Promise.all([api.getTeachers(), api.getClasses()]).then(([tRes, cRes]) => {
+      if (!active) return;
+      if (tRes.success && tRes.data) {
+        const found = findTeacherForUser(tRes.data, user);
+        if (found) setMatchedTeacher(found);
+      }
+      if (cRes.success && cRes.data) {
+        setClasses(cRes.data);
+      }
     });
     return () => {
       active = false;
     };
   }, [user]);
+
+  const homeroomClasses = getHomeroomClassesForUser(
+    classes,
+    user,
+    matchedTeacher ? [matchedTeacher] : undefined
+  );
 
   const handlePortalPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -76,9 +90,20 @@ export default function TeacherPortalView({ onNavigate }: TeacherPortalViewProps
 
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold backdrop-blur-md">
-              <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-              <span>{locale === 'km' ? 'ទំព័រដើមលោកគ្រូ-អ្នកគ្រូ' : 'Teacher Portal'}</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold backdrop-blur-md">
+                <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+                <span>{locale === 'km' ? 'ទំព័រដើមលោកគ្រូ-អ្នកគ្រូ' : 'Teacher Portal'}</span>
+              </div>
+              {homeroomClasses.length > 0 && (
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/20 border border-emerald-300/30 px-3 py-1 text-xs font-bold text-emerald-100">
+                  <span>
+                    {locale === 'km'
+                      ? `🏠 គ្រូបន្ទុកថ្នាក់៖ ${homeroomClasses.map((c) => c.name).join(', ')}`
+                      : `🏠 Homeroom: ${homeroomClasses.map((c) => c.name).join(', ')}`}
+                  </span>
+                </div>
+              )}
             </div>
             <h1 className="text-2xl sm:text-3xl font-black tracking-tight">
               {locale === 'km' ? `សូមស្វាគមន៍ លោកគ្រូ / អ្នកគ្រូ ${teacherName}` : `Welcome, ${teacherName}!`}

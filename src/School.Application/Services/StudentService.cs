@@ -18,12 +18,60 @@ public class StudentService
         _auditService = auditService;
     }
 
-    public async Task<ApiResponse<PagedResult<StudentDto>>> GetStudentsAsync(StudentFilterDto filter, CancellationToken cancellationToken = default)
+    public async Task<List<long>> GetHomeroomClassIdsForUserAsync(long userId, CancellationToken cancellationToken = default)
+    {
+        var user = await _context.Users.AsNoTracking()
+            .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
+        if (user == null)
+        {
+            return new List<long>();
+        }
+
+        long? teacherId = user.TeacherId;
+        if (!teacherId.HasValue)
+        {
+            var emailLower = user.Email?.Trim().ToLowerInvariant();
+            var khmerName = user.FullNameKhmer?.Trim();
+            var matchedTeacher = await _context.Teachers.AsNoTracking()
+                .FirstOrDefaultAsync(
+                    t => t.UserId == user.Id ||
+                         (!string.IsNullOrEmpty(emailLower) && t.Email != null && t.Email.ToLower() == emailLower) ||
+                         (!string.IsNullOrEmpty(khmerName) && t.KhmerName == khmerName),
+                    cancellationToken);
+            teacherId = matchedTeacher?.Id;
+        }
+
+        if (!teacherId.HasValue)
+        {
+            return new List<long>();
+        }
+
+        return await _context.SchoolClasses.AsNoTracking()
+            .Where(c => c.HomeroomTeacherId == teacherId.Value)
+            .Select(c => c.Id)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<ApiResponse<PagedResult<StudentDto>>> GetStudentsAsync(
+        StudentFilterDto filter,
+        long? actingUserId = null,
+        bool isTeacherOnly = false,
+        CancellationToken cancellationToken = default)
     {
         var query = _context.Students
             .Include(s => s.Enrollments)
                 .ThenInclude(e => e.Class)
             .AsNoTracking();
+
+        if (isTeacherOnly && actingUserId.HasValue)
+        {
+            var homeroomClassIds = await GetHomeroomClassIdsForUserAsync(actingUserId.Value, cancellationToken);
+            if (homeroomClassIds.Count > 0)
+            {
+                query = query.Where(s => s.Enrollments.Any(e =>
+                    homeroomClassIds.Contains(e.ClassId) && e.Status == EnrollmentStatus.Active));
+            }
+        }
 
         if (!string.IsNullOrWhiteSpace(filter.Search))
         {
@@ -70,7 +118,11 @@ public class StudentService
         return ApiResponse<PagedResult<StudentDto>>.Ok(new PagedResult<StudentDto>(dtos, total, page, size));
     }
 
-    public async Task<ApiResponse<StudentDto>> GetStudentByIdAsync(long id, CancellationToken cancellationToken = default)
+    public async Task<ApiResponse<StudentDto>> GetStudentByIdAsync(
+        long id,
+        long? actingUserId = null,
+        bool isTeacherOnly = false,
+        CancellationToken cancellationToken = default)
     {
         var student = await _context.Students
             .Include(s => s.Enrollments)
@@ -81,6 +133,16 @@ public class StudentService
         if (student == null)
         {
             return ApiResponse<StudentDto>.Fail("NOT_FOUND", "Student not found.");
+        }
+
+        if (isTeacherOnly && actingUserId.HasValue)
+        {
+            var homeroomClassIds = await GetHomeroomClassIdsForUserAsync(actingUserId.Value, cancellationToken);
+            if (homeroomClassIds.Count > 0 &&
+                !student.Enrollments.Any(e => homeroomClassIds.Contains(e.ClassId) && e.Status == EnrollmentStatus.Active))
+            {
+                return ApiResponse<StudentDto>.Fail("FORBIDDEN", "Homeroom teachers can only view students in their assigned class.");
+            }
         }
 
         return ApiResponse<StudentDto>.Ok(MapToStudentDto(student));
@@ -148,7 +210,7 @@ public class StudentService
 
         await _auditService.LogAsync("Create", "Student", student.Id.ToString(), $"Registered student {student.KhmerName} ({student.AdmissionNumber}).", cancellationToken);
 
-        return await GetStudentByIdAsync(student.Id, cancellationToken);
+        return await GetStudentByIdAsync(student.Id, cancellationToken: cancellationToken);
     }
 
     public async Task<ApiResponse<BulkStudentImportResultDto>> BulkCreateStudentsAsync(BulkStudentImportRequestDto request, CancellationToken cancellationToken = default)
@@ -362,7 +424,7 @@ public class StudentService
         await _context.SaveChangesAsync(cancellationToken);
         await _auditService.LogAsync("Update", "Student", student.Id.ToString(), $"Updated student {student.KhmerName}.", cancellationToken);
 
-        return await GetStudentByIdAsync(student.Id, cancellationToken);
+        return await GetStudentByIdAsync(student.Id, cancellationToken: cancellationToken);
     }
 
     public async Task<ApiResponse<bool>> DeleteStudentAsync(long id, CancellationToken cancellationToken = default)

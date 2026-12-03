@@ -1,4 +1,4 @@
-import type { Teacher, User } from './types';
+import type { SchoolClass, Student, Teacher, User } from './types';
 
 /**
  * Resizes and compresses an uploaded image File into a compact JPEG Data URL
@@ -91,4 +91,48 @@ export function findTeacherForUser(
   }
 
   return undefined;
+}
+
+/**
+ * Returns the classes where the signed-in Teacher is assigned as Homeroom Teacher (គ្រូបន្ទុកថ្នាក់).
+ */
+export function getHomeroomClassesForUser(
+  classes: SchoolClass[],
+  user?: User | null,
+  teachers?: Teacher[]
+): SchoolClass[] {
+  if (!user || user.role !== 'Teacher' || classes.length === 0) {
+    return [];
+  }
+
+  const matchedTeacher = teachers ? findTeacherForUser(teachers, user) : undefined;
+  const userTeacherId = user.teacherId;
+  const matchedTeacherId = matchedTeacher?.id;
+  const teacherNames = new Set(
+    [matchedTeacher?.khmerName, user.fullNameKhmer]
+      .map((n) => n?.trim())
+      .filter((n): n is string => Boolean(n))
+  );
+
+  return classes.filter((cls) => {
+    if (userTeacherId && cls.homeroomTeacherId === userTeacherId) return true;
+    if (matchedTeacherId && cls.homeroomTeacherId === matchedTeacherId) return true;
+    const hrName = cls.homeroomTeacherName?.trim();
+    return Boolean(hrName && teacherNames.has(hrName));
+  });
+}
+
+/**
+ * Checks whether a student belongs to any class in the provided list.
+ */
+export function isStudentInClasses(
+  student: Student,
+  allowedClasses: SchoolClass[]
+): boolean {
+  if (allowedClasses.length === 0) return false;
+  const idSet = new Set(allowedClasses.map((c) => c.id));
+  const nameSet = new Set(allowedClasses.map((c) => c.name.trim()));
+  if (student.currentClassId && idSet.has(student.currentClassId)) return true;
+  const clsName = student.currentClassName?.trim();
+  return Boolean(clsName && nameSet.has(clsName));
 }

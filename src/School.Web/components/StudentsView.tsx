@@ -4,7 +4,8 @@ import React, { useEffect, useState, useRef } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/context/AuthContext';
 import { api } from '@/lib/api';
-import { Student, SchoolClass } from '@/lib/types';
+import { Student, SchoolClass, Teacher } from '@/lib/types';
+import { getHomeroomClassesForUser, isStudentInClasses } from '@/lib/imageUtils';
 import StudentPromotionModal from './StudentPromotionModal';
 import StudentExcelImportModal from './StudentExcelImportModal';
 import {
@@ -41,6 +42,8 @@ export default function StudentsView() {
   const canManageStudents = user?.role !== 'Teacher';
   const [students, setStudents] = useState<Student[]>([]);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
+  const [teachers, setTeachers] = useState<Teacher[]>([]);
+  const [selectedHomeroomClassId, setSelectedHomeroomClassId] = useState<number>(0);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -156,6 +159,12 @@ export default function StudentsView() {
         if (classList.some(c => c.id === prev.classId)) return prev;
         return { ...prev, classId: classList[0].id, cohortName: classList[0].name };
       });
+    }
+    if (user?.role === 'Teacher') {
+      const cTch = api.cached.getTeachers();
+      if (cTch?.success && cTch.data) setTeachers(cTch.data);
+      const tRes = await api.getTeachers();
+      if (tRes.success && tRes.data) setTeachers(tRes.data);
     }
   };
 
@@ -345,7 +354,17 @@ export default function StudentsView() {
     }
   };
 
+  const homeroomClasses = getHomeroomClassesForUser(classes, user, teachers);
+  const isHomeroomScoped = user?.role === 'Teacher' && homeroomClasses.length > 0;
+  const activeHomeroomScopeClasses =
+    selectedHomeroomClassId > 0 && homeroomClasses.some((c) => c.id === selectedHomeroomClassId)
+      ? homeroomClasses.filter((c) => c.id === selectedHomeroomClassId)
+      : homeroomClasses;
+
   const filteredStudents = students.filter(student => {
+    if (isHomeroomScoped) {
+      return isStudentInClasses(student, activeHomeroomScopeClasses);
+    }
     if (levelFilter === 'GRADUATED') {
       return student.status === 'Graduated';
     }
@@ -429,70 +448,109 @@ export default function StudentsView() {
         )}
       </div>
 
-      {/* Secondary Level Filter Tabs */}
+      {/* Secondary Level Filter Tabs (or Homeroom Class Scope for Homeroom Teachers) */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            onClick={() => setLevelFilter('ALL')}
-            className={`rounded-lg px-3 py-1 text-xs font-bold transition-all ${
-              levelFilter === 'ALL'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-            }`}
-          >
-            {locale === 'km' ? 'ទាំងអស់ (៧-១២)' : 'All (7-12)'}
-          </button>
-          <button
-            onClick={() => setLevelFilter('LOWER_SEC')}
-            className={`rounded-lg px-3 py-1 text-xs font-bold transition-all ${
-              levelFilter === 'LOWER_SEC'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-            }`}
-          >
-            {locale === 'km' ? '🏫 អនុវិទ្យាល័យ (៧-៩)' : '🏫 Lower Sec (7-9)'}
-          </button>
-          <button
-            onClick={() => setLevelFilter('UPPER_SEC')}
-            className={`rounded-lg px-3 py-1 text-xs font-bold transition-all ${
-              levelFilter === 'UPPER_SEC'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-            }`}
-          >
-            {locale === 'km' ? '🎓 វិទ្យាល័យ (១០-១២)' : '🎓 Upper Sec (10-12)'}
-          </button>
-          <button
-            onClick={() => setLevelFilter('GRADE_12_SC')}
-            className={`rounded-lg px-3 py-1 text-xs font-bold transition-all ${
-              levelFilter === 'GRADE_12_SC'
-                ? 'bg-emerald-600 text-white shadow-sm'
-                : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-            }`}
-          >
-            {locale === 'km' ? '🔬 ទី១២ វិទ្យាសាស្ត្រ' : '🔬 G12 Science'}
-          </button>
-          <button
-            onClick={() => setLevelFilter('GRADE_12_SOC')}
-            className={`rounded-lg px-3 py-1 text-xs font-bold transition-all ${
-              levelFilter === 'GRADE_12_SOC'
-                ? 'bg-amber-600 text-white shadow-sm'
-                : 'bg-amber-50 text-amber-800 hover:bg-amber-100'
-            }`}
-          >
-            {locale === 'km' ? '📚 ទី១២ សង្គម' : '📚 G12 Social'}
-          </button>
-          <button
-            onClick={() => setLevelFilter('GRADUATED')}
-            className={`rounded-lg px-3 py-1 text-xs font-bold transition-all ${
-              levelFilter === 'GRADUATED'
-                ? 'bg-purple-600 text-white shadow-sm'
-                : 'bg-purple-50 text-purple-800 hover:bg-purple-100'
-            }`}
-          >
-            {locale === 'km' ? '🎓 បញ្ចប់ការសិក្សា' : '🎓 Graduated'}
-          </button>
-        </div>
+        {isHomeroomScoped ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-lg bg-blue-50 px-3 py-1 text-xs font-bold text-blue-800 border border-blue-200">
+              <span>
+                {locale === 'km'
+                  ? `🏠 គ្រូបន្ទុកថ្នាក់៖ ${homeroomClasses.map((c) => c.name).join(', ')}`
+                  : `🏠 Homeroom Class: ${homeroomClasses.map((c) => c.name).join(', ')}`}
+              </span>
+            </span>
+            {homeroomClasses.length > 1 && (
+              <>
+                <button
+                  onClick={() => setSelectedHomeroomClassId(0)}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-bold transition-all ${
+                    selectedHomeroomClassId === 0
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {locale === 'km' ? 'ថ្នាក់បន្ទុកទាំងអស់' : 'All My Classes'}
+                </button>
+                {homeroomClasses.map((cls) => (
+                  <button
+                    key={cls.id}
+                    onClick={() => setSelectedHomeroomClassId(cls.id)}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-bold transition-all ${
+                      selectedHomeroomClassId === cls.id
+                        ? 'bg-blue-600 text-white shadow-sm'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {cls.name}
+                  </button>
+                ))}
+              </>
+            )}
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              onClick={() => setLevelFilter('ALL')}
+              className={`rounded-lg px-3 py-1 text-xs font-bold transition-all ${
+                levelFilter === 'ALL'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              {locale === 'km' ? 'ទាំងអស់ (៧-១២)' : 'All (7-12)'}
+            </button>
+            <button
+              onClick={() => setLevelFilter('LOWER_SEC')}
+              className={`rounded-lg px-3 py-1 text-xs font-bold transition-all ${
+                levelFilter === 'LOWER_SEC'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              {locale === 'km' ? '🏫 អនុវិទ្យាល័យ (៧-៩)' : '🏫 Lower Sec (7-9)'}
+            </button>
+            <button
+              onClick={() => setLevelFilter('UPPER_SEC')}
+              className={`rounded-lg px-3 py-1 text-xs font-bold transition-all ${
+                levelFilter === 'UPPER_SEC'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              {locale === 'km' ? '🎓 វិទ្យាល័យ (១០-១២)' : '🎓 Upper Sec (10-12)'}
+            </button>
+            <button
+              onClick={() => setLevelFilter('GRADE_12_SC')}
+              className={`rounded-lg px-3 py-1 text-xs font-bold transition-all ${
+                levelFilter === 'GRADE_12_SC'
+                  ? 'bg-emerald-600 text-white shadow-sm'
+                  : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+              }`}
+            >
+              {locale === 'km' ? '🔬 ទី១២ វិទ្យាសាស្ត្រ' : '🔬 G12 Science'}
+            </button>
+            <button
+              onClick={() => setLevelFilter('GRADE_12_SOC')}
+              className={`rounded-lg px-3 py-1 text-xs font-bold transition-all ${
+                levelFilter === 'GRADE_12_SOC'
+                  ? 'bg-amber-600 text-white shadow-sm'
+                  : 'bg-amber-50 text-amber-800 hover:bg-amber-100'
+              }`}
+            >
+              {locale === 'km' ? '📚 ទី១២ សង្គម' : '📚 G12 Social'}
+            </button>
+            <button
+              onClick={() => setLevelFilter('GRADUATED')}
+              className={`rounded-lg px-3 py-1 text-xs font-bold transition-all ${
+                levelFilter === 'GRADUATED'
+                  ? 'bg-purple-600 text-white shadow-sm'
+                  : 'bg-purple-50 text-purple-800 hover:bg-purple-100'
+              }`}
+            >
+              {locale === 'km' ? '🎓 បញ្ចប់ការសិក្សា' : '🎓 Graduated'}
+            </button>
+          </div>
+        )}
         <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-600">
           {locale === 'km' ? `សរុប ${filteredStudents.length} នាក់` : `${filteredStudents.length} students`}
         </span>

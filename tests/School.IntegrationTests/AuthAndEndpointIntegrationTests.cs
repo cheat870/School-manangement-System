@@ -320,4 +320,106 @@ public class AuthAndEndpointIntegrationTests : IClassFixture<WebApplicationFacto
             if (teacherId > 0) await client.DeleteAsync($"/api/v1/teachers/{teacherId}");
         }
     }
+
+    [Fact]
+    public async Task HomeroomTeacher_GetStudents_ReturnsOnlyAssignedHomeroomClassStudents()
+    {
+        using var adminClient = _factory.CreateClient();
+        var adminLogin = await adminClient.PostAsJsonAsync("/api/v1/auth/login", new LoginRequestDto
+        {
+            Username = "admin",
+            Password = "Admin@123"
+        });
+        adminLogin.EnsureSuccessStatusCode();
+        var adminToken = (await adminLogin.Content.ReadFromJsonAsync<ApiResponse<LoginResponseDto>>())!.Data!.AccessToken;
+        adminClient.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", adminToken);
+
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        long teacherId = 0;
+        long hrClassId = 0;
+        long otherClassId = 0;
+        long hrStudentId = 0;
+        long otherStudentId = 0;
+
+        try
+        {
+            var tchResp = await adminClient.PostAsJsonAsync("/api/v1/teachers", new CreateTeacherDto
+            {
+                EmployeeNumber = $"HR-TCH-{tag}",
+                KhmerName = $"គ្រូបន្ទុក {tag}",
+                EnglishName = $"Homeroom {tag}",
+                Email = $"hr.{tag}@school.local",
+                Password = $"HrPass@{tag}"
+            });
+            tchResp.EnsureSuccessStatusCode();
+            teacherId = (await tchResp.Content.ReadFromJsonAsync<ApiResponse<TeacherDto>>())!.Data!.Id;
+
+            var hrClsResp = await adminClient.PostAsJsonAsync("/api/v1/academics/classes", new CreateSchoolClassDto
+            {
+                Name = $"HR-CLS-{tag}",
+                GradeLevel = "ថ្នាក់ទី១០ (HR)",
+                Capacity = 40,
+                HomeroomTeacherId = teacherId
+            });
+            hrClsResp.EnsureSuccessStatusCode();
+            hrClassId = (await hrClsResp.Content.ReadFromJsonAsync<ApiResponse<SchoolClassDto>>())!.Data!.Id;
+
+            var otherClsResp = await adminClient.PostAsJsonAsync("/api/v1/academics/classes", new CreateSchoolClassDto
+            {
+                Name = $"OTH-CLS-{tag}",
+                GradeLevel = "ថ្នាក់ទី១១ (Other)",
+                Capacity = 40
+            });
+            otherClsResp.EnsureSuccessStatusCode();
+            otherClassId = (await otherClsResp.Content.ReadFromJsonAsync<ApiResponse<SchoolClassDto>>())!.Data!.Id;
+
+            var s1Resp = await adminClient.PostAsJsonAsync("/api/v1/students", new CreateStudentDto
+            {
+                KhmerName = $"សិស្សថ្នាក់បន្ទុក {tag}",
+                ClassId = hrClassId
+            });
+            s1Resp.EnsureSuccessStatusCode();
+            hrStudentId = (await s1Resp.Content.ReadFromJsonAsync<ApiResponse<StudentDto>>())!.Data!.Id;
+
+            var s2Resp = await adminClient.PostAsJsonAsync("/api/v1/students", new CreateStudentDto
+            {
+                KhmerName = $"សិស្សថ្នាក់ផ្សេង {tag}",
+                ClassId = otherClassId
+            });
+            s2Resp.EnsureSuccessStatusCode();
+            otherStudentId = (await s2Resp.Content.ReadFromJsonAsync<ApiResponse<StudentDto>>())!.Data!.Id;
+
+            // Log in as the Homeroom Teacher
+            using var teacherClient = _factory.CreateClient();
+            var tchLogin = await teacherClient.PostAsJsonAsync("/api/v1/auth/login", new LoginRequestDto
+            {
+                Username = $"hr.{tag}@school.local",
+                Password = $"HrPass@{tag}"
+            });
+            tchLogin.EnsureSuccessStatusCode();
+            var tchToken = (await tchLogin.Content.ReadFromJsonAsync<ApiResponse<LoginResponseDto>>())!.Data!.AccessToken;
+            teacherClient.DefaultRequestHeaders.Authorization =
+                new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", tchToken);
+
+            var listResp = await teacherClient.GetAsync("/api/v1/students");
+            Assert.Equal(HttpStatusCode.OK, listResp.StatusCode);
+            var paged = await listResp.Content.ReadFromJsonAsync<ApiResponse<PagedResult<StudentDto>>>();
+            Assert.NotNull(paged?.Data);
+            var singleStudent = Assert.Single(paged.Data.Items);
+            Assert.Equal(hrStudentId, singleStudent.Id);
+
+            // Attempting to read a student outside their homeroom class returns 403 Forbidden
+            var forbiddenResp = await teacherClient.GetAsync($"/api/v1/students/{otherStudentId}");
+            Assert.Equal(HttpStatusCode.Forbidden, forbiddenResp.StatusCode);
+        }
+        finally
+        {
+            if (hrStudentId > 0) await adminClient.DeleteAsync($"/api/v1/students/{hrStudentId}");
+            if (otherStudentId > 0) await adminClient.DeleteAsync($"/api/v1/students/{otherStudentId}");
+            if (hrClassId > 0) await adminClient.DeleteAsync($"/api/v1/academics/classes/{hrClassId}");
+            if (otherClassId > 0) await adminClient.DeleteAsync($"/api/v1/academics/classes/{otherClassId}");
+            if (teacherId > 0) await adminClient.DeleteAsync($"/api/v1/teachers/{teacherId}");
+        }
+    }
 }

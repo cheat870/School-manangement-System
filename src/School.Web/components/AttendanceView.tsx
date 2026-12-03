@@ -2,8 +2,10 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
+import { useAuth } from '@/context/AuthContext';
 import { api } from '@/lib/api';
-import { AttendanceRecord, SchoolClass, Student } from '@/lib/types';
+import { AttendanceRecord, SchoolClass, Student, Teacher } from '@/lib/types';
+import { getHomeroomClassesForUser } from '@/lib/imageUtils';
 import { Save, CheckCircle2, AlertCircle, FileSpreadsheet, Printer, X } from 'lucide-react';
 
 interface AttendanceRow {
@@ -34,7 +36,9 @@ function buildAttendanceRows(students: Student[], existing: AttendanceRecord[]):
 
 export default function AttendanceView() {
   const { t, locale } = useLanguage();
+  const { user } = useAuth();
   const [classes, setClasses] = useState<SchoolClass[]>([]);
+  const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [selectedClassId, setSelectedClassId] = useState<number>(0);
   const [attendanceDate, setAttendanceDate] = useState(new Date().toISOString().split('T')[0]);
   const [rows, setRows] = useState<AttendanceRow[]>([]);
@@ -43,23 +47,47 @@ export default function AttendanceView() {
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [showAttendanceReportModal, setShowAttendanceReportModal] = useState(false);
 
+  const homeroomClasses = getHomeroomClassesForUser(classes, user, teachers);
+  const isHomeroomScoped = user?.role === 'Teacher' && homeroomClasses.length > 0;
+  const displayedClasses = isHomeroomScoped ? homeroomClasses : classes;
+  const activeClassId = displayedClasses.some((c) => c.id === selectedClassId)
+    ? selectedClassId
+    : displayedClasses[0]?.id || 0;
+
   useEffect(() => {
     let active = true;
     const cachedClasses = api.cached.getClasses();
+    const cachedTeachers = user?.role === 'Teacher' ? api.cached.getTeachers() : null;
     Promise.resolve().then(() => {
       if (!active) return;
+      if (cachedTeachers?.success && cachedTeachers.data) {
+        setTeachers(cachedTeachers.data);
+      }
       if (cachedClasses?.success && cachedClasses.data && cachedClasses.data.length > 0) {
         setClasses(cachedClasses.data);
-        setSelectedClassId(cachedClasses.data[0].id);
+        const scoped = getHomeroomClassesForUser(cachedClasses.data, user, cachedTeachers?.data);
+        const initialList = user?.role === 'Teacher' && scoped.length > 0 ? scoped : cachedClasses.data;
+        setSelectedClassId(initialList[0].id);
       }
     });
 
     async function loadClasses() {
-      const res = await api.getClasses();
+      const [res, tchRes] = await Promise.all([
+        api.getClasses(),
+        user?.role === 'Teacher' ? api.getTeachers() : Promise.resolve(null)
+      ]);
       if (!active) return;
+      const loadedTeachers = tchRes?.success && tchRes.data ? tchRes.data : cachedTeachers?.data || [];
+      if (tchRes?.success && tchRes.data) {
+        setTeachers(tchRes.data);
+      }
       if (res.success && res.data && res.data.length > 0) {
         setClasses(res.data);
-        setSelectedClassId(prev => (prev > 0 ? prev : res.data![0].id));
+        const scoped = getHomeroomClassesForUser(res.data, user, loadedTeachers);
+        const initialList = user?.role === 'Teacher' && scoped.length > 0 ? scoped : res.data;
+        setSelectedClassId(prev =>
+          initialList.some((c) => c.id === prev) ? prev : initialList[0].id
+        );
       } else if (!cachedClasses?.data?.length) {
         setLoading(false);
       }
@@ -68,7 +96,7 @@ export default function AttendanceView() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [user]);
 
   const loadAttendanceSheet = useCallback(async (classId: number, date: string) => {
     if (!classId) return;
@@ -92,11 +120,11 @@ export default function AttendanceView() {
   }, []);
 
   useEffect(() => {
-    if (!selectedClassId) return;
+    if (!activeClassId) return;
     Promise.resolve().then(() => {
-      loadAttendanceSheet(selectedClassId, attendanceDate);
+      loadAttendanceSheet(activeClassId, attendanceDate);
     });
-  }, [selectedClassId, attendanceDate, loadAttendanceSheet]);
+  }, [activeClassId, attendanceDate, loadAttendanceSheet]);
 
   const setStatus = (studentId: number, status: AttendanceRow['status']) => {
     setRows(prev => prev.map(r => (r.studentId === studentId ? { ...r, status } : r)));
@@ -109,10 +137,10 @@ export default function AttendanceView() {
   };
 
   const handleSave = async () => {
-    if (!selectedClassId || rows.length === 0) return;
+    if (!activeClassId || rows.length === 0) return;
     setSaving(true);
     const res = await api.saveBulkAttendance({
-      classId: selectedClassId,
+      classId: activeClassId,
       attendanceDate,
       records: rows.map(r => ({
         studentId: r.studentId,
@@ -133,7 +161,7 @@ export default function AttendanceView() {
               ? `វត្តមានសិស្ស ${rows.length} នាក់ ត្រូវបានរក្សាទុកក្នុង Database ដោយជោគជ័យ!`
               : `Saved attendance for ${rows.length} student(s) to database!`)
       });
-      await loadAttendanceSheet(selectedClassId, attendanceDate);
+      await loadAttendanceSheet(activeClassId, attendanceDate);
       setTimeout(() => setFeedback(null), 4000);
     } else {
       setFeedback({
@@ -151,7 +179,7 @@ export default function AttendanceView() {
 
   const handleExportExcel = () => {
     if (rows.length === 0) return;
-    const currentClass = classes.find(c => c.id === selectedClassId);
+    const currentClass = classes.find(c => c.id === activeClassId);
     const className = currentClass ? currentClass.name : 'Class';
 
     let csv = '\uFEFF';
@@ -223,13 +251,20 @@ export default function AttendanceView() {
         <div className="flex flex-col gap-2.5 xl:flex-row xl:items-end xl:justify-between">
           <div className="flex flex-wrap items-end gap-2.5">
             <div>
-              <label className="block text-[11px] font-bold text-slate-500 mb-1">{t.selectClass}</label>
+              <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                {t.selectClass}
+                {isHomeroomScoped && (
+                  <span className="ml-1.5 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 border border-blue-200">
+                    {locale === 'km' ? 'ថ្នាក់បន្ទុក' : 'Homeroom'}
+                  </span>
+                )}
+              </label>
               <select
-                value={selectedClassId}
+                value={activeClassId}
                 onChange={(e) => setSelectedClassId(Number(e.target.value))}
                 className="max-w-[260px] sm:max-w-[320px] rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 shadow-xs focus:border-blue-500 focus:outline-none"
               >
-                {classes.map(cls => (
+                {displayedClasses.map(cls => (
                   <option key={cls.id} value={cls.id}>
                     {cls.name} — {cls.roomNumber || 'Room'}
                   </option>
@@ -477,7 +512,7 @@ export default function AttendanceView() {
 
               {/* Class & Date Metadata */}
               {(() => {
-                const currentClass = classes.find(c => c.id === selectedClassId);
+                const currentClass = classes.find(c => c.id === activeClassId);
                 return (
                   <div className="mt-4 rounded-xl bg-slate-50 p-3.5 border border-slate-200 grid grid-cols-2 md:grid-cols-4 gap-3 text-xs font-medium text-slate-700">
                     <div>ថ្នាក់រៀន: <strong className="text-slate-900 text-sm">{currentClass?.name || 'ថ្នាក់រៀន'}</strong> ({currentClass?.gradeLevel || 'វិទ្យាល័យ'})</div>
@@ -569,7 +604,7 @@ export default function AttendanceView() {
                   <div className="font-bold">គ្រូបន្ទុកថ្នាក់</div>
                   <div className="text-[10px] text-slate-500 mt-0.5">ហត្ថលេខា និងឈ្មោះ</div>
                   <div className="mt-14 font-bold text-slate-900 border-t border-dotted border-slate-400 pt-1 mx-6">
-                    {classes.find(c => c.id === selectedClassId)?.homeroomTeacherName || '...................................................'}
+                    {classes.find(c => c.id === activeClassId)?.homeroomTeacherName || '...................................................'}
                   </div>
                 </div>
 

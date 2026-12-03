@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using School.Application.Common;
@@ -18,20 +19,35 @@ public class StudentsController : ControllerBase
         _studentService = studentService;
     }
 
+    private (long? UserId, bool IsTeacherOnly) GetCallerScope()
+    {
+        var rawId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        long? userId = long.TryParse(rawId, out var parsed) ? parsed : null;
+        var isTeacherOnly =
+            User.IsInRole("Teacher") &&
+            !User.IsInRole("SuperAdmin") &&
+            !User.IsInRole("SchoolAdmin") &&
+            !User.IsInRole("Principal") &&
+            !User.IsInRole("Registrar");
+        return (userId, isTeacherOnly);
+    }
+
     [HttpGet]
     public async Task<ActionResult<ApiResponse<PagedResult<StudentDto>>>> GetStudents([FromQuery] StudentFilterDto filter, CancellationToken cancellationToken)
     {
-        var result = await _studentService.GetStudentsAsync(filter, cancellationToken);
+        var (actingUserId, isTeacherOnly) = GetCallerScope();
+        var result = await _studentService.GetStudentsAsync(filter, actingUserId, isTeacherOnly, cancellationToken);
         return Ok(result);
     }
 
     [HttpGet("{id:long}")]
     public async Task<ActionResult<ApiResponse<StudentDto>>> GetStudentById(long id, CancellationToken cancellationToken)
     {
-        var result = await _studentService.GetStudentByIdAsync(id, cancellationToken);
+        var (actingUserId, isTeacherOnly) = GetCallerScope();
+        var result = await _studentService.GetStudentByIdAsync(id, actingUserId, isTeacherOnly, cancellationToken);
         if (!result.Success)
         {
-            return NotFound(result);
+            return result.Error?.Code == "FORBIDDEN" ? StatusCode(403, result) : NotFound(result);
         }
         return Ok(result);
     }
@@ -88,7 +104,7 @@ public class StudentsController : ControllerBase
     [Authorize(Roles = "SuperAdmin,SchoolAdmin,Registrar")]
     public async Task<ActionResult<ApiResponse<StudentDto>>> UploadStudentPhoto(long id, [FromBody] PhotoUploadDto request, CancellationToken cancellationToken)
     {
-        var student = await _studentService.GetStudentByIdAsync(id, cancellationToken);
+        var student = await _studentService.GetStudentByIdAsync(id, cancellationToken: cancellationToken);
         if (!student.Success) return NotFound(student);
 
         var updateDto = new UpdateStudentDto
