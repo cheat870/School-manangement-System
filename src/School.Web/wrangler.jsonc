@@ -1,8 +1,30 @@
 {
+  "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "school-manangement-system",
-  "compatibility_date": "2026-12-02",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-03",
   "assets": {
     "directory": "./out",
+    "binding": "ASSETS",
     "not_found_handling": "single-page-application"
+  },
+  "vars": {
+    "BACKEND_HEALTH_URL": "https://school-api-jpx1.onrender.com/health"
+  },
+  "triggers": {
+    "crons": [
+      "*/5 * * * *"
+    ]
+  },
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1
+    }
   }
 }
