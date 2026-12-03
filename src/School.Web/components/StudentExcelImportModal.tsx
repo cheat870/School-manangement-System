@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { BulkStudentImportItem, SchoolClass } from '@/lib/types';
 import {
@@ -8,8 +8,10 @@ import {
   CheckCircle2,
   Download,
   FileSpreadsheet,
+  SlidersHorizontal,
   Trash2,
   Upload,
+  Wand2,
   X
 } from 'lucide-react';
 
@@ -20,6 +22,27 @@ interface StudentExcelImportModalProps {
   locale: 'km' | 'en';
   onImported: (summary: string) => void;
 }
+
+interface ParsedSheetGrid {
+  name: string;
+  grid: unknown[][];
+}
+
+type FieldMappingKey =
+  | 'khmerName'
+  | 'khmerNameExtra'
+  | 'englishName'
+  | 'admissionNumber'
+  | 'gender'
+  | 'dateOfBirth'
+  | 'className'
+  | 'phone'
+  | 'email'
+  | 'address'
+  | 'guardianName'
+  | 'guardianPhone';
+
+type ColumnMap = Record<FieldMappingKey, number | null>;
 
 interface ParsedStudentPreview extends BulkStudentImportItem {
   rowNum: number;
@@ -41,6 +64,43 @@ const KHMER_DIGITS: Record<string, string> = {
   '៩': '9'
 };
 
+const EMPTY_COLUMN_MAP: ColumnMap = {
+  khmerName: null,
+  khmerNameExtra: null,
+  englishName: null,
+  admissionNumber: null,
+  gender: null,
+  dateOfBirth: null,
+  className: null,
+  phone: null,
+  email: null,
+  address: null,
+  guardianName: null,
+  guardianPhone: null
+};
+
+const HEADER_SCORE_KEYWORDS = [
+  'khmername',
+  'englishname',
+  'admission',
+  'គោត្តនាម',
+  'ឈ្មោះ',
+  'នាម',
+  'អត្តលេខ',
+  'ភេទ',
+  'gender',
+  'sex',
+  'ថ្ងៃកំណើត',
+  'dob',
+  'ថ្នាក់',
+  'class',
+  'ទូរស័ព្ទ',
+  'phone',
+  'student',
+  'fullname',
+  'name'
+];
+
 function normalizeText(value: unknown): string {
   if (value === null || value === undefined) return '';
   return String(value).trim();
@@ -61,6 +121,17 @@ function normalizeClassLabel(raw?: string): string {
     .toLowerCase();
 }
 
+function colIndexToLetter(idx: number): string {
+  let n = idx + 1;
+  let result = '';
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    result = String.fromCharCode(65 + rem) + result;
+    n = Math.floor((n - 1) / 26);
+  }
+  return result;
+}
+
 function parseGenderValue(raw: unknown): 'Male' | 'Female' {
   const s = normalizeText(raw).toLowerCase();
   if (s === 'ស្រី' || s === 'ស' || s === 'f' || s === 'female' || s.includes('ស្រី') || s.includes('female')) {
@@ -69,17 +140,14 @@ function parseGenderValue(raw: unknown): 'Male' | 'Female' {
   return 'Male';
 }
 
-function parseExcelDate(raw: unknown, XLSXModule: typeof import('xlsx')): string | null {
+function parseExcelDate(raw: unknown): string | null {
   if (raw === null || raw === undefined || raw === '') return null;
   if (typeof raw === 'number' && raw > 1000) {
-    try {
-      const parsed = XLSXModule.SSF.parse_date_code(raw);
-      if (parsed && parsed.y && parsed.m && parsed.d) {
-        const mm = String(parsed.m).padStart(2, '0');
-        const dd = String(parsed.d).padStart(2, '0');
-        return `${parsed.y}-${mm}-${dd}`;
-      }
-    } catch {}
+    const utcMs = Math.round((raw - 25569) * 86400 * 1000);
+    const serialDate = new Date(utcMs);
+    if (!Number.isNaN(serialDate.getTime())) {
+      return serialDate.toISOString().split('T')[0];
+    }
   }
   if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
     return raw.toISOString().split('T')[0];
@@ -92,17 +160,156 @@ function parseExcelDate(raw: unknown, XLSXModule: typeof import('xlsx')): string
   return null;
 }
 
-function pickField(row: Record<string, unknown>, matchers: string[]): unknown {
-  const entries = Object.entries(row);
-  for (const matcher of matchers) {
-    const hit = entries.find(([key]) => normalizeHeaderKey(key) === matcher);
-    if (hit && hit[1] !== undefined && hit[1] !== '') return hit[1];
+function detectHeaderRowIndex(grid: unknown[][]): number {
+  const maxScan = Math.min(25, grid.length);
+  let bestIdx = 0;
+  let bestScore = -1;
+
+  for (let r = 0; r < maxScan; r++) {
+    const row = grid[r] || [];
+    const nonEmptyCount = row.filter((c) => normalizeText(c).length > 0).length;
+    if (nonEmptyCount < 2) continue;
+
+    let keywordHits = 0;
+    for (const cell of row) {
+      const normalized = normalizeHeaderKey(normalizeText(cell));
+      if (!normalized) continue;
+      if (HEADER_SCORE_KEYWORDS.some((kw) => normalized.includes(kw))) {
+        keywordHits++;
+      }
+    }
+
+    const score = keywordHits * 10 + (keywordHits > 0 ? nonEmptyCount : 0);
+    if (score > bestScore && keywordHits > 0) {
+      bestScore = score;
+      bestIdx = r;
+    }
   }
-  for (const matcher of matchers) {
-    const hit = entries.find(([key]) => normalizeHeaderKey(key).includes(matcher));
-    if (hit && hit[1] !== undefined && hit[1] !== '') return hit[1];
+
+  if (bestScore > 0) return bestIdx;
+
+  // Fallback to first row that has at least 2 non-empty columns (skipping single-cell report titles)
+  for (let r = 0; r < maxScan; r++) {
+    const nonEmptyCount = (grid[r] || []).filter((c) => normalizeText(c).length > 0).length;
+    if (nonEmptyCount >= 2) return r;
   }
-  return undefined;
+
+  return 0;
+}
+
+function matchColumnIndex(
+  headerCells: unknown[],
+  matchers: string[],
+  usedCols: Set<number>
+): number | null {
+  const normalizedCells = headerCells.map((cell) => normalizeHeaderKey(normalizeText(cell)));
+
+  for (const matcher of matchers) {
+    const idx = normalizedCells.findIndex((h, i) => !usedCols.has(i) && h !== '' && h === matcher);
+    if (idx !== -1) {
+      usedCols.add(idx);
+      return idx;
+    }
+  }
+
+  for (const matcher of matchers) {
+    if (matcher.length < 3) continue;
+    const idx = normalizedCells.findIndex((h, i) => !usedCols.has(i) && h !== '' && h.includes(matcher));
+    if (idx !== -1) {
+      usedCols.add(idx);
+      return idx;
+    }
+  }
+
+  return null;
+}
+
+function detectColumnMapping(headerCells: unknown[]): ColumnMap {
+  const used = new Set<number>();
+
+  const guardianPhone = matchColumnIndex(
+    headerCells,
+    ['ទូរស័ព្ទអាណាព្យាបាល', 'លេខទូរស័ព្ទអាណាព្យាបាល', 'guardianphone', 'parentphone'],
+    used
+  );
+  const phone = matchColumnIndex(
+    headerCells,
+    ['ទូរស័ព្ទសិស្ស', 'លេខទូរស័ព្ទ', 'ទូរស័ព្ទ', 'phone', 'mobile', 'tel'],
+    used
+  );
+  const guardianName = matchColumnIndex(
+    headerCells,
+    ['ឈ្មោះអាណាព្យាបាល', 'អាណាព្យាបាល', 'guardianname', 'guardian', 'parent'],
+    used
+  );
+  const englishName = matchColumnIndex(
+    headerCells,
+    ['englishname', 'ឈ្មោះឡាតាំង', 'ឈ្មោះអង់គ្លេស', 'ឡាតាំង', 'latinname'],
+    used
+  );
+  const khmerName = matchColumnIndex(
+    headerCells,
+    [
+      'khmername',
+      'គោត្តនាមនិងនាមkhmername',
+      'គោត្តនាមនិងនាម',
+      'គោត្តនាមនាម',
+      'ឈ្មោះសិស្ស',
+      'ឈ្មោះខ្មែរ',
+      'ឈ្មោះពេញ',
+      'fullname',
+      'studentname',
+      'ឈ្មោះ',
+      'name',
+      'គោត្តនាម',
+      'នាមត្រកូល',
+      'firstname',
+      'surname'
+    ],
+    used
+  );
+  const khmerNameHeader = khmerName !== null ? normalizeHeaderKey(normalizeText(headerCells[khmerName])) : '';
+  const isSplitFirstName =
+    khmerNameHeader === 'គោត្តនាម' ||
+    khmerNameHeader === 'នាមត្រកូល' ||
+    khmerNameHeader === 'firstname' ||
+    khmerNameHeader === 'surname';
+  const khmerNameExtra = isSplitFirstName
+    ? matchColumnIndex(headerCells, ['នាមខ្លួន', 'នាម', 'lastname', 'givenname', 'firstname'], used)
+    : null;
+  const admissionNumber = matchColumnIndex(
+    headerCells,
+    ['admissionnumber', 'admissionno', 'អត្តលេខសិស្ស', 'អត្តលេខ', 'studentid', 'studentcode', 'code', 'id'],
+    used
+  );
+  const gender = matchColumnIndex(headerCells, ['ភេទ', 'gender', 'sex'], used);
+  const dateOfBirth = matchColumnIndex(
+    headerCells,
+    ['dateofbirth', 'dob', 'ថ្ងៃខែឆ្នាំកំណើត', 'ថ្ងៃកំណើត', 'birthdate', 'birthday'],
+    used
+  );
+  const className = matchColumnIndex(
+    headerCells,
+    ['classname', 'class', 'gradelevel', 'ថ្នាក់រៀន', 'ថ្នាក់', 'កម្រិតថ្នាក់', 'group'],
+    used
+  );
+  const email = matchColumnIndex(headerCells, ['អ៊ីមែល', 'email', 'mail'], used);
+  const address = matchColumnIndex(headerCells, ['អាសយដ្ឋាន', 'address'], used);
+
+  return {
+    khmerName,
+    khmerNameExtra,
+    englishName,
+    admissionNumber,
+    gender,
+    dateOfBirth,
+    className,
+    phone,
+    email,
+    address,
+    guardianName,
+    guardianPhone
+  };
 }
 
 export default function StudentExcelImportModal({
@@ -114,28 +321,163 @@ export default function StudentExcelImportModal({
 }: StudentExcelImportModalProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [defaultClassId, setDefaultClassId] = useState<number>(classes[0]?.id || 0);
-  const [rows, setRows] = useState<ParsedStudentPreview[]>([]);
+  const [sheets, setSheets] = useState<ParsedSheetGrid[]>([]);
+  const [selectedSheetName, setSelectedSheetName] = useState('');
+  const [headerRow, setHeaderRow] = useState(1);
+  const [startRow, setStartRow] = useState(2);
+  const [endRowInput, setEndRowInput] = useState('');
+  const [columnMap, setColumnMap] = useState<ColumnMap>(EMPTY_COLUMN_MAP);
+  const [removedRowNums, setRemovedRowNums] = useState<number[]>([]);
+  const [showOptionalCols, setShowOptionalCols] = useState(false);
+
   const [fileName, setFileName] = useState('');
   const [parsing, setParsing] = useState(false);
   const [importing, setImporting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
+  const effectiveDefaultClassId = defaultClassId > 0 ? defaultClassId : (classes[0]?.id || 0);
+  const activeSheet = useMemo(
+    () => sheets.find((s) => s.name === selectedSheetName) || sheets[0] || null,
+    [sheets, selectedSheetName]
+  );
+
+  const columnOptions = useMemo(() => {
+    if (!activeSheet) return [];
+    const grid = activeSheet.grid;
+    const hIdx = Math.max(0, Math.min(grid.length - 1, headerRow - 1));
+    const sIdx = Math.max(0, startRow - 1);
+    let maxCols = (grid[hIdx] || []).length;
+    const scanLimit = Math.min(grid.length, Math.max(hIdx + 1, sIdx + 30));
+    for (let r = 0; r < scanLimit; r++) {
+      if ((grid[r] || []).length > maxCols) {
+        maxCols = (grid[r] || []).length;
+      }
+    }
+
+    const opts: { index: number; letter: string; headerLabel: string; sample: string }[] = [];
+    for (let c = 0; c < maxCols; c++) {
+      const headerLabel = normalizeText(grid[hIdx]?.[c]);
+      let sample = '';
+      for (let r = sIdx; r < Math.min(grid.length, sIdx + 10); r++) {
+        const val = normalizeText(grid[r]?.[c]);
+        if (val) {
+          sample = val.length > 22 ? `${val.slice(0, 22)}...` : val;
+          break;
+        }
+      }
+      opts.push({
+        index: c,
+        letter: colIndexToLetter(c),
+        headerLabel: headerLabel || (locale === 'km' ? 'គ្មានចំណងជើង' : 'No header'),
+        sample
+      });
+    }
+    return opts;
+  }, [activeSheet, headerRow, startRow, locale]);
+
+  const rows: ParsedStudentPreview[] = useMemo(() => {
+    if (!activeSheet) return [];
+    const grid = activeSheet.grid;
+    const startIdx = Math.max(0, startRow - 1);
+    const parsedEnd = endRowInput.trim() ? Number(endRowInput) : NaN;
+    const endIdx =
+      Number.isFinite(parsedEnd) && parsedEnd >= startRow
+        ? Math.min(grid.length, Math.floor(parsedEnd))
+        : grid.length;
+
+    const matchClassFromExcel = (rawClass: string): SchoolClass | undefined => {
+      const q = normalizeClassLabel(rawClass);
+      if (!q) return undefined;
+      return (
+        classes.find((c) => normalizeClassLabel(c.name) === q || normalizeClassLabel(c.gradeLevel) === q) ||
+        classes.find(
+          (c) =>
+            normalizeClassLabel(c.name).includes(q) ||
+            q.includes(normalizeClassLabel(c.name)) ||
+            normalizeClassLabel(c.gradeLevel).includes(q)
+        )
+      );
+    };
+
+    const readCell = (row: unknown[], colIdx: number | null) =>
+      colIdx !== null && colIdx >= 0 && colIdx < row.length ? row[colIdx] : '';
+
+    const removedSet = new Set(removedRowNums);
+    const fallbackClass = classes.find((c) => c.id === effectiveDefaultClassId) || classes[0];
+    const previews: ParsedStudentPreview[] = [];
+
+    for (let r = startIdx; r < endIdx; r++) {
+      const excelRowNum = r + 1;
+      if (removedSet.has(excelRowNum)) continue;
+
+      const row = grid[r] || [];
+      const rowHasAnyContent = row.some((c) => normalizeText(c).length > 0);
+      if (!rowHasAnyContent) continue;
+
+      const primaryName = normalizeText(readCell(row, columnMap.khmerName));
+      const extraName = normalizeText(readCell(row, columnMap.khmerNameExtra));
+      const englishName = normalizeText(readCell(row, columnMap.englishName));
+      const combinedName = [primaryName, extraName].filter(Boolean).join(' ').trim();
+      const khmerName = combinedName || englishName;
+
+      const admissionNumber = normalizeText(readCell(row, columnMap.admissionNumber));
+      const rawGender = readCell(row, columnMap.gender);
+      const rawDob = readCell(row, columnMap.dateOfBirth);
+      const rawClassName = normalizeText(readCell(row, columnMap.className));
+      const phone = normalizeText(readCell(row, columnMap.phone));
+      const email = normalizeText(readCell(row, columnMap.email));
+      const address = normalizeText(readCell(row, columnMap.address));
+      const guardianName = normalizeText(readCell(row, columnMap.guardianName));
+      const guardianPhone = normalizeText(readCell(row, columnMap.guardianPhone));
+
+      const matchedClass = matchClassFromExcel(rawClassName);
+
+      previews.push({
+        rowNum: excelRowNum,
+        admissionNumber: admissionNumber || null,
+        khmerName,
+        englishName: englishName || null,
+        gender: parseGenderValue(rawGender),
+        dateOfBirth: parseExcelDate(rawDob),
+        phone: phone || null,
+        email: email || null,
+        address: address || null,
+        guardianName: guardianName || null,
+        guardianPhone: guardianPhone || null,
+        classId: matchedClass?.id ?? (fallbackClass?.id || null),
+        className: rawClassName || null,
+        resolvedClassName: matchedClass?.name || fallbackClass?.name || '—',
+        valid: khmerName.length > 0,
+        issue: khmerName.length === 0 ? 'ខ្វះឈ្មោះសិស្ស' : undefined
+      });
+    }
+
+    return previews;
+  }, [activeSheet, startRow, endRowInput, columnMap, removedRowNums, classes, effectiveDefaultClassId]);
+
   if (!isOpen) return null;
 
-  const effectiveDefaultClassId = defaultClassId > 0 ? defaultClassId : (classes[0]?.id || 0);
+  const applySheetAutoDetection = (sheet: ParsedSheetGrid, overrideHeaderRow?: number) => {
+    const hIdx =
+      overrideHeaderRow !== undefined
+        ? Math.max(0, Math.min(sheet.grid.length - 1, overrideHeaderRow - 1))
+        : detectHeaderRowIndex(sheet.grid);
+    const hRow = hIdx + 1;
+    setHeaderRow(hRow);
+    setStartRow(Math.min(sheet.grid.length, hRow + 1));
+    setEndRowInput('');
+    setRemovedRowNums([]);
+    setColumnMap(detectColumnMapping(sheet.grid[hIdx] || []));
+  };
 
-  const matchClassFromExcel = (rawClass: string): SchoolClass | undefined => {
-    const q = normalizeClassLabel(rawClass);
-    if (!q) return undefined;
-    return (
-      classes.find((c) => normalizeClassLabel(c.name) === q || normalizeClassLabel(c.gradeLevel) === q) ||
-      classes.find(
-        (c) =>
-          normalizeClassLabel(c.name).includes(q) ||
-          q.includes(normalizeClassLabel(c.name)) ||
-          normalizeClassLabel(c.gradeLevel).includes(q)
-      )
-    );
+  const resetUpload = () => {
+    setSheets([]);
+    setSelectedSheetName('');
+    setFileName('');
+    setColumnMap(EMPTY_COLUMN_MAP);
+    setRemovedRowNums([]);
+    setEndRowInput('');
+    setErrorMsg('');
   };
 
   const handleDownloadTemplate = async () => {
@@ -198,86 +540,31 @@ export default function StudentExcelImportModal({
       const XLSX = await import('xlsx');
       const buffer = await file.arrayBuffer();
       const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
-      const firstSheetName = workbook.SheetNames[0];
-      if (!firstSheetName) {
+      const parsedSheets: ParsedSheetGrid[] = workbook.SheetNames
+        .map((name) => ({
+          name,
+          grid: XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[name], {
+            header: 1,
+            defval: ''
+          })
+        }))
+        .filter((s) => s.grid.length > 0);
+
+      if (parsedSheets.length === 0) {
         setErrorMsg('មិនមានទិន្នន័យនៅក្នុងឯកសារ Excel ទេ។');
+        setSheets([]);
         setParsing(false);
         return;
       }
 
-      const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(workbook.Sheets[firstSheetName], {
-        defval: ''
-      });
-
-      if (rawRows.length === 0) {
-        setErrorMsg('ឯកសារ Excel នេះទទេ មិនមានជួរទិន្នន័យសិស្សទេ។');
-        setParsing(false);
-        return;
-      }
-
-      const parsed: ParsedStudentPreview[] = rawRows.map((raw, idx) => {
-        const khmerName = normalizeText(
-          pickField(raw, [
-            'khmername',
-            'គោត្តនាមនិងនាមkhmername',
-            'គោត្តនាមនិងនាម',
-            'គោត្តនាមនាម',
-            'ឈ្មោះសិស្ស',
-            'ឈ្មោះខ្មែរ',
-            'fullname',
-            'studentname',
-            'name'
-          ])
-        );
-        const englishName = normalizeText(
-          pickField(raw, ['englishname', 'ឈ្មោះឡាតាំង', 'ឈ្មោះអង់គ្លេស', 'latinname', 'english'])
-        );
-        const admissionNumber = normalizeText(
-          pickField(raw, ['admissionnumber', 'admissionno', 'អត្តលេខសិស្ស', 'អត្តលេខ', 'studentid', 'id'])
-        );
-        const rawGender = pickField(raw, ['ភេទ', 'gender', 'sex']);
-        const rawDob = pickField(raw, ['dateofbirth', 'dob', 'ថ្ងៃខែឆ្នាំកំណើត', 'ថ្ងៃកំណើត', 'birthdate']);
-        const rawClassName = normalizeText(
-          pickField(raw, ['classname', 'class', 'gradelevel', 'ថ្នាក់រៀន', 'ថ្នាក់', 'កម្រិតថ្នាក់'])
-        );
-        const phone = normalizeText(pickField(raw, ['ទូរស័ព្ទសិស្ស', 'លេខទូរស័ព្ទ', 'ទូរស័ព្ទ', 'phone', 'tel']));
-        const email = normalizeText(pickField(raw, ['អ៊ីមែល', 'email']));
-        const address = normalizeText(pickField(raw, ['អាសយដ្ឋាន', 'address']));
-        const guardianName = normalizeText(
-          pickField(raw, ['ឈ្មោះអាណាព្យាបាល', 'អាណាព្យាបាល', 'guardianname', 'guardian', 'parent'])
-        );
-        const guardianPhone = normalizeText(
-          pickField(raw, ['ទូរស័ព្ទអាណាព្យាបាល', 'លេខទូរស័ព្ទអាណាព្យាបាល', 'guardianphone', 'parentphone'])
-        );
-
-        const matchedClass = matchClassFromExcel(rawClassName);
-        const fallbackClass = classes.find((c) => c.id === effectiveDefaultClassId) || classes[0];
-
-        return {
-          rowNum: idx + 1,
-          admissionNumber: admissionNumber || null,
-          khmerName,
-          englishName: englishName || null,
-          gender: parseGenderValue(rawGender),
-          dateOfBirth: parseExcelDate(rawDob, XLSX),
-          phone: phone || null,
-          email: email || null,
-          address: address || null,
-          guardianName: guardianName || null,
-          guardianPhone: guardianPhone || null,
-          classId: matchedClass?.id ?? (fallbackClass?.id || null),
-          className: rawClassName || null,
-          resolvedClassName: matchedClass?.name || fallbackClass?.name || '—',
-          valid: khmerName.length > 0,
-          issue: khmerName.length === 0 ? 'ខ្វះឈ្មោះសិស្ស' : undefined
-        };
-      });
-
-      setRows(parsed);
+      setSheets(parsedSheets);
+      setSelectedSheetName(parsedSheets[0].name);
+      applySheetAutoDetection(parsedSheets[0]);
     } catch (err: unknown) {
       setErrorMsg(
         err instanceof Error ? `មិនអាចអានឯកសារ Excel បានទេ: ${err.message}` : 'មិនអាចអានឯកសារ Excel បានទេ។'
       );
+      setSheets([]);
     } finally {
       setParsing(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -318,8 +605,7 @@ export default function StudentExcelImportModal({
         res.data?.summaryMessage ||
         res.message ||
         `បានបញ្ចូលសិស្សចំនួន ${validRows.length} នាក់ដោយជោគជ័យ!`;
-      setRows([]);
-      setFileName('');
+      resetUpload();
       onImported(msg);
       onClose();
     } else {
@@ -327,9 +613,52 @@ export default function StudentExcelImportModal({
     }
   };
 
+  const updateCol = (field: FieldMappingKey, rawValue: string) => {
+    setColumnMap((prev) => ({
+      ...prev,
+      [field]: rawValue === '' ? null : Number(rawValue)
+    }));
+  };
+
+  const renderColumnSelect = (
+    label: string,
+    field: FieldMappingKey,
+    emptyLabel: string,
+    required = false
+  ) => {
+    const val = columnMap[field];
+    const missingRequired = required && val === null && columnMap.englishName === null;
+    return (
+      <div>
+        <label className="block text-[10px] font-bold text-slate-600 mb-1 truncate" title={label}>
+          {label} {required && <span className="text-rose-500">*</span>}
+        </label>
+        <select
+          value={val === null ? '' : String(val)}
+          onChange={(e) => updateCol(field, e.target.value)}
+          className={`w-full rounded-lg border px-2 py-1.5 text-[11px] font-semibold focus:outline-none ${
+            missingRequired
+              ? 'border-rose-300 bg-rose-50/70 text-rose-800 focus:border-rose-500'
+              : val !== null
+                ? 'border-emerald-300 bg-emerald-50/40 text-slate-800 focus:border-blue-500'
+                : 'border-slate-200 bg-white text-slate-500 focus:border-blue-500'
+          }`}
+        >
+          <option value="">{emptyLabel}</option>
+          {columnOptions.map((opt) => (
+            <option key={opt.index} value={String(opt.index)}>
+              Col {opt.letter} — {opt.headerLabel}
+              {opt.sample ? ` (${opt.sample})` : ''}
+            </option>
+          ))}
+        </select>
+      </div>
+    );
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm overflow-y-auto">
-      <div className="relative w-full max-w-4xl rounded-3xl bg-white p-6 shadow-2xl border border-slate-200 my-6 max-h-[92vh] overflow-y-auto">
+      <div className="relative w-full max-w-5xl rounded-3xl bg-white p-6 shadow-2xl border border-slate-200 my-6 max-h-[92vh] overflow-y-auto">
         <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-100">
           <div className="flex items-center gap-3">
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-700">
@@ -341,8 +670,8 @@ export default function StudentExcelImportModal({
               </h3>
               <p className="text-xs text-slate-500">
                 {locale === 'km'
-                  ? 'គាំទ្រឯកសារ .xlsx, .xls និង .csv (ក្បាលតារាងខ្មែរ ឬអង់គ្លេស)'
-                  : 'Supports .xlsx, .xls, and .csv with Khmer or English columns'}
+                  ? 'គាំទ្រឯកសារ .xlsx, .xls, .csv និងអាចកំណត់ Sheet, Row និង Column តាមចិត្ត'
+                  : 'Supports .xlsx, .xls, .csv with customizable Sheet, Header Row, and Column mapping'}
               </p>
             </div>
           </div>
@@ -411,6 +740,137 @@ export default function StudentExcelImportModal({
           </div>
         </div>
 
+        {/* Interactive Row & Column Mapping Controls */}
+        {activeSheet && (
+          <div className="mt-4 rounded-2xl border border-indigo-200/80 bg-indigo-50/40 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="h-4 w-4 text-indigo-600" />
+                <span className="text-xs font-black text-indigo-950">
+                  {locale === 'km'
+                    ? '៤. កំណត់ជួរដេក (Row) និងផ្គូផ្គងជួរឈរ (Columns) ពី Excel'
+                    : '4. Configure Excel Sheet, Rows & Columns'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => applySheetAutoDetection(activeSheet)}
+                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-[11px] font-bold text-indigo-700 hover:bg-indigo-50"
+              >
+                <Wand2 className="h-3.5 w-3.5" />
+                <span>{locale === 'km' ? 'ចាប់ Row & Column ស្វ័យប្រវត្តិ' : 'Auto-Detect'}</span>
+              </button>
+            </div>
+
+            {/* Row Configuration */}
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-1">Sheet Excel</label>
+                <select
+                  value={activeSheet.name}
+                  onChange={(e) => {
+                    const nextSheet = sheets.find((s) => s.name === e.target.value);
+                    if (nextSheet) {
+                      setSelectedSheetName(nextSheet.name);
+                      applySheetAutoDetection(nextSheet);
+                    }
+                  }}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800 focus:border-indigo-500 focus:outline-none"
+                >
+                  {sheets.map((s) => (
+                    <option key={s.name} value={s.name}>
+                      {s.name} ({s.grid.length} rows)
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-1">
+                  Row ក្បាលតារាង (Header Row)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={activeSheet.grid.length}
+                  value={headerRow}
+                  onChange={(e) => {
+                    const nextHeader = Math.max(1, Math.min(activeSheet.grid.length, Number(e.target.value) || 1));
+                    applySheetAutoDetection(activeSheet, nextHeader);
+                  }}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800 focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-1">
+                  ចាប់ផ្តើមទិន្នន័យពី Row ទី
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={activeSheet.grid.length}
+                  value={startRow}
+                  onChange={(e) => {
+                    const nextStart = Math.max(1, Math.min(activeSheet.grid.length, Number(e.target.value) || 1));
+                    setStartRow(nextStart);
+                  }}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800 focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-1">
+                  ដល់ Row ទី (ទុកទទេ = ទាំងអស់)
+                </label>
+                <input
+                  type="number"
+                  min={startRow}
+                  max={activeSheet.grid.length}
+                  placeholder={`ចុងតារាង (${activeSheet.grid.length})`}
+                  value={endRowInput}
+                  onChange={(e) => setEndRowInput(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800 focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {/* Column Mapping */}
+            <div className="pt-2 border-t border-indigo-200/60">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {renderColumnSelect('ឈ្មោះសិស្ស (ខ្មែរ/ពេញ)', 'khmerName', '— ជ្រើស Column ឈ្មោះ —', true)}
+                {renderColumnSelect('+ នាមខ្លួនបន្ថែម (បើបំបែក Col)', 'khmerNameExtra', 'គ្មាន (១ Column)')}
+                {renderColumnSelect('អត្តលេខ (ID)', 'admissionNumber', 'ស្វ័យប្រវត្តិ SEC-2026-XXXX')}
+                {renderColumnSelect('ឈ្មោះឡាតាំង (English)', 'englishName', 'គ្មាន')}
+                {renderColumnSelect('ភេទ (Gender)', 'gender', 'ប្រុស (លំនាំដើម)')}
+                {renderColumnSelect('ថ្នាក់រៀន (Class)', 'className', 'ប្រើថ្នាក់លំនាំដើម')}
+                {renderColumnSelect('ទូរស័ព្ទ (Phone)', 'phone', 'គ្មាន')}
+                {renderColumnSelect('ថ្ងៃកំណើត (DOB)', 'dateOfBirth', 'គ្មាន')}
+              </div>
+
+              <div className="mt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowOptionalCols((prev) => !prev)}
+                  className="text-[11px] font-bold text-indigo-700 hover:underline"
+                >
+                  {showOptionalCols
+                    ? '▲ លាក់ Columns បន្ថែម (អាណាព្យាបាល / អាសយដ្ឋាន / Email)'
+                    : '▼ បង្ហាញ Columns បន្ថែម (អាណាព្យាបាល / អាសយដ្ឋាន / Email)'}
+                </button>
+                {showOptionalCols && (
+                  <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    {renderColumnSelect('អាណាព្យាបាល (Guardian)', 'guardianName', 'គ្មាន')}
+                    {renderColumnSelect('ទូរស័ព្ទអាណាព្យាបាល', 'guardianPhone', 'គ្មាន')}
+                    {renderColumnSelect('អាសយដ្ឋាន (Address)', 'address', 'គ្មាន')}
+                    {renderColumnSelect('អ៊ីមែល (Email)', 'email', 'គ្មាន')}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
         {errorMsg && (
           <div className="mt-3 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-bold text-rose-800">
             <AlertCircle className="h-4 w-4 shrink-0" />
@@ -419,7 +879,7 @@ export default function StudentExcelImportModal({
         )}
 
         {/* Preview Rows */}
-        {rows.length > 0 && (
+        {activeSheet && (
           <div className="mt-4 space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="font-bold text-slate-700">
@@ -431,59 +891,62 @@ export default function StudentExcelImportModal({
               </span>
               <button
                 type="button"
-                onClick={() => {
-                  setRows([]);
-                  setFileName('');
-                }}
+                onClick={resetUpload}
                 className="text-xs font-semibold text-slate-500 hover:text-rose-600"
               >
                 សម្អាតតារាង
               </button>
             </div>
 
-            <div className="max-h-72 overflow-auto rounded-xl border border-slate-200">
-              <table className="w-full text-left text-xs">
-                <thead className="sticky top-0 bg-slate-900 text-white font-bold">
-                  <tr>
-                    <th className="p-2.5 w-10 text-center">#</th>
-                    <th className="p-2.5">អត្តលេខ</th>
-                    <th className="p-2.5">ឈ្មោះខ្មែរ</th>
-                    <th className="p-2.5">ឡាតាំង</th>
-                    <th className="p-2.5">ភេទ</th>
-                    <th className="p-2.5">ថ្នាក់រៀន</th>
-                    <th className="p-2.5">ទូរស័ព្ទ</th>
-                    <th className="p-2.5 text-center w-12">លុប</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {rows.map((r) => (
-                    <tr key={r.rowNum} className={r.valid ? 'hover:bg-slate-50' : 'bg-rose-50/70'}>
-                      <td className="p-2 text-center font-mono text-slate-400">{r.rowNum}</td>
-                      <td className="p-2 font-mono text-[11px] text-blue-700">
-                        {r.admissionNumber || <span className="text-slate-400 italic">ស្វ័យប្រវត្តិ</span>}
-                      </td>
-                      <td className="p-2 font-bold text-slate-900">
-                        {r.valid ? r.khmerName : <span className="text-rose-600">⚠ {r.issue}</span>}
-                      </td>
-                      <td className="p-2 text-slate-500">{r.englishName || '—'}</td>
-                      <td className="p-2">{r.gender === 'Female' ? 'ស្រី' : 'ប្រុស'}</td>
-                      <td className="p-2 font-semibold text-slate-700">{r.resolvedClassName}</td>
-                      <td className="p-2 font-mono text-[11px]">{r.phone || '—'}</td>
-                      <td className="p-2 text-center">
-                        <button
-                          type="button"
-                          onClick={() => setRows((prev) => prev.filter((item) => item.rowNum !== r.rowNum))}
-                          className="rounded p-1 text-slate-400 hover:bg-rose-100 hover:text-rose-600"
-                          title="ដកជួរនេះចេញ"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </td>
+            {rows.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-xs text-slate-500">
+                មិនមានជួរទិន្នន័យចន្លោះ Row {startRow} ដល់ {endRowInput || activeSheet.grid.length} ទេ។ សូមកែលេខ Row ចាប់ផ្តើមខាងលើ។
+              </div>
+            ) : (
+              <div className="max-h-72 overflow-auto rounded-xl border border-slate-200">
+                <table className="w-full text-left text-xs">
+                  <thead className="sticky top-0 bg-slate-900 text-white font-bold">
+                    <tr>
+                      <th className="p-2.5 w-14 text-center">Row</th>
+                      <th className="p-2.5">អត្តលេខ</th>
+                      <th className="p-2.5">ឈ្មោះសិស្ស</th>
+                      <th className="p-2.5">ឡាតាំង</th>
+                      <th className="p-2.5">ភេទ</th>
+                      <th className="p-2.5">ថ្នាក់រៀន</th>
+                      <th className="p-2.5">ទូរស័ព្ទ</th>
+                      <th className="p-2.5 text-center w-12">លុប</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {rows.map((r) => (
+                      <tr key={r.rowNum} className={r.valid ? 'hover:bg-slate-50' : 'bg-rose-50/70'}>
+                        <td className="p-2 text-center font-mono text-slate-400">{r.rowNum}</td>
+                        <td className="p-2 font-mono text-[11px] text-blue-700">
+                          {r.admissionNumber || <span className="text-slate-400 italic">ស្វ័យប្រវត្តិ</span>}
+                        </td>
+                        <td className="p-2 font-bold text-slate-900">
+                          {r.valid ? r.khmerName : <span className="text-rose-600">⚠ {r.issue}</span>}
+                        </td>
+                        <td className="p-2 text-slate-500">{r.englishName || '—'}</td>
+                        <td className="p-2">{r.gender === 'Female' ? 'ស្រី' : 'ប្រុស'}</td>
+                        <td className="p-2 font-semibold text-slate-700">{r.resolvedClassName}</td>
+                        <td className="p-2 font-mono text-[11px]">{r.phone || '—'}</td>
+                        <td className="p-2 text-center">
+                          <button
+                            type="button"
+                            onClick={() => setRemovedRowNums((prev) => [...prev, r.rowNum])}
+                            className="rounded p-1 text-slate-400 hover:bg-rose-100 hover:text-rose-600"
+                            title="ដកជួរនេះចេញ"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
 
