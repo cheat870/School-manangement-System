@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/context/AuthContext';
 import { api } from '@/lib/api';
+import { usePersistedTab } from '@/lib/usePersistedTab';
 import {
   ClassSubjectScoreRule,
   GradingScaleRule,
@@ -26,6 +27,7 @@ import {
 } from 'lucide-react';
 
 type ConfigTab = 'subjects' | 'score-rules' | 'grading-scales';
+const SUBJECT_CONFIG_TABS: readonly ConfigTab[] = ['subjects', 'score-rules', 'grading-scales'];
 
 export default function SubjectAndScoreConfigView() {
   const { locale } = useLanguage();
@@ -36,7 +38,7 @@ export default function SubjectAndScoreConfigView() {
     user?.role === 'Principal';
   const canDeleteSubject = user?.role === 'SuperAdmin' || user?.role === 'SchoolAdmin';
 
-  const [activeTab, setActiveTab] = useState<ConfigTab>('subjects');
+  const [activeTab, setActiveTab] = usePersistedTab<ConfigTab>('sms_subtab_subject_config', SUBJECT_CONFIG_TABS, 'subjects');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 

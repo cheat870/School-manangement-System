@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { api } from '@/lib/api';
+import { ACTIVE_TAB_STORAGE_KEY } from '@/lib/usePersistedTab';
 import Sidebar from '@/components/Sidebar';
 import Header from '@/components/Header';
 import DashboardView from '@/components/DashboardView';
@@ -19,12 +20,83 @@ import ReportsView from '@/components/ReportsView';
 import TeacherPortalView from '@/components/TeacherPortalView';
 import { Sparkles, Globe, Lock, User as UserIcon, ArrowRight, ShieldCheck, KeyRound, X, CheckCircle2 } from 'lucide-react';
 
+const ALL_TABS = new Set([
+  'dashboard',
+  'students',
+  'teachers',
+  'academics',
+  'schedule',
+  'subject-config',
+  'attendance',
+  'grades',
+  'announcements',
+  'reports'
+]);
+
+const TEACHER_TABS = new Set([
+  'dashboard',
+  'schedule',
+  'attendance',
+  'grades',
+  'students',
+  'announcements'
+]);
+
 export default function Home() {
   const { user, login, isLoading, isInitializing } = useAuth();
   const { t, locale, toggleLocale } = useLanguage();
   const [currentTab, setCurrentTab] = useState('dashboard');
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [attendanceTarget, setAttendanceTarget] = useState<{ classId: number; date: string; key: number } | null>(null);
+
+  const syncUrlAndStorageTab = useCallback((tab: string, mode: 'push' | 'replace' = 'push') => {
+    if (typeof window === 'undefined') return;
+    try {
+      localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, tab);
+      const url = new URL(window.location.href);
+      if (url.searchParams.get('tab') !== tab) {
+        url.searchParams.set('tab', tab);
+        if (mode === 'replace') {
+          window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+        } else {
+          window.history.pushState(null, '', url.pathname + url.search + url.hash);
+        }
+      }
+    } catch {}
+  }, []);
+
+  const handleSelectTab = useCallback(
+    (tab: string) => {
+      const safeTab = ALL_TABS.has(tab) ? tab : 'dashboard';
+      setCurrentTab(safeTab);
+      syncUrlAndStorageTab(safeTab, 'push');
+    },
+    [syncUrlAndStorageTab]
+  );
+
+  useEffect(() => {
+    const readInitialOrPopstateTab = (mode: 'push' | 'replace') => {
+      if (typeof window === 'undefined') return;
+      try {
+        const urlTab = new URLSearchParams(window.location.search).get('tab');
+        const savedTab = localStorage.getItem(ACTIVE_TAB_STORAGE_KEY);
+        const candidate = urlTab || savedTab || 'dashboard';
+        const validTab = ALL_TABS.has(candidate) ? candidate : 'dashboard';
+        setCurrentTab(validTab);
+        syncUrlAndStorageTab(validTab, mode);
+      } catch {}
+    };
+
+    Promise.resolve().then(() => {
+      readInitialOrPopstateTab('replace');
+    });
+
+    const onPopState = () => {
+      readInitialOrPopstateTab('replace');
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [syncUrlAndStorageTab]);
 
   // Login form state
   const [username, setUsername] = useState('admin');
@@ -328,10 +400,11 @@ export default function Home() {
   }
 
   const isTeacher = user?.role === 'Teacher';
+  const activeTab = isTeacher && !TEACHER_TABS.has(currentTab) ? 'dashboard' : currentTab;
 
   // MAIN LOGGED-IN PORTAL
   const getTabTitle = () => {
-    switch (currentTab) {
+    switch (activeTab) {
       case 'dashboard': return isTeacher ? (locale === 'km' ? 'ទំព័រដើមលោកគ្រូ-អ្នកគ្រូ' : 'Teacher Portal') : t.dashboard;
       case 'students': return t.students;
       case 'teachers': return t.teachers;
@@ -350,8 +423,8 @@ export default function Home() {
     <div className="flex min-h-screen bg-slate-50">
       {/* Sidebar */}
       <Sidebar
-        currentTab={currentTab}
-        onSelectTab={setCurrentTab}
+        currentTab={activeTab}
+        onSelectTab={handleSelectTab}
         isMobileOpen={isMobileOpen}
         onCloseMobile={() => setIsMobileOpen(false)}
       />
@@ -361,24 +434,24 @@ export default function Home() {
         <Header
           onOpenMobile={() => setIsMobileOpen(true)}
           title={getTabTitle()}
-          onNavigateTab={setCurrentTab}
+          onNavigateTab={handleSelectTab}
           onSelectAttendanceSubmission={(classId, date) => {
             setAttendanceTarget({ classId, date, key: Date.now() });
-            setCurrentTab('attendance');
+            handleSelectTab('attendance');
           }}
         />
 
         <main className="flex-1 p-4 sm:p-5 max-w-7xl w-full mx-auto">
-          {currentTab === 'dashboard' && (isTeacher ? <TeacherPortalView onNavigate={setCurrentTab} /> : <DashboardView />)}
-          {currentTab === 'students' && <StudentsView />}
-          {currentTab === 'teachers' && <TeachersView />}
-          {currentTab === 'academics' && <AcademicsView />}
-          {currentTab === 'schedule' && <StudentScheduleView />}
-          {currentTab === 'subject-config' && <SubjectAndScoreConfigView />}
-          {currentTab === 'attendance' && <AttendanceView initialTarget={attendanceTarget} />}
-          {currentTab === 'grades' && <GradesView />}
-          {currentTab === 'announcements' && <AnnouncementsView />}
-          {currentTab === 'reports' && <ReportsView />}
+          {activeTab === 'dashboard' && (isTeacher ? <TeacherPortalView onNavigate={handleSelectTab} /> : <DashboardView />)}
+          {activeTab === 'students' && <StudentsView />}
+          {activeTab === 'teachers' && <TeachersView />}
+          {activeTab === 'academics' && <AcademicsView />}
+          {activeTab === 'schedule' && <StudentScheduleView />}
+          {activeTab === 'subject-config' && <SubjectAndScoreConfigView />}
+          {activeTab === 'attendance' && <AttendanceView initialTarget={attendanceTarget} />}
+          {activeTab === 'grades' && <GradesView />}
+          {activeTab === 'announcements' && <AnnouncementsView />}
+          {activeTab === 'reports' && <ReportsView />}
         </main>
       </div>
     </div>

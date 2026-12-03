@@ -4,7 +4,10 @@ import React, { useEffect, useState } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/context/AuthContext';
 import { api } from '@/lib/api';
+import { usePersistedTab } from '@/lib/usePersistedTab';
 import { SchoolClass, Subject, Teacher, AcademicYear, TimetableSlot } from '@/lib/types';
+
+const ACADEMICS_TABS = ['cohorts', 'courses', 'timetable'] as const;
 import {
   BookOpen, Users, Clock, GraduationCap, Plus, X, Search,
   CheckCircle2, AlertCircle, Sparkles, RefreshCw, Trash2, Printer,
@@ -71,7 +74,7 @@ export default function AcademicsView() {
   const [courseSearch, setCourseSearch] = useState('');
   const [classFilter, setClassFilter] = useState<'ALL' | 'LOWER' | 'UPPER'>('ALL');
   const [selectedClassId, setSelectedClassId] = useState<number>(0);
-  const [activeTab, setActiveTab] = useState<'cohorts' | 'courses' | 'timetable'>('cohorts');
+  const [activeTab, setActiveTab] = usePersistedTab('sms_subtab_academics', ACADEMICS_TABS, 'cohorts');
 
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 

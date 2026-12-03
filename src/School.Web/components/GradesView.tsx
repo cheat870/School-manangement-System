@@ -4,7 +4,10 @@ import React, { useEffect, useState } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/context/AuthContext';
 import { api } from '@/lib/api';
+import { usePersistedTab } from '@/lib/usePersistedTab';
 import { getHomeroomClassesForUser, isStudentInClasses } from '@/lib/imageUtils';
+
+const GRADES_TABS = ['grading', 'honor', 'transcript', 'followup'] as const;
 import { GRADE_PERIODS, calculateHighSchoolGrade, isSubjectApplicable } from '@/lib/grading';
 import HonorRollPoster, { RankedHonorEntry } from './HonorRollPoster';
 import StudentPromotionModal from './StudentPromotionModal';
@@ -73,7 +76,7 @@ export default function GradesView() {
   const { t, locale } = useLanguage();
   const { user, hasRole } = useAuth();
   const canPromote = hasRole('SuperAdmin', 'SchoolAdmin', 'Principal', 'Registrar');
-  const [activeTab, setActiveTab] = useState<'grading' | 'honor' | 'transcript' | 'followup'>('grading');
+  const [activeTab, setActiveTab] = usePersistedTab('sms_subtab_grades', GRADES_TABS, 'grading');
 
   const [students, setStudents] = useState<Student[]>([]);
   const [classes, setClasses] = useState<SchoolClass[]>([]);

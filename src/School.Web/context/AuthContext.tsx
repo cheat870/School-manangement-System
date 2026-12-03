@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { User, UserRole } from '@/lib/types';
 import { api, prefetchOfflineData } from '@/lib/api';
+import { clearPersistedTabState } from '@/lib/usePersistedTab';
 
 interface AuthContextType {
   user: User | null;
@@ -180,6 +181,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.removeItem('sms_user');
     localStorage.removeItem('sms_token');
     localStorage.removeItem('sms_refresh_token');
+    clearPersistedTabState();
   };
 
   const switchRole = (role: UserRole) => {
