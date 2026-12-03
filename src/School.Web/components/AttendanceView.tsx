@@ -14,7 +14,7 @@ import {
   Teacher
 } from '@/lib/types';
 import { getHomeroomClassesForUser } from '@/lib/imageUtils';
-import { Save, Send, CheckCircle2, AlertCircle, FileSpreadsheet, Printer, ClipboardCheck, CheckCheck, Clock, X } from 'lucide-react';
+import { Save, Send, CheckCircle2, AlertCircle, FileSpreadsheet, Printer, ClipboardCheck, X } from 'lucide-react';
 
 interface AttendanceRow {
   studentId: number;
@@ -61,7 +61,6 @@ export default function AttendanceView({ initialTarget }: AttendanceViewProps = 
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [showAttendanceReportModal, setShowAttendanceReportModal] = useState(false);
   const [submissions, setSubmissions] = useState<AttendanceSubmissionNotification[]>([]);
-  const [dismissingId, setDismissingId] = useState<number | null>(null);
   const [submissionStatus, setSubmissionStatus] = useState<AttendanceSubmissionStatus | null>(null);
   const [studentCounts, setStudentCounts] = useState<Record<number, StudentAttendanceCount>>({});
 
@@ -88,7 +87,7 @@ export default function AttendanceView({ initialTarget }: AttendanceViewProps = 
 
   const loadAdminSubmissions = useCallback(async () => {
     if (!isAdminReviewer) return;
-    const res = await api.getAttendanceSubmissions();
+    const res = await api.getAttendanceSubmissions(true);
     if (res.success && res.data) {
       setSubmissions(res.data);
     }
@@ -292,19 +291,6 @@ export default function AttendanceView({ initialTarget }: AttendanceViewProps = 
     }
   };
 
-  const handleDismissSubmission = async (notificationId: number) => {
-    setDismissingId(notificationId);
-    const res = await api.dismissAttendanceSubmission(notificationId);
-    setDismissingId(null);
-    if (res.success) {
-      setSubmissions(prev => prev.filter(s => s.notificationId !== notificationId));
-      await loadAttendanceSheet(activeClassId, attendanceDate);
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new Event('sms-notifications-updated'));
-      }
-    }
-  };
-
   const presentCount = rows.filter(r => r.status === 'Present').length;
   const absentCount = rows.filter(r => r.status === 'Absent').length;
   const lateCount = rows.filter(r => r.status === 'Late').length;
@@ -389,62 +375,72 @@ export default function AttendanceView({ initialTarget }: AttendanceViewProps = 
     <div className="space-y-3.5">
       {isAdminReviewer && submissions.length > 0 && (
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50/80 p-3.5 shadow-sm space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-black text-emerald-950">
               <ClipboardCheck className="h-4 w-4 text-emerald-600 shrink-0" />
               <span>
                 {locale === 'km'
-                  ? `របាយការណ៍វត្តមានដែលគ្រូបានបញ្ជូនមក (${submissions.length})`
-                  : `Submitted Attendance Sheets from Teachers (${submissions.length})`}
+                  ? `បូកសរុបវត្តមានដែលគ្រូបានបញ្ជូនមក (${submissions.length})`
+                  : `Submitted Attendance Totals from Teachers (${submissions.length})`}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+              <span className="rounded-lg bg-white border border-emerald-200 px-2 py-0.5 text-emerald-700">
+                {t.present}: {submissions.reduce((sum, s) => sum + s.presentCount, 0)}
+              </span>
+              <span className="rounded-lg bg-white border border-red-200 px-2 py-0.5 text-red-700">
+                {t.absent}: {submissions.reduce((sum, s) => sum + s.absentCount, 0)}
+              </span>
+              <span className="rounded-lg bg-white border border-sky-200 px-2 py-0.5 text-sky-700">
+                {t.excused}: {submissions.reduce((sum, s) => sum + s.excusedCount, 0)}
               </span>
             </div>
           </div>
-          <div className="grid gap-2 md:grid-cols-2">
+          <div className="grid gap-2 md:grid-cols-2 lg:grid-cols-3">
             {submissions.map((sub) => {
               const isSelected = sub.classId === activeClassId && sub.attendanceDate === attendanceDate;
               return (
-                <div
+                <button
                   key={sub.notificationId}
-                  className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border px-3 py-2.5 bg-white transition-all ${
+                  type="button"
+                  onClick={() => {
+                    setSelectedClassId(sub.classId);
+                    setAttendanceDate(sub.attendanceDate);
+                  }}
+                  className={`text-left rounded-xl border px-3 py-2.5 bg-white transition-all ${
                     isSelected ? 'border-emerald-500 ring-2 ring-emerald-200' : 'border-emerald-200/80 hover:border-emerald-300'
                   }`}
                 >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedClassId(sub.classId);
-                      setAttendanceDate(sub.attendanceDate);
-                    }}
-                    className="text-left min-w-0 flex-1"
-                  >
-                    <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                       <span className="text-xs font-black text-slate-900">{sub.className}</span>
                       <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
                         {sub.attendanceDate}
                       </span>
-                      {sub.submittedByName && (
-                        <span className="text-[11px] font-semibold text-blue-700 truncate">
-                          • {sub.submittedByName}
-                        </span>
-                      )}
                     </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] font-bold">
-                      <span className="text-emerald-700">{t.present}: {sub.presentCount}</span>
-                      <span className="text-amber-700">{t.late}: {sub.lateCount}</span>
-                      <span className="text-red-700">{t.absent}: {sub.absentCount}</span>
-                      <span className="text-sky-700">{t.excused}: {sub.excusedCount}</span>
-                    </div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDismissSubmission(sub.notificationId)}
-                    disabled={dismissingId === sub.notificationId}
-                    className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
-                  >
-                    <CheckCheck className="h-3.5 w-3.5" />
-                    <span>{locale === 'km' ? 'បានពិនិត្យ' : 'Acknowledge'}</span>
-                  </button>
-                </div>
+                    {sub.submittedByName && (
+                      <span className="text-[11px] font-semibold text-blue-700 truncate">
+                        {sub.submittedByName}
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
+                    <span className="rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-emerald-700">
+                      {t.present}: {sub.presentCount}
+                    </span>
+                    <span className="rounded bg-red-50 border border-red-200 px-1.5 py-0.5 text-red-700">
+                      {t.absent}: {sub.absentCount}
+                    </span>
+                    <span className="rounded bg-sky-50 border border-sky-200 px-1.5 py-0.5 text-sky-700">
+                      {t.excused}: {sub.excusedCount}
+                    </span>
+                    {sub.lateCount > 0 && (
+                      <span className="rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-amber-700">
+                        {t.late}: {sub.lateCount}
+                      </span>
+                    )}
+                  </div>
+                </button>
               );
             })}
           </div>
@@ -487,41 +483,16 @@ export default function AttendanceView({ initialTarget }: AttendanceViewProps = 
               />
             </div>
 
-            {submissionStatus?.isSubmitted ? (
-              <div
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold ${
-                  submissionStatus.isAcknowledged
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                    : 'border-amber-200 bg-amber-50 text-amber-800'
-                }`}
-              >
-                {submissionStatus.isAcknowledged ? (
-                  <>
-                    <CheckCheck className="h-3.5 w-3.5 text-emerald-600" />
-                    <span>
-                      {locale === 'km'
-                        ? 'អ្នកគ្រប់គ្រងបានពិនិត្យរួចរាល់'
-                        : 'Reviewed by Admin'}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <Clock className="h-3.5 w-3.5 text-amber-600" />
-                    <span>
-                      {locale === 'km'
-                        ? 'បានបញ្ជូនទៅអ្នកគ្រប់គ្រង (រង់ចាំពិនិត្យ)'
-                        : 'Submitted to Admin (Pending Review)'}
-                    </span>
-                  </>
-                )}
-              </div>
-            ) : isTeacher ? (
-              <div className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600">
+            {submissionStatus?.isSubmitted && (
+              <div className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-emerald-800">
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
                 <span>
-                  {locale === 'km' ? 'មិនទាន់បានបញ្ជូនទៅអ្នកគ្រប់គ្រង' : 'Not yet submitted'}
+                  {locale === 'km'
+                    ? 'បានបញ្ជូនទៅអ្នកគ្រប់គ្រងរួចរាល់'
+                    : 'Submitted to Admin'}
                 </span>
               </div>
-            ) : null}
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

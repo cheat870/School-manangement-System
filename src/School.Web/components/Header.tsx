@@ -336,6 +336,8 @@ export default function Header({ onOpenMobile, title, onNavigateTab, onSelectAtt
                     type="button"
                     onClick={() => {
                       setIsNotifOpen(false);
+                      setAttendanceSubmissions(prev => prev.filter(s => s.notificationId !== sub.notificationId));
+                      api.dismissAttendanceSubmission(sub.notificationId).catch(() => {});
                       if (onSelectAttendanceSubmission) {
                         onSelectAttendanceSubmission(sub.classId, sub.attendanceDate);
                       } else {
@@ -351,7 +353,7 @@ export default function Header({ onOpenMobile, title, onNavigateTab, onSelectAtt
                         {sub.message}
                       </p>
                       <div className="mt-1 flex items-center justify-between text-[10px] font-bold text-emerald-700">
-                        <span>{locale === 'km' ? 'ចុចដើម្បីពិនិត្យវត្តមាន →' : 'Click to review attendance →'}</span>
+                        <span>{locale === 'km' ? 'ចុចដើម្បីមើលបូកសរុបវត្តមាន →' : 'Click to view attendance totals →'}</span>
                         <span>{formatRelativeDate(sub.createdAtUtc, locale)}</span>
                       </div>
                     </div>

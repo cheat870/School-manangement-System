@@ -309,11 +309,39 @@ public class AttendanceService
         {
             var (classId, attDate) = item.Parsed!.Value;
             var nextDate = attDate.AddDays(1);
-            var dayRecords = await _context.AttendanceRecords.AsNoTracking()
-                .Where(a => a.ClassId == classId && a.AttendanceDate >= attDate && a.AttendanceDate < nextDate)
+            var sessionLogs = await _context.AttendanceSessionLogs.AsNoTracking()
+                .Where(l => l.ClassId == classId && l.AttendanceDate >= attDate && l.AttendanceDate < nextDate)
                 .ToListAsync(cancellationToken);
 
             var className = classMap.TryGetValue(classId, out var cls) ? cls.Name : $"Class #{classId}";
+
+            int totalCount;
+            int presentTotal;
+            int lateTotal;
+            int absentTotal;
+            int excusedTotal;
+
+            if (sessionLogs.Count > 0)
+            {
+                totalCount = sessionLogs.Count;
+                presentTotal = sessionLogs.Count(r => r.Status == AttendanceStatus.Present);
+                lateTotal = sessionLogs.Count(r => r.Status == AttendanceStatus.Late);
+                absentTotal = sessionLogs.Count(r => r.Status == AttendanceStatus.Absent);
+                excusedTotal = sessionLogs.Count(r => r.Status == AttendanceStatus.Excused);
+            }
+            else
+            {
+                var dayRecords = await _context.AttendanceRecords.AsNoTracking()
+                    .Where(a => a.ClassId == classId && a.AttendanceDate >= attDate && a.AttendanceDate < nextDate)
+                    .ToListAsync(cancellationToken);
+
+                totalCount = dayRecords.Count;
+                presentTotal = dayRecords.Count(r => r.Status == AttendanceStatus.Present);
+                lateTotal = dayRecords.Count(r => r.Status == AttendanceStatus.Late);
+                absentTotal = dayRecords.Count(r => r.Status == AttendanceStatus.Absent);
+                excusedTotal = dayRecords.Count(r => r.Status == AttendanceStatus.Excused);
+            }
+
             result.Add(new AttendanceSubmissionNotificationDto
             {
                 NotificationId = item.Notification.Id,
@@ -321,11 +349,11 @@ public class AttendanceService
                 ClassName = className,
                 AttendanceDate = attDate.ToString("yyyy-MM-dd"),
                 SubmittedByName = ExtractSubmitterName(item.Notification.Message),
-                TotalStudents = dayRecords.Count,
-                PresentCount = dayRecords.Count(r => r.Status == AttendanceStatus.Present),
-                LateCount = dayRecords.Count(r => r.Status == AttendanceStatus.Late),
-                AbsentCount = dayRecords.Count(r => r.Status == AttendanceStatus.Absent),
-                ExcusedCount = dayRecords.Count(r => r.Status == AttendanceStatus.Excused),
+                TotalStudents = totalCount,
+                PresentCount = presentTotal,
+                LateCount = lateTotal,
+                AbsentCount = absentTotal,
+                ExcusedCount = excusedTotal,
                 Title = item.Notification.Title,
                 Message = item.Notification.Message,
                 CreatedAtUtc = item.Notification.UpdatedAtUtc ?? item.Notification.CreatedAtUtc,
