@@ -493,7 +493,13 @@ public class AcademicService
 
     public async Task<ApiResponse<SubjectDto>> CreateSubjectAsync(CreateSubjectDto request, CancellationToken cancellationToken = default)
     {
-        var exists = await _context.Subjects.AnyAsync(s => s.Code == request.Code.Trim(), cancellationToken);
+        var normalizedCode = request.Code.Trim().ToUpperInvariant();
+        if (string.IsNullOrWhiteSpace(normalizedCode) || string.IsNullOrWhiteSpace(request.KhmerName))
+        {
+            return ApiResponse<SubjectDto>.Fail("VALIDATION_ERROR", "សូមបញ្ចូលកូដ និងឈ្មោះមុខវិជ្ជា (Subject code and Khmer name are required).");
+        }
+
+        var exists = await _context.Subjects.AnyAsync(s => s.Code == normalizedCode, cancellationToken);
         if (exists)
         {
             return ApiResponse<SubjectDto>.Fail("DUPLICATE", "A subject with this code already exists.");
@@ -501,10 +507,10 @@ public class AcademicService
 
         var subject = new Subject
         {
-            Code = request.Code.Trim().ToUpperInvariant(),
+            Code = normalizedCode,
             KhmerName = request.KhmerName.Trim(),
             EnglishName = request.EnglishName?.Trim(),
-            CreditHours = request.CreditHours,
+            CreditHours = Math.Max(1, request.CreditHours),
             IsActive = request.IsActive
         };
 
@@ -522,6 +528,79 @@ public class AcademicService
             CreditHours = subject.CreditHours,
             IsActive = subject.IsActive
         });
+    }
+
+    public async Task<ApiResponse<SubjectDto>> UpdateSubjectAsync(long id, CreateSubjectDto request, CancellationToken cancellationToken = default)
+    {
+        var subject = await _context.Subjects.FindAsync(new object[] { id }, cancellationToken);
+        if (subject == null)
+        {
+            return ApiResponse<SubjectDto>.Fail("NOT_FOUND", "Subject not found.");
+        }
+
+        var normalizedCode = request.Code.Trim().ToUpperInvariant();
+        if (string.IsNullOrWhiteSpace(normalizedCode) || string.IsNullOrWhiteSpace(request.KhmerName))
+        {
+            return ApiResponse<SubjectDto>.Fail("VALIDATION_ERROR", "សូមបញ្ចូលកូដ និងឈ្មោះមុខវិជ្ជា (Subject code and Khmer name are required).");
+        }
+
+        var duplicateCode = await _context.Subjects.AnyAsync(s => s.Code == normalizedCode && s.Id != id, cancellationToken);
+        if (duplicateCode)
+        {
+            return ApiResponse<SubjectDto>.Fail("DUPLICATE", "មានមុខវិជ្ជាប្រើកូដនេះរួចហើយ (Subject code already exists).");
+        }
+
+        subject.Code = normalizedCode;
+        subject.KhmerName = request.KhmerName.Trim();
+        subject.EnglishName = request.EnglishName?.Trim();
+        subject.CreditHours = Math.Max(1, request.CreditHours);
+        subject.IsActive = request.IsActive;
+        subject.UpdatedAtUtc = DateTime.UtcNow;
+
+        await _context.SaveChangesAsync(cancellationToken);
+        await _auditService.LogAsync("Update", "Subject", subject.Id.ToString(), $"Updated subject {subject.Code} ({subject.KhmerName}).", cancellationToken);
+
+        return ApiResponse<SubjectDto>.Ok(new SubjectDto
+        {
+            Id = subject.Id,
+            Code = subject.Code,
+            KhmerName = subject.KhmerName,
+            EnglishName = subject.EnglishName,
+            CreditHours = subject.CreditHours,
+            IsActive = subject.IsActive
+        });
+    }
+
+    public async Task<ApiResponse<bool>> DeleteSubjectAsync(long id, CancellationToken cancellationToken = default)
+    {
+        var subject = await _context.Subjects.FindAsync(new object[] { id }, cancellationToken);
+        if (subject == null)
+        {
+            return ApiResponse<bool>.Fail("NOT_FOUND", "Subject not found.");
+        }
+
+        var inUse =
+            await _context.Exams.AnyAsync(e => e.SubjectId == id, cancellationToken) ||
+            await _context.Timetables.AnyAsync(t => t.SubjectId == id, cancellationToken) ||
+            await _context.StudentSubjectEnrollments.AnyAsync(s => s.SubjectId == id, cancellationToken);
+
+        if (inUse)
+        {
+            return ApiResponse<bool>.Fail(
+                "IN_USE",
+                "មិនអាចលុបមុខវិជ្ជានេះបានទេ ព្រោះវាត្រូវបានប្រើក្នុងកាលវិភាគ ឬពិន្ទុប្រឡងរួចហើយ (សូមបិទស្ថានភាព Active ជំនួសវិញ)។");
+        }
+
+        var classLinks = await _context.ClassSubjects.Where(cs => cs.SubjectId == id).ToListAsync(cancellationToken);
+        if (classLinks.Count > 0)
+        {
+            _context.ClassSubjects.RemoveRange(classLinks);
+        }
+
+        _context.Subjects.Remove(subject);
+        await _context.SaveChangesAsync(cancellationToken);
+        await _auditService.LogAsync("Delete", "Subject", subject.Id.ToString(), $"Deleted subject {subject.Code}.", cancellationToken);
+        return ApiResponse<bool>.Ok(true, "Subject deleted successfully.");
     }
 
     // --- Enrollments ---

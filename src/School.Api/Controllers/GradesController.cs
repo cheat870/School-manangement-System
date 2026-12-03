@@ -101,4 +101,49 @@ public class GradesController : ControllerBase
         }
         return Ok(result);
     }
+
+    [HttpGet("classes/{classId:long}/subject-rules")]
+    public async Task<ActionResult<ApiResponse<List<ClassSubjectScoreRuleDto>>>> GetClassSubjectScoreRules(long classId, CancellationToken cancellationToken)
+    {
+        var result = await _gradeService.GetClassSubjectScoreRulesAsync(classId, cancellationToken);
+        if (!result.Success) return NotFound(result);
+        return Ok(result);
+    }
+
+    [HttpPut("classes/{classId:long}/subject-rules")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal")]
+    public async Task<ActionResult<ApiResponse<List<ClassSubjectScoreRuleDto>>>> SaveClassSubjectScoreRules(
+        long classId,
+        [FromBody] SaveClassSubjectScoreRulesDto request,
+        CancellationToken cancellationToken)
+    {
+        var result = await _gradeService.SaveClassSubjectScoreRulesAsync(classId, request, cancellationToken);
+        if (!result.Success) return result.Error?.Code == "NOT_FOUND" ? NotFound(result) : BadRequest(result);
+        return Ok(result);
+    }
+
+    [HttpDelete("classes/{classId:long}/subject-rules")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal")]
+    public async Task<ActionResult<ApiResponse<List<ClassSubjectScoreRuleDto>>>> ResetClassSubjectScoreRules(long classId, CancellationToken cancellationToken)
+    {
+        var result = await _gradeService.ResetClassSubjectScoreRulesAsync(classId, cancellationToken);
+        if (!result.Success) return NotFound(result);
+        return Ok(result);
+    }
+
+    [HttpGet("scales")]
+    public async Task<ActionResult<ApiResponse<List<GradingScaleDto>>>> GetGradingScales(CancellationToken cancellationToken)
+    {
+        var result = await _gradeService.GetGradingScalesAsync(cancellationToken);
+        return Ok(result);
+    }
+
+    [HttpPut("scales")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal")]
+    public async Task<ActionResult<ApiResponse<List<GradingScaleDto>>>> UpdateGradingScales([FromBody] UpdateGradingScalesDto request, CancellationToken cancellationToken)
+    {
+        var result = await _gradeService.UpdateGradingScalesAsync(request, cancellationToken);
+        if (!result.Success) return BadRequest(result);
+        return Ok(result);
+    }
 }

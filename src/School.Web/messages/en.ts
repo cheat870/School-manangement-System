@@ -9,6 +9,7 @@ export const en = {
   scheduleBuildings: 'Student Timetable',
   attendance: 'Daily Attendance',
   grades: 'Grades & Ranking (BACII & Diploma)',
+  subjectScoreConfig: 'Subjects & Score Rules',
   finance: 'School Budget & Scholarships',
   announcements: 'School Notices & Bulletins',
   reports: 'School Reports',

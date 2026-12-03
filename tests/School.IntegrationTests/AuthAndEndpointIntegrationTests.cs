@@ -803,4 +803,99 @@ public class AuthAndEndpointIntegrationTests : IClassFixture<WebApplicationFacto
         Assert.NotNull(statsBody?.Data?.RecentActivities);
         Assert.True(statsBody.Data.RecentActivities.Count > 5, $"Expected > 5 recent activities, got {statsBody.Data.RecentActivities.Count}");
     }
+
+    [Fact]
+    public async Task SubjectAndScoreConfig_CrudAndCustomMaxScoreOverridesWork()
+    {
+        using var adminClient = _factory.CreateClient();
+        var adminLogin = await adminClient.PostAsJsonAsync("/api/v1/auth/login", new LoginRequestDto
+        {
+            Username = "admin",
+            Password = "Admin@123"
+        });
+        adminLogin.EnsureSuccessStatusCode();
+        var adminToken = (await adminLogin.Content.ReadFromJsonAsync<ApiResponse<LoginResponseDto>>())!.Data!.AccessToken;
+        adminClient.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", adminToken);
+
+        var tag = Guid.NewGuid().ToString("N")[..5].ToUpperInvariant();
+        long createdSubjectId = 0;
+        long createdClassId = 0;
+
+        try
+        {
+            var subRes = await adminClient.PostAsJsonAsync("/api/v1/academics/subjects", new CreateSubjectDto
+            {
+                Code = $"CFG{tag}",
+                KhmerName = $"មុខវិជ្ជាសាកល្បង {tag}",
+                EnglishName = $"Test Subject {tag}",
+                CreditHours = 2,
+                IsActive = true
+            });
+            Assert.Equal(HttpStatusCode.OK, subRes.StatusCode);
+            createdSubjectId = (await subRes.Content.ReadFromJsonAsync<ApiResponse<SubjectDto>>())!.Data!.Id;
+
+            var updSubRes = await adminClient.PutAsJsonAsync($"/api/v1/academics/subjects/{createdSubjectId}", new CreateSubjectDto
+            {
+                Code = $"CFG{tag}",
+                KhmerName = $"មុខវិជ្ជាកែប្រែ {tag}",
+                EnglishName = $"Updated Subject {tag}",
+                CreditHours = 4,
+                IsActive = true
+            });
+            Assert.Equal(HttpStatusCode.OK, updSubRes.StatusCode);
+            var updSubBody = await updSubRes.Content.ReadFromJsonAsync<ApiResponse<SubjectDto>>();
+            Assert.Equal(4, updSubBody!.Data!.CreditHours);
+
+            var clsRes = await adminClient.PostAsJsonAsync("/api/v1/academics/classes", new CreateSchoolClassDto
+            {
+                Name = $"CFG-CLS-{tag}",
+                GradeLevel = "ថ្នាក់ទី១០ (Test)",
+                Capacity = 40
+            });
+            clsRes.EnsureSuccessStatusCode();
+            createdClassId = (await clsRes.Content.ReadFromJsonAsync<ApiResponse<SchoolClassDto>>())!.Data!.Id;
+
+            var saveRulesRes = await adminClient.PutAsJsonAsync(
+                $"/api/v1/grades/classes/{createdClassId}/subject-rules",
+                new SaveClassSubjectScoreRulesDto
+                {
+                    Rules = new List<ClassSubjectRuleInputDto>
+                    {
+                        new() { SubjectId = createdSubjectId, MaxScore = 75m }
+                    }
+                });
+            Assert.Equal(HttpStatusCode.OK, saveRulesRes.StatusCode);
+            var rules = (await saveRulesRes.Content.ReadFromJsonAsync<ApiResponse<List<ClassSubjectScoreRuleDto>>>())!.Data!;
+            var customRule = rules.FirstOrDefault(r => r.SubjectId == createdSubjectId);
+            Assert.NotNull(customRule);
+            Assert.Equal(75m, customRule.MaxScore);
+            Assert.True(customRule.IsCustomOverride);
+
+            var sheetRes = await adminClient.GetAsync($"/api/v1/grades/class-sheet?classId={createdClassId}");
+            Assert.Equal(HttpStatusCode.OK, sheetRes.StatusCode);
+            var sheet = (await sheetRes.Content.ReadFromJsonAsync<ApiResponse<ClassScoreSheetDto>>())!.Data!;
+            var sheetSubj = sheet.Subjects.FirstOrDefault(s => s.SubjectId == createdSubjectId);
+            Assert.NotNull(sheetSubj);
+            Assert.Equal(75m, sheetSubj.MaxScore);
+
+            var scalesRes = await adminClient.GetAsync("/api/v1/grades/scales");
+            Assert.Equal(HttpStatusCode.OK, scalesRes.StatusCode);
+            var scales = (await scalesRes.Content.ReadFromJsonAsync<ApiResponse<List<GradingScaleDto>>>())!.Data!;
+            Assert.Contains(scales, s => s.GradeLetter == "A");
+
+            var putScalesRes = await adminClient.PutAsJsonAsync("/api/v1/grades/scales", new UpdateGradingScalesDto { Scales = scales });
+            Assert.Equal(HttpStatusCode.OK, putScalesRes.StatusCode);
+
+            await adminClient.DeleteAsync($"/api/v1/grades/classes/{createdClassId}/subject-rules");
+            var delSubRes = await adminClient.DeleteAsync($"/api/v1/academics/subjects/{createdSubjectId}");
+            Assert.Equal(HttpStatusCode.OK, delSubRes.StatusCode);
+            createdSubjectId = 0;
+        }
+        finally
+        {
+            if (createdSubjectId > 0) await adminClient.DeleteAsync($"/api/v1/academics/subjects/{createdSubjectId}");
+            if (createdClassId > 0) await adminClient.DeleteAsync($"/api/v1/academics/classes/{createdClassId}");
+        }
+    }
 }

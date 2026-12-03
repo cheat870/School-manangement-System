@@ -151,3 +151,43 @@ public class SaveClassScoreSheetDto
     public string? Period { get; set; }
     public List<SaveClassSheetEntryDto> Entries { get; set; } = new();
 }
+
+public class ClassSubjectScoreRuleDto
+{
+    public long ClassId { get; set; }
+    public long SubjectId { get; set; }
+    public string Code { get; set; } = string.Empty;
+    public string KhmerName { get; set; } = string.Empty;
+    public string? EnglishName { get; set; }
+    public int CreditHours { get; set; }
+    public decimal DefaultMoeysMaxScore { get; set; }
+    public decimal MaxScore { get; set; }
+    public bool IsCustomOverride { get; set; }
+}
+
+public class ClassSubjectRuleInputDto
+{
+    public long SubjectId { get; set; }
+    public decimal? MaxScore { get; set; }
+}
+
+public class SaveClassSubjectScoreRulesDto
+{
+    public List<ClassSubjectRuleInputDto> Rules { get; set; } = new();
+}
+
+public class GradingScaleDto
+{
+    public long Id { get; set; }
+    public string GradeLetter { get; set; } = string.Empty;
+    public decimal MinScore { get; set; }
+    public decimal MaxScore { get; set; }
+    public decimal GradePoint { get; set; }
+    public string DescriptionKhmer { get; set; } = string.Empty;
+    public string DescriptionEnglish { get; set; } = string.Empty;
+}
+
+public class UpdateGradingScalesDto
+{
+    public List<GradingScaleDto> Scales { get; set; } = new();
+}

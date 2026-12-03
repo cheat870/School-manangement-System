@@ -71,6 +71,7 @@ public class ClassSubject : BaseEntity
     public Subject Subject { get; set; } = null!;
     public long? TeacherId { get; set; }
     public Teacher? Teacher { get; set; }
+    public decimal? MaxScore { get; set; }
 }
 
 public class TeacherAssignment : BaseEntity

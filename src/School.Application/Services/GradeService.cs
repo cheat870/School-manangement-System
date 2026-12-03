@@ -119,6 +119,8 @@ public class GradeService
             .OrderBy(g => g.Student.KhmerName)
             .ToListAsync(cancellationToken);
 
+        var scales = await LoadGradingScalesAsync(cancellationToken);
+
         var dtos = records.Select(g => new GradeRecordDto
         {
             Id = g.Id,
@@ -130,7 +132,7 @@ public class GradeService
             AdmissionNumber = g.Student.AdmissionNumber,
             Score = g.Score,
             MaximumScore = exam.MaximumScore,
-            GradeLetter = CalculateGradeLetter(g.Score, exam.MaximumScore),
+            GradeLetter = CalculateGradeLetter(g.Score, exam.MaximumScore, scales),
             Remarks = g.Remarks
         }).ToList();
 
@@ -263,7 +265,10 @@ public class GradeService
             .Where(g => MatchesPeriod(g.Exam.Name, normalizedPeriod))
             .ToList();
 
-        // Group grades by subject using official MoEYS Grade 7-12 maximum scores
+        var maxScoreOverrides = await LoadClassMaxScoreOverridesAsync(cancellationToken);
+        var scales = await LoadGradingScalesAsync(cancellationToken);
+
+        // Group grades by subject using configured class rules or official MoEYS Grade 7-12 maximum scores
         var subjectGrades = periodRecords
             .GroupBy(g => g.Exam.SubjectId)
             .Select(group =>
@@ -275,7 +280,7 @@ public class GradeService
                 var avgScore = explicitAnnual.Any()
                     ? explicitAnnual.Average(x => x.Score)
                     : group.Average(x => x.Score);
-                var officialMax = MoeysGradingRules.GetMaxScore(activeClass, first.Exam.Subject.Code);
+                var officialMax = ResolveEffectiveMaxScore(activeClass, first.Exam.SubjectId, first.Exam.Subject.Code, maxScoreOverrides);
                 return new SubjectGradeSummaryDto
                 {
                     ExamId = first.ExamId,
@@ -285,7 +290,7 @@ public class GradeService
                     SubjectNameEnglish = first.Exam.Subject.EnglishName,
                     Score = Math.Round(avgScore, 2),
                     MaxScore = Math.Round(officialMax, 2),
-                    GradeLetter = CalculateGradeLetter(avgScore, officialMax),
+                    GradeLetter = CalculateGradeLetter(avgScore, officialMax, scales),
                     Remarks = group.FirstOrDefault(x => !string.IsNullOrEmpty(x.Remarks))?.Remarks ?? ""
                 };
             }).ToList();
@@ -294,7 +299,7 @@ public class GradeService
         var totalMax = subjectGrades.Sum(s => s.MaxScore);
         var averagePercentage = totalMax > 0 ? (totalScore / totalMax) * 100 : 0;
 
-        // Compute real ClassRank among active classmates for the selected period using MoEYS subject weights
+        // Compute real ClassRank among active classmates for the selected period using effective subject weights
         int classRank = 1;
         int totalStudentsInClass = 1;
         if (classId.HasValue)
@@ -326,7 +331,8 @@ public class GradeService
                             ? grp.Where(x => ExtractPeriodKey(x.ExamName) == "annual").ToList()
                             : grp.Where(_ => false).ToList();
                         var score = explicitAnnual.Any() ? explicitAnnual.Average(x => x.Score) : grp.Average(x => x.Score);
-                        var max = MoeysGradingRules.GetMaxScore(activeClass, grp.First().SubjectCode);
+                        var firstRec = grp.First();
+                        var max = ResolveEffectiveMaxScore(activeClass, firstRec.SubjectId, firstRec.SubjectCode, maxScoreOverrides);
                         return new { Score = score, Max = max };
                     })
                     .ToList();
@@ -354,7 +360,7 @@ public class GradeService
             TotalScore = totalScore,
             TotalMaxScore = totalMax,
             AverageScore = Math.Round(averagePercentage, 2),
-            OverallGrade = CalculateGradeLetter(averagePercentage, 100m),
+            OverallGrade = CalculateGradeLetter(averagePercentage, 100m, scales),
             GradingRuleLabel = MoeysGradingRules.GetGradingRuleLabel(activeClass),
             ClassRank = classRank,
             TotalStudentsInClass = totalStudentsInClass,
@@ -392,6 +398,9 @@ public class GradeService
             .Where(s => subjectIds.Contains(s.Id))
             .ToDictionaryAsync(s => s.Id, cancellationToken);
 
+        var maxScoreOverrides = await LoadClassMaxScoreOverridesAsync(cancellationToken);
+        var scales = await LoadGradingScalesAsync(cancellationToken);
+
         int updated = 0;
         foreach (var item in request.Scores)
         {
@@ -399,12 +408,12 @@ public class GradeService
             {
                 return ApiResponse<StudentReportCardDto>.Fail("NOT_FOUND", $"Subject {item.SubjectId} not found.");
             }
-            var officialMax = MoeysGradingRules.GetMaxScore(schoolClass, subj.Code);
+            var officialMax = ResolveEffectiveMaxScore(schoolClass, subj.Id, subj.Code, maxScoreOverrides);
             if (item.Score < 0 || item.Score > officialMax)
             {
-                return ApiResponse<StudentReportCardDto>.Fail("VALIDATION_ERROR", $"ពិន្ទុមុខវិជ្ជា {subj.KhmerName} ({item.Score}) ត្រូវតែនៅចន្លោះ 0 ដល់ {officialMax} តាមគោលការណ៍ក្រសួង។");
+                return ApiResponse<StudentReportCardDto>.Fail("VALIDATION_ERROR", $"ពិន្ទុមុខវិជ្ជា {subj.KhmerName} ({item.Score}) ត្រូវតែនៅចន្លោះ 0 ដល់ {officialMax} តាមគោលការណ៍កំណត់។");
             }
-            if (await UpsertSingleStudentSubjectGradeAsync(student.Id, schoolClass, term?.Id, item.SubjectId, item.Score, item.Remarks, "sem1", cancellationToken))
+            if (await UpsertSingleStudentSubjectGradeAsync(student.Id, schoolClass, term?.Id, item.SubjectId, item.Score, item.Remarks, "sem1", officialMax, scales, cancellationToken))
             {
                 updated++;
             }
@@ -435,12 +444,25 @@ public class GradeService
         var students = await studentsQuery.OrderBy(s => s.KhmerName).ToListAsync(cancellationToken);
         var allSubjects = await _context.Subjects.AsNoTracking().Where(s => s.IsActive).OrderBy(s => s.Code).ToListAsync(cancellationToken);
         var subjectsByCode = allSubjects.ToDictionary(s => s.Code, s => s);
+        var activeSubjectIds = allSubjects.Select(s => s.Id).ToHashSet();
+
+        var customClassSubjectLinks = (await _context.ClassSubjects
+            .AsNoTracking()
+            .Where(cs => cs.MaxScore != null)
+            .ToListAsync(cancellationToken))
+            .Where(cs => cs.MaxScore!.Value > 0)
+            .ToList();
+        var maxScoreOverrides = customClassSubjectLinks.ToDictionary(cs => (cs.ClassId, cs.SubjectId), cs => cs.MaxScore!.Value);
+        var extraSubjectIdsByClass = customClassSubjectLinks
+            .Where(cs => activeSubjectIds.Contains(cs.SubjectId))
+            .GroupBy(cs => cs.ClassId)
+            .ToDictionary(g => g.Key, g => g.Select(x => x.SubjectId).ToList());
 
         SchoolClass? targetClass = classId.HasValue
             ? await _context.SchoolClasses.FindAsync(new object[] { classId.Value }, cancellationToken)
             : null;
 
-        // Collect all curriculum subject codes across target class (or across active students' classes)
+        // Collect all curriculum subject codes across target class (plus any custom ClassSubject overrides)
         var orderedSubjectIds = new List<long>();
         void AddClassSubjects(SchoolClass? cls)
         {
@@ -450,6 +472,16 @@ public class GradeService
                 if (subjectsByCode.TryGetValue(code, out var subj) && !orderedSubjectIds.Contains(subj.Id))
                 {
                     orderedSubjectIds.Add(subj.Id);
+                }
+            }
+            if (extraSubjectIdsByClass.TryGetValue(cls.Id, out var extraIds))
+            {
+                foreach (var sid in extraIds)
+                {
+                    if (!orderedSubjectIds.Contains(sid))
+                    {
+                        orderedSubjectIds.Add(sid);
+                    }
                 }
             }
         }
@@ -507,7 +539,7 @@ public class GradeService
                     Code = s.Code,
                     KhmerName = s.KhmerName,
                     EnglishName = s.EnglishName,
-                    MaxScore = MoeysGradingRules.GetMaxScore(headerClass, s.Code)
+                    MaxScore = ResolveEffectiveMaxScore(headerClass, s.Id, s.Code, maxScoreOverrides)
                 };
             })
             .ToList();
@@ -531,7 +563,7 @@ public class GradeService
                 });
             var maxScores = sheetSubjects.ToDictionary(
                 ss => ss.SubjectId,
-                ss => MoeysGradingRules.GetMaxScore(activeClass, ss.Code));
+                ss => ResolveEffectiveMaxScore(activeClass, ss.SubjectId, ss.Code, maxScoreOverrides));
 
             return new ClassSheetStudentRowDto
             {
@@ -580,6 +612,9 @@ public class GradeService
             .Where(s => subjectIds.Contains(s.Id))
             .ToDictionaryAsync(s => s.Id, cancellationToken);
 
+        var maxScoreOverrides = await LoadClassMaxScoreOverridesAsync(cancellationToken);
+        var scales = await LoadGradingScalesAsync(cancellationToken);
+
         foreach (var entry in request.Entries)
         {
             if (entry.Score.HasValue)
@@ -591,10 +626,10 @@ public class GradeService
                 var schoolClass = studentsById.TryGetValue(entry.StudentId, out var st)
                     ? (st.Enrollments.FirstOrDefault(e => e.Status == EnrollmentStatus.Active)?.Class ?? defaultClass)
                     : defaultClass;
-                var officialMax = MoeysGradingRules.GetMaxScore(schoolClass, subj.Code);
+                var officialMax = ResolveEffectiveMaxScore(schoolClass, subj.Id, subj.Code, maxScoreOverrides);
                 if (entry.Score.Value < 0 || entry.Score.Value > officialMax)
                 {
-                    return ApiResponse<ClassScoreSheetDto>.Fail("VALIDATION_ERROR", $"ពិន្ទុមុខវិជ្ជា {subj.KhmerName} ({entry.Score.Value}) ត្រូវតែនៅចន្លោះ 0 ដល់ {officialMax} តាមគោលការណ៍ក្រសួង។");
+                    return ApiResponse<ClassScoreSheetDto>.Fail("VALIDATION_ERROR", $"ពិន្ទុមុខវិជ្ជា {subj.KhmerName} ({entry.Score.Value}) ត្រូវតែនៅចន្លោះ 0 ដល់ {officialMax} តាមគោលការណ៍កំណត់។");
                 }
             }
         }
@@ -609,7 +644,9 @@ public class GradeService
 
             if (entry.Score.HasValue)
             {
-                if (await UpsertSingleStudentSubjectGradeAsync(student.Id, schoolClass, term?.Id, entry.SubjectId, entry.Score.Value, entry.Remarks, normalizedPeriod, cancellationToken))
+                var subjCode = subjectsById.TryGetValue(entry.SubjectId, out var s) ? s.Code : string.Empty;
+                var effectiveMax = ResolveEffectiveMaxScore(schoolClass, entry.SubjectId, subjCode, maxScoreOverrides);
+                if (await UpsertSingleStudentSubjectGradeAsync(student.Id, schoolClass, term?.Id, entry.SubjectId, entry.Score.Value, entry.Remarks, normalizedPeriod, effectiveMax, scales, cancellationToken))
                 {
                     savedCount++;
                 }
@@ -642,6 +679,264 @@ public class GradeService
         return await GetClassScoreSheetAsync(request.ClassId, normalizedPeriod, cancellationToken);
     }
 
+    public async Task<ApiResponse<List<ClassSubjectScoreRuleDto>>> GetClassSubjectScoreRulesAsync(long classId, CancellationToken cancellationToken = default)
+    {
+        var schoolClass = await _context.SchoolClasses.AsNoTracking().FirstOrDefaultAsync(c => c.Id == classId, cancellationToken);
+        if (schoolClass == null)
+        {
+            return ApiResponse<List<ClassSubjectScoreRuleDto>>.Fail("NOT_FOUND", "Class not found.");
+        }
+
+        var allSubjects = await _context.Subjects.AsNoTracking().Where(s => s.IsActive).OrderBy(s => s.Code).ToListAsync(cancellationToken);
+        var byCode = allSubjects.ToDictionary(s => s.Code, s => s);
+        var byId = allSubjects.ToDictionary(s => s.Id, s => s);
+
+        var classLinks = await _context.ClassSubjects
+            .AsNoTracking()
+            .Where(cs => cs.ClassId == classId)
+            .ToDictionaryAsync(cs => cs.SubjectId, cancellationToken);
+
+        var orderedIds = new List<long>();
+        foreach (var (code, _) in MoeysTimetableBuilder.GetMoeysQuotas(schoolClass))
+        {
+            if (byCode.TryGetValue(code, out var subj) && !orderedIds.Contains(subj.Id))
+            {
+                orderedIds.Add(subj.Id);
+            }
+        }
+        foreach (var sid in classLinks.Keys)
+        {
+            if (byId.ContainsKey(sid) && !orderedIds.Contains(sid))
+            {
+                orderedIds.Add(sid);
+            }
+        }
+
+        var result = orderedIds.Select(sid =>
+        {
+            var subj = byId[sid];
+            var defaultMax = MoeysGradingRules.GetMaxScore(schoolClass, subj.Code);
+            classLinks.TryGetValue(sid, out var link);
+            var effectiveMax = link?.MaxScore is > 0 ? link.MaxScore.Value : defaultMax;
+            return new ClassSubjectScoreRuleDto
+            {
+                ClassId = classId,
+                SubjectId = subj.Id,
+                Code = subj.Code,
+                KhmerName = subj.KhmerName,
+                EnglishName = subj.EnglishName,
+                CreditHours = subj.CreditHours,
+                DefaultMoeysMaxScore = defaultMax,
+                MaxScore = effectiveMax,
+                IsCustomOverride = link?.MaxScore is > 0 && link.MaxScore.Value != defaultMax
+            };
+        }).ToList();
+
+        return ApiResponse<List<ClassSubjectScoreRuleDto>>.Ok(result);
+    }
+
+    public async Task<ApiResponse<List<ClassSubjectScoreRuleDto>>> SaveClassSubjectScoreRulesAsync(
+        long classId,
+        SaveClassSubjectScoreRulesDto request,
+        CancellationToken cancellationToken = default)
+    {
+        var schoolClass = await _context.SchoolClasses.FirstOrDefaultAsync(c => c.Id == classId, cancellationToken);
+        if (schoolClass == null)
+        {
+            return ApiResponse<List<ClassSubjectScoreRuleDto>>.Fail("NOT_FOUND", "Class not found.");
+        }
+
+        if (request.Rules.Any(r => r.MaxScore.HasValue && (r.MaxScore.Value <= 0 || r.MaxScore.Value > 1000)))
+        {
+            return ApiResponse<List<ClassSubjectScoreRuleDto>>.Fail("VALIDATION_ERROR", "ពិន្ទុអតិបរមាត្រូវតែនៅចន្លោះពី 1 ដល់ 1000។");
+        }
+
+        var subjectsById = await _context.Subjects.ToDictionaryAsync(s => s.Id, cancellationToken);
+        var existingLinks = await _context.ClassSubjects
+            .Where(cs => cs.ClassId == classId)
+            .ToDictionaryAsync(cs => cs.SubjectId, cancellationToken);
+
+        var moeysCodes = MoeysTimetableBuilder.GetMoeysQuotas(schoolClass).Select(q => q.Code).ToHashSet();
+
+        foreach (var rule in request.Rules)
+        {
+            if (!subjectsById.TryGetValue(rule.SubjectId, out var subj)) continue;
+            var defaultMax = MoeysGradingRules.GetMaxScore(schoolClass, subj.Code);
+            var isCurriculumSubject = moeysCodes.Contains(subj.Code);
+
+            if (existingLinks.TryGetValue(rule.SubjectId, out var link))
+            {
+                if (!rule.MaxScore.HasValue || (isCurriculumSubject && rule.MaxScore.Value == defaultMax))
+                {
+                    link.MaxScore = null;
+                }
+                else
+                {
+                    link.MaxScore = Math.Round(rule.MaxScore.Value, 2);
+                }
+                link.UpdatedAtUtc = DateTime.UtcNow;
+            }
+            else if (rule.MaxScore.HasValue && (!isCurriculumSubject || rule.MaxScore.Value != defaultMax))
+            {
+                _context.ClassSubjects.Add(new ClassSubject
+                {
+                    ClassId = classId,
+                    SubjectId = rule.SubjectId,
+                    MaxScore = Math.Round(rule.MaxScore.Value, 2)
+                });
+            }
+
+            // Keep existing class exams in sync with configured max score
+            var effectiveMax = rule.MaxScore.HasValue && rule.MaxScore.Value > 0 ? Math.Round(rule.MaxScore.Value, 2) : defaultMax;
+            var exams = await _context.Exams.Where(e => e.ClassId == classId && e.SubjectId == rule.SubjectId).ToListAsync(cancellationToken);
+            foreach (var ex in exams)
+            {
+                ex.MaximumScore = effectiveMax;
+            }
+        }
+
+        await _context.SaveChangesAsync(cancellationToken);
+        await _auditService.LogAsync("UpdateSubjectRules", "ClassSubject", classId.ToString(), $"Updated subject max score rules for {schoolClass.Name}.", cancellationToken);
+        return await GetClassSubjectScoreRulesAsync(classId, cancellationToken);
+    }
+
+    public async Task<ApiResponse<List<ClassSubjectScoreRuleDto>>> ResetClassSubjectScoreRulesAsync(long classId, CancellationToken cancellationToken = default)
+    {
+        var schoolClass = await _context.SchoolClasses.FirstOrDefaultAsync(c => c.Id == classId, cancellationToken);
+        if (schoolClass == null)
+        {
+            return ApiResponse<List<ClassSubjectScoreRuleDto>>.Fail("NOT_FOUND", "Class not found.");
+        }
+
+        var links = await _context.ClassSubjects.Where(cs => cs.ClassId == classId && cs.MaxScore != null).ToListAsync(cancellationToken);
+        foreach (var link in links)
+        {
+            link.MaxScore = null;
+            link.UpdatedAtUtc = DateTime.UtcNow;
+        }
+
+        var exams = await _context.Exams.Include(e => e.Subject).Where(e => e.ClassId == classId).ToListAsync(cancellationToken);
+        foreach (var ex in exams)
+        {
+            ex.MaximumScore = MoeysGradingRules.GetMaxScore(schoolClass, ex.Subject.Code);
+        }
+
+        await _context.SaveChangesAsync(cancellationToken);
+        await _auditService.LogAsync("ResetSubjectRules", "ClassSubject", classId.ToString(), $"Reset subject max scores to MoEYS defaults for {schoolClass.Name}.", cancellationToken);
+        return await GetClassSubjectScoreRulesAsync(classId, cancellationToken);
+    }
+
+    public async Task<ApiResponse<List<GradingScaleDto>>> GetGradingScalesAsync(CancellationToken cancellationToken = default)
+    {
+        var scales = (await _context.GradingScales.ToListAsync(cancellationToken))
+            .OrderByDescending(g => g.MinScore)
+            .ToList();
+        if (scales.Count == 0)
+        {
+            scales = new List<GradingScale>
+            {
+                new() { GradeLetter = "A", MinScore = 90.00m, MaxScore = 100.00m, GradePoint = 4.00m, DescriptionKhmer = "និទ្ទេស ល្អប្រសើរ (A) - ពិន្ទុចាប់ពី ៩០% ឡើងទៅ", DescriptionEnglish = "Excellent" },
+                new() { GradeLetter = "B", MinScore = 80.00m, MaxScore = 89.99m, GradePoint = 3.50m, DescriptionKhmer = "និទ្ទេស ល្អណាស់ (B) - ពិន្ទុចាប់ពី ៨០% ដល់ ៨៩%", DescriptionEnglish = "Very Good" },
+                new() { GradeLetter = "C", MinScore = 70.00m, MaxScore = 79.99m, GradePoint = 3.00m, DescriptionKhmer = "និទ្ទេស ល្អ (C) - ពិន្ទុចាប់ពី ៧០% ដល់ ៧៩%", DescriptionEnglish = "Good" },
+                new() { GradeLetter = "D", MinScore = 60.00m, MaxScore = 69.99m, GradePoint = 2.50m, DescriptionKhmer = "និទ្ទេស មធ្យម (D) - ពិន្ទុចាប់ពី ៦០% ដល់ ៦៩%", DescriptionEnglish = "Fair" },
+                new() { GradeLetter = "E", MinScore = 50.00m, MaxScore = 59.99m, GradePoint = 2.00m, DescriptionKhmer = "និទ្ទេស ខ្សោយ (E) - ពិន្ទុចាប់ពី ៥០% ដល់ ៥៩%", DescriptionEnglish = "Poor" },
+                new() { GradeLetter = "F", MinScore = 0.00m, MaxScore = 49.99m, GradePoint = 0.00m, DescriptionKhmer = "និទ្ទេស ធ្លាក់ (F) - ពិន្ទុក្រោម ៥០%", DescriptionEnglish = "Fail" }
+            };
+            _context.GradingScales.AddRange(scales);
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+
+        return ApiResponse<List<GradingScaleDto>>.Ok(scales.Select(s => new GradingScaleDto
+        {
+            Id = s.Id,
+            GradeLetter = s.GradeLetter,
+            MinScore = s.MinScore,
+            MaxScore = s.MaxScore,
+            GradePoint = s.GradePoint,
+            DescriptionKhmer = s.DescriptionKhmer,
+            DescriptionEnglish = s.DescriptionEnglish
+        }).ToList());
+    }
+
+    public async Task<ApiResponse<List<GradingScaleDto>>> UpdateGradingScalesAsync(UpdateGradingScalesDto request, CancellationToken cancellationToken = default)
+    {
+        if (request.Scales == null || request.Scales.Count == 0)
+        {
+            return ApiResponse<List<GradingScaleDto>>.Fail("VALIDATION_ERROR", "សូមបញ្ចូលកម្រិតនិទ្ទេសយ៉ាងតិច ១ (At least one grading scale row is required).");
+        }
+
+        foreach (var s in request.Scales)
+        {
+            if (string.IsNullOrWhiteSpace(s.GradeLetter) || s.MinScore < 0 || s.MaxScore > 100 || s.MinScore > s.MaxScore)
+            {
+                return ApiResponse<List<GradingScaleDto>>.Fail("VALIDATION_ERROR", $"កម្រិតនិទ្ទេស {s.GradeLetter} មិនត្រឹមត្រូវទេ (0 ≤ Min ≤ Max ≤ 100)។");
+            }
+        }
+
+        var existing = await _context.GradingScales.ToDictionaryAsync(g => g.Id, cancellationToken);
+        foreach (var item in request.Scales)
+        {
+            if (item.Id > 0 && existing.TryGetValue(item.Id, out var row))
+            {
+                row.GradeLetter = item.GradeLetter.Trim().ToUpperInvariant();
+                row.MinScore = item.MinScore;
+                row.MaxScore = item.MaxScore;
+                row.GradePoint = item.GradePoint;
+                row.DescriptionKhmer = item.DescriptionKhmer.Trim();
+                row.DescriptionEnglish = item.DescriptionEnglish.Trim();
+                row.UpdatedAtUtc = DateTime.UtcNow;
+            }
+            else
+            {
+                _context.GradingScales.Add(new GradingScale
+                {
+                    GradeLetter = item.GradeLetter.Trim().ToUpperInvariant(),
+                    MinScore = item.MinScore,
+                    MaxScore = item.MaxScore,
+                    GradePoint = item.GradePoint,
+                    DescriptionKhmer = item.DescriptionKhmer.Trim(),
+                    DescriptionEnglish = item.DescriptionEnglish.Trim()
+                });
+            }
+        }
+
+        await _context.SaveChangesAsync(cancellationToken);
+        await _auditService.LogAsync("UpdateGradingScales", "GradingScale", "All", $"Updated {request.Scales.Count} grading scale rule(s).", cancellationToken);
+        return await GetGradingScalesAsync(cancellationToken);
+    }
+
+    private async Task<Dictionary<(long ClassId, long SubjectId), decimal>> LoadClassMaxScoreOverridesAsync(CancellationToken cancellationToken)
+    {
+        var rows = await _context.ClassSubjects
+            .AsNoTracking()
+            .Where(cs => cs.MaxScore != null)
+            .ToListAsync(cancellationToken);
+        return rows
+            .Where(cs => cs.MaxScore!.Value > 0)
+            .ToDictionary(cs => (cs.ClassId, cs.SubjectId), cs => cs.MaxScore!.Value);
+    }
+
+    private async Task<List<GradingScale>> LoadGradingScalesAsync(CancellationToken cancellationToken)
+    {
+        var scales = await _context.GradingScales
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+        return scales.OrderByDescending(g => g.MinScore).ToList();
+    }
+
+    private static decimal ResolveEffectiveMaxScore(
+        SchoolClass? cls,
+        long subjectId,
+        string subjectCode,
+        IReadOnlyDictionary<(long ClassId, long SubjectId), decimal> overrides)
+    {
+        if (cls != null && overrides.TryGetValue((cls.Id, subjectId), out var customMax) && customMax > 0)
+        {
+            return customMax;
+        }
+        return MoeysGradingRules.GetMaxScore(cls, subjectCode);
+    }
+
     private async Task<bool> UpsertSingleStudentSubjectGradeAsync(
         long studentId,
         SchoolClass schoolClass,
@@ -650,13 +945,15 @@ public class GradeService
         decimal score,
         string? remarks,
         string period = "sem1",
+        decimal? resolvedMaxScore = null,
+        IReadOnlyList<GradingScale>? scales = null,
         CancellationToken cancellationToken = default)
     {
         var normalizedPeriod = NormalizePeriod(period);
         var subject = await _context.Subjects.FindAsync(new object[] { subjectId }, cancellationToken);
         if (subject == null) return false;
 
-        var officialMax = MoeysGradingRules.GetMaxScore(schoolClass, subject.Code);
+        var officialMax = resolvedMaxScore ?? MoeysGradingRules.GetMaxScore(schoolClass, subject.Code);
         var classSubjectExams = await _context.Exams
             .Where(e => e.ClassId == schoolClass.Id && e.SubjectId == subjectId)
             .ToListAsync(cancellationToken);
@@ -699,7 +996,7 @@ public class GradeService
             }
             else if (string.IsNullOrWhiteSpace(grade.Remarks) || grade.Remarks.StartsWith("និទ្ទេស "))
             {
-                grade.Remarks = $"និទ្ទេស {CalculateGradeLetter(score, officialMax)}";
+                grade.Remarks = $"និទ្ទេស {CalculateGradeLetter(score, officialMax, scales)}";
             }
             grade.GradedByUserId = _currentUserService.UserId;
             grade.UpdatedAtUtc = DateTime.UtcNow;
@@ -711,7 +1008,7 @@ public class GradeService
                 ExamId = exam.Id,
                 StudentId = studentId,
                 Score = score,
-                Remarks = remarks ?? $"និទ្ទេស {CalculateGradeLetter(score, officialMax)}",
+                Remarks = remarks ?? $"និទ្ទេស {CalculateGradeLetter(score, officialMax, scales)}",
                 GradedByUserId = _currentUserService.UserId
             });
         }
@@ -719,10 +1016,21 @@ public class GradeService
         return true;
     }
 
-    public static string CalculateGradeLetter(decimal score, decimal maxScore)
+    public static string CalculateGradeLetter(decimal score, decimal maxScore, IReadOnlyList<GradingScale>? scales = null)
     {
         if (maxScore <= 0) return "F";
-        var percentage = (score / maxScore) * 100m;
+        var percentage = Math.Round((score / maxScore) * 100m, 2);
+        if (scales != null && scales.Count > 0)
+        {
+            foreach (var scale in scales)
+            {
+                if (percentage >= scale.MinScore)
+                {
+                    return scale.GradeLetter;
+                }
+            }
+            return scales[^1].GradeLetter;
+        }
         return percentage switch
         {
             >= 90 => "A",

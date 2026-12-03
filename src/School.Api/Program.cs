@@ -293,29 +293,34 @@ using (var scope = app.Services.CreateScope())
                 CREATE UNIQUE INDEX IF NOT EXISTS ""IX_StudentSubjectEnrollments_StudentId_SubjectId"" ON ""StudentSubjectEnrollments"" (""StudentId"", ""SubjectId"");
             ");
 
-            // Idempotently add PhotoUrl column to Teachers table for existing persisted SQLite DBs
+            // Idempotently add new columns for existing persisted SQLite DBs
             var conn = context.Database.GetDbConnection();
             var shouldClose = conn.State != System.Data.ConnectionState.Open;
             if (shouldClose) await conn.OpenAsync();
             try
             {
-                using var cmd = conn.CreateCommand();
-                cmd.CommandText = @"PRAGMA table_info(""Teachers"");";
-                var hasPhotoCol = false;
-                using (var reader = await cmd.ExecuteReaderAsync())
+                async Task<bool> HasSqliteColumnAsync(string tableName, string columnName)
                 {
+                    using var cmd = conn.CreateCommand();
+                    cmd.CommandText = $@"PRAGMA table_info(""{tableName}"");";
+                    using var reader = await cmd.ExecuteReaderAsync();
                     while (await reader.ReadAsync())
                     {
-                        if (string.Equals(reader["name"]?.ToString(), "PhotoUrl", StringComparison.OrdinalIgnoreCase))
+                        if (string.Equals(reader["name"]?.ToString(), columnName, StringComparison.OrdinalIgnoreCase))
                         {
-                            hasPhotoCol = true;
-                            break;
+                            return true;
                         }
                     }
+                    return false;
                 }
-                if (!hasPhotoCol)
+
+                if (!await HasSqliteColumnAsync("Teachers", "PhotoUrl"))
                 {
                     await context.Database.ExecuteSqlRawAsync(@"ALTER TABLE ""Teachers"" ADD COLUMN ""PhotoUrl"" TEXT NULL;");
+                }
+                if (!await HasSqliteColumnAsync("ClassSubjects", "MaxScore"))
+                {
+                    await context.Database.ExecuteSqlRawAsync(@"ALTER TABLE ""ClassSubjects"" ADD COLUMN ""MaxScore"" TEXT NULL;");
                 }
             }
             finally

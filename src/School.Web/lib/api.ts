@@ -22,6 +22,8 @@ import {
   BulkStudentImportResult,
   PasswordResetNotification,
   ResetTeacherPasswordResult,
+  ClassSubjectScoreRule,
+  GradingScaleRule,
   User,
   UserRole
 } from './types';
@@ -861,6 +863,22 @@ export const api = {
     });
   },
 
+  async updateSubject(
+    id: number,
+    data: { code: string; khmerName: string; englishName?: string; creditHours: number; isActive?: boolean }
+  ): Promise<ApiResult<Subject>> {
+    return apiFetch<Subject>(`/academics/subjects/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify({ ...data, isActive: data.isActive ?? true })
+    });
+  },
+
+  async deleteSubject(id: number): Promise<ApiResult<boolean>> {
+    return apiFetch<boolean>(`/academics/subjects/${id}`, {
+      method: 'DELETE'
+    });
+  },
+
   async getTimetable(classId: number): Promise<ApiResult<TimetableSlot[]>> {
     return apiFetch<TimetableSlot[]>(`/academics/classes/${classId}/timetable`);
   },
@@ -1000,6 +1018,43 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(data)
     });
+  },
+
+  async getClassSubjectRules(classId: number): Promise<ApiResult<ClassSubjectScoreRule[]>> {
+    return apiFetch<ClassSubjectScoreRule[]>(`/grades/classes/${classId}/subject-rules`);
+  },
+
+  async saveClassSubjectRules(
+    classId: number,
+    rules: { subjectId: number; maxScore: number | null }[]
+  ): Promise<ApiResult<ClassSubjectScoreRule[]>> {
+    const res = await apiFetch<ClassSubjectScoreRule[]>(`/grades/classes/${classId}/subject-rules`, {
+      method: 'PUT',
+      body: JSON.stringify({ rules })
+    });
+    invalidateRelatedCaches('/grades');
+    return res;
+  },
+
+  async resetClassSubjectRules(classId: number): Promise<ApiResult<ClassSubjectScoreRule[]>> {
+    const res = await apiFetch<ClassSubjectScoreRule[]>(`/grades/classes/${classId}/subject-rules`, {
+      method: 'DELETE'
+    });
+    invalidateRelatedCaches('/grades');
+    return res;
+  },
+
+  async getGradingScales(): Promise<ApiResult<GradingScaleRule[]>> {
+    return apiFetch<GradingScaleRule[]>('/grades/scales');
+  },
+
+  async updateGradingScales(scales: GradingScaleRule[]): Promise<ApiResult<GradingScaleRule[]>> {
+    const res = await apiFetch<GradingScaleRule[]>('/grades/scales', {
+      method: 'PUT',
+      body: JSON.stringify({ scales })
+    });
+    invalidateRelatedCaches('/grades');
+    return res;
   },
 
   // --- Finance & State Operational Grants ---

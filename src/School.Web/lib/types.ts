@@ -370,6 +370,28 @@ export interface PasswordResetNotification {
   isRead: boolean;
 }
 
+export interface ClassSubjectScoreRule {
+  classId: number;
+  subjectId: number;
+  code: string;
+  khmerName: string;
+  englishName?: string;
+  creditHours: number;
+  defaultMoeysMaxScore: number;
+  maxScore: number;
+  isCustomOverride: boolean;
+}
+
+export interface GradingScaleRule {
+  id: number;
+  gradeLetter: string;
+  minScore: number;
+  maxScore: number;
+  gradePoint: number;
+  descriptionKhmer: string;
+  descriptionEnglish: string;
+}
+
 export interface ResetTeacherPasswordResult {
   teacherId: number;
   khmerName: string;

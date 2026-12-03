@@ -86,6 +86,24 @@ public class AcademicsController : ControllerBase
         return Ok(result);
     }
 
+    [HttpPut("subjects/{id:long}")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal")]
+    public async Task<ActionResult<ApiResponse<SubjectDto>>> UpdateSubject(long id, [FromBody] CreateSubjectDto request, CancellationToken cancellationToken)
+    {
+        var result = await _academicService.UpdateSubjectAsync(id, request, cancellationToken);
+        if (!result.Success) return result.Error?.Code == "NOT_FOUND" ? NotFound(result) : BadRequest(result);
+        return Ok(result);
+    }
+
+    [HttpDelete("subjects/{id:long}")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin")]
+    public async Task<ActionResult<ApiResponse<bool>>> DeleteSubject(long id, CancellationToken cancellationToken)
+    {
+        var result = await _academicService.DeleteSubjectAsync(id, cancellationToken);
+        if (!result.Success) return result.Error?.Code == "NOT_FOUND" ? NotFound(result) : BadRequest(result);
+        return Ok(result);
+    }
+
     [HttpPost("enrollments")]
     [Authorize(Roles = "SuperAdmin,SchoolAdmin,Registrar")]
     public async Task<ActionResult<ApiResponse<EnrollmentDto>>> EnrollStudent([FromBody] CreateEnrollmentDto request, CancellationToken cancellationToken)

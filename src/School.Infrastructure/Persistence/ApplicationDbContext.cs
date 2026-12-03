@@ -130,6 +130,12 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
             entity.HasIndex(s => s.Code).IsUnique();
         });
 
+        modelBuilder.Entity<ClassSubject>(entity =>
+        {
+            entity.HasIndex(cs => new { cs.ClassId, cs.SubjectId }).IsUnique();
+            entity.Property(cs => cs.MaxScore).HasPrecision(7, 2);
+        });
+
         modelBuilder.Entity<Enrollment>(entity =>
         {
             entity.HasIndex(e => new { e.StudentId, e.ClassId }).IsUnique();
