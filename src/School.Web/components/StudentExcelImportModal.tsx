@@ -23,9 +23,15 @@ interface StudentExcelImportModalProps {
   onImported: (summary: string) => void;
 }
 
+interface SheetMergeRange {
+  s: { r: number; c: number };
+  e: { r: number; c: number };
+}
+
 interface ParsedSheetGrid {
   name: string;
   grid: unknown[][];
+  merges: SheetMergeRange[];
 }
 
 type FieldMappingKey =
@@ -81,8 +87,11 @@ const EMPTY_COLUMN_MAP: ColumnMap = {
 
 const HEADER_SCORE_KEYWORDS = [
   'khmername',
+  'studentnamekhmer',
   'englishname',
   'admission',
+  'cardnumber',
+  'cardno',
   'គោត្តនាម',
   'ឈ្មោះ',
   'នាម',
@@ -109,7 +118,7 @@ function normalizeText(value: unknown): string {
 function normalizeHeaderKey(header: string): string {
   return header
     .toLowerCase()
-    .replace(/[\s_*()\-:/\\]+/g, '')
+    .replace(/[\s_*()\-:/\\.,]+/g, '')
     .trim();
 }
 
@@ -160,41 +169,67 @@ function parseExcelDate(raw: unknown): string | null {
   return null;
 }
 
-function detectHeaderRowIndex(grid: unknown[][]): number {
+function detectHeaderRowRange(
+  grid: unknown[][],
+  merges: SheetMergeRange[] = [],
+  overrideHeaderRowIdx?: number
+): { headerRowIdx: number; startRowIdx: number } {
   const maxScan = Math.min(25, grid.length);
-  let bestIdx = 0;
-  let bestScore = -1;
+  let bestIdx = overrideHeaderRowIdx ?? -1;
 
-  for (let r = 0; r < maxScan; r++) {
-    const row = grid[r] || [];
-    const nonEmptyCount = row.filter((c) => normalizeText(c).length > 0).length;
-    if (nonEmptyCount < 2) continue;
+  if (bestIdx < 0) {
+    let bestScore = -1;
+    for (let r = 0; r < maxScan; r++) {
+      const row = grid[r] || [];
+      const nonEmptyCount = row.filter((c) => normalizeText(c).length > 0).length;
+      if (nonEmptyCount < 2) continue;
 
-    let keywordHits = 0;
-    for (const cell of row) {
-      const normalized = normalizeHeaderKey(normalizeText(cell));
-      if (!normalized) continue;
-      if (HEADER_SCORE_KEYWORDS.some((kw) => normalized.includes(kw))) {
-        keywordHits++;
+      let keywordHits = 0;
+      for (const cell of row) {
+        const normalized = normalizeHeaderKey(normalizeText(cell));
+        if (!normalized) continue;
+        if (HEADER_SCORE_KEYWORDS.some((kw) => normalized.includes(kw)) || normalized === 'no' || normalized === 'លរ') {
+          keywordHits++;
+        }
+      }
+
+      const score = keywordHits * 15 + (keywordHits > 0 ? nonEmptyCount : 0);
+      if (score > bestScore && keywordHits > 0) {
+        bestScore = score;
+        bestIdx = r;
       }
     }
+  } else {
+    bestIdx = Math.max(0, Math.min(Math.max(0, grid.length - 1), bestIdx));
+  }
 
-    const score = keywordHits * 10 + (keywordHits > 0 ? nonEmptyCount : 0);
-    if (score > bestScore && keywordHits > 0) {
-      bestScore = score;
-      bestIdx = r;
+  if (bestIdx < 0) {
+    bestIdx = 0;
+    // Fallback to first row that has at least 2 non-empty columns (skipping single-cell report titles)
+    for (let r = 0; r < maxScan; r++) {
+      const nonEmptyCount = (grid[r] || []).filter((c) => normalizeText(c).length > 0).length;
+      if (nonEmptyCount >= 2) {
+        bestIdx = r;
+        break;
+      }
     }
   }
 
-  if (bestScore > 0) return bestIdx;
-
-  // Fallback to first row that has at least 2 non-empty columns (skipping single-cell report titles)
-  for (let r = 0; r < maxScan; r++) {
-    const nonEmptyCount = (grid[r] || []).filter((c) => normalizeText(c).length > 0).length;
-    if (nonEmptyCount >= 2) return r;
+  // If header cells are merged vertically (e.g. Row 7 merged down to Row 9), start reading after merged rows
+  let maxMergedBottom = bestIdx;
+  for (const m of merges) {
+    if (m.s.r <= bestIdx && m.e.r >= bestIdx && m.e.r - m.s.r <= 6) {
+      const headerCellText = normalizeText(grid[m.s.r]?.[m.s.c]);
+      if (headerCellText) {
+        maxMergedBottom = Math.max(maxMergedBottom, m.e.r);
+      }
+    }
   }
 
-  return 0;
+  return {
+    headerRowIdx: bestIdx,
+    startRowIdx: Math.min(Math.max(0, grid.length - 1), maxMergedBottom + 1)
+  };
 }
 
 function matchColumnIndex(
@@ -242,14 +277,13 @@ function detectColumnMapping(headerCells: unknown[]): ColumnMap {
     ['ឈ្មោះអាណាព្យាបាល', 'អាណាព្យាបាល', 'guardianname', 'guardian', 'parent'],
     used
   );
-  const englishName = matchColumnIndex(
-    headerCells,
-    ['englishname', 'ឈ្មោះឡាតាំង', 'ឈ្មោះអង់គ្លេស', 'ឡាតាំង', 'latinname'],
-    used
-  );
   const khmerName = matchColumnIndex(
     headerCells,
     [
+      'studentnamekhmer',
+      'khmerfullname',
+      'fullnamekhmer',
+      'namekhmer',
       'khmername',
       'គោត្តនាមនិងនាមkhmername',
       'គោត្តនាមនិងនាម',
@@ -277,9 +311,40 @@ function detectColumnMapping(headerCells: unknown[]): ColumnMap {
   const khmerNameExtra = isSplitFirstName
     ? matchColumnIndex(headerCells, ['នាមខ្លួន', 'នាម', 'lastname', 'givenname', 'firstname'], used)
     : null;
+  const englishName = matchColumnIndex(
+    headerCells,
+    [
+      'englishname',
+      'studentnameenglish',
+      'englishfullname',
+      'fullnameenglish',
+      'nameenglish',
+      'ឈ្មោះឡាតាំង',
+      'ឈ្មោះអង់គ្លេស',
+      'ឡាតាំង',
+      'latinname',
+      'studentname',
+      'fullname',
+      'name'
+    ],
+    used
+  );
   const admissionNumber = matchColumnIndex(
     headerCells,
-    ['admissionnumber', 'admissionno', 'អត្តលេខសិស្ស', 'អត្តលេខ', 'studentid', 'studentcode', 'code', 'id'],
+    [
+      'admissionnumber',
+      'admissionno',
+      'អត្តលេខសិស្ស',
+      'អត្តលេខ',
+      'cardnumber',
+      'cardno',
+      'studentid',
+      'studentcode',
+      'studentno',
+      'rollno',
+      'code',
+      'id'
+    ],
     used
   );
   const gender = matchColumnIndex(headerCells, ['ភេទ', 'gender', 'sex'], used);
@@ -403,6 +468,7 @@ export default function StudentExcelImportModal({
       colIdx !== null && colIdx >= 0 && colIdx < row.length ? row[colIdx] : '';
 
     const removedSet = new Set(removedRowNums);
+    const mappedCols = Object.values(columnMap).filter((v): v is number => v !== null);
     const fallbackClass = classes.find((c) => c.id === effectiveDefaultClassId) || classes[0];
     const previews: ParsedStudentPreview[] = [];
 
@@ -411,8 +477,11 @@ export default function StudentExcelImportModal({
       if (removedSet.has(excelRowNum)) continue;
 
       const row = grid[r] || [];
-      const rowHasAnyContent = row.some((c) => normalizeText(c).length > 0);
-      if (!rowHasAnyContent) continue;
+      const rowHasContent =
+        mappedCols.length > 0
+          ? mappedCols.some((cIdx) => normalizeText(readCell(row, cIdx)).length > 0)
+          : row.some((c) => normalizeText(c).length > 0);
+      if (!rowHasContent) continue;
 
       const primaryName = normalizeText(readCell(row, columnMap.khmerName));
       const extraName = normalizeText(readCell(row, columnMap.khmerNameExtra));
@@ -458,16 +527,16 @@ export default function StudentExcelImportModal({
   if (!isOpen) return null;
 
   const applySheetAutoDetection = (sheet: ParsedSheetGrid, overrideHeaderRow?: number) => {
-    const hIdx =
-      overrideHeaderRow !== undefined
-        ? Math.max(0, Math.min(sheet.grid.length - 1, overrideHeaderRow - 1))
-        : detectHeaderRowIndex(sheet.grid);
-    const hRow = hIdx + 1;
-    setHeaderRow(hRow);
-    setStartRow(Math.min(sheet.grid.length, hRow + 1));
+    const { headerRowIdx, startRowIdx } = detectHeaderRowRange(
+      sheet.grid,
+      sheet.merges,
+      overrideHeaderRow !== undefined ? overrideHeaderRow - 1 : undefined
+    );
+    setHeaderRow(headerRowIdx + 1);
+    setStartRow(startRowIdx + 1);
     setEndRowInput('');
     setRemovedRowNums([]);
-    setColumnMap(detectColumnMapping(sheet.grid[hIdx] || []));
+    setColumnMap(detectColumnMapping(sheet.grid[headerRowIdx] || []));
   };
 
   const resetUpload = () => {
@@ -541,13 +610,17 @@ export default function StudentExcelImportModal({
       const buffer = await file.arrayBuffer();
       const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
       const parsedSheets: ParsedSheetGrid[] = workbook.SheetNames
-        .map((name) => ({
-          name,
-          grid: XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[name], {
-            header: 1,
-            defval: ''
-          })
-        }))
+        .map((name) => {
+          const sheetObj = workbook.Sheets[name];
+          return {
+            name,
+            grid: XLSX.utils.sheet_to_json<unknown[]>(sheetObj, {
+              header: 1,
+              defval: ''
+            }),
+            merges: (sheetObj['!merges'] as SheetMergeRange[] | undefined) || []
+          };
+        })
         .filter((s) => s.grid.length > 0);
 
       if (parsedSheets.length === 0) {
