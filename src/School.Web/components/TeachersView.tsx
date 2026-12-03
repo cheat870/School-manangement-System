@@ -5,12 +5,14 @@ import { useLanguage } from '@/context/LanguageContext';
 import { api } from '@/lib/api';
 import { Teacher, PasswordResetNotification, ResetTeacherPasswordResult } from '@/lib/types';
 import { compressImageToDataUrl } from '@/lib/imageUtils';
-import { Clock, Plus, X, Trash2, Edit2, CheckCircle2, AlertCircle, GraduationCap, Camera, Upload, KeyRound, Copy, Check } from 'lucide-react';
+import { Clock, Plus, X, Trash2, Edit2, CheckCircle2, AlertCircle, GraduationCap, Camera, Upload, KeyRound, Copy, Check, Eye, Search } from 'lucide-react';
 
 export default function TeachersView() {
   const { t, locale } = useLanguage();
   const [teachers, setTeachers] = useState<Teacher[]>([]);
+  const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [viewingTeacher, setViewingTeacher] = useState<Teacher | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingTeacher, setEditingTeacher] = useState<Teacher | null>(null);
   const [saving, setSaving] = useState(false);
@@ -159,6 +161,7 @@ export default function TeachersView() {
       const res = await api.uploadTeacherPhoto(teacher.id, dataUrl);
       if (res.success && res.data) {
         setTeachers((prev) => prev.map((t) => (t.id === teacher.id ? res.data! : t)));
+        setViewingTeacher((prev) => (prev?.id === teacher.id ? res.data! : prev));
         setFeedback({
           type: 'success',
           text:
@@ -200,8 +203,14 @@ export default function TeachersView() {
   };
 
   const handleDeleteTeacher = async (teacher: Teacher) => {
+    const confirmMsg = locale === 'km'
+      ? `តើអ្នកពិតជាចង់លុបឈ្មោះ ${teacher.khmerName} (${teacher.employeeNumber}) ចេញពីបញ្ជីមែនទេ?`
+      : `Remove ${teacher.englishName || teacher.khmerName} (${teacher.employeeNumber})?`;
+    if (!window.confirm(confirmMsg)) return;
+
     const res = await api.deleteTeacher(teacher.id);
     if (res.success) {
+      if (viewingTeacher?.id === teacher.id) setViewingTeacher(null);
       await loadTeachers();
       showNotice('success', locale === 'km' ? `បានលុបឈ្មោះ ${teacher.khmerName} ចេញពីបញ្ជីសកម្ម` : `Removed ${teacher.englishName || teacher.khmerName}`);
     } else {
@@ -209,24 +218,51 @@ export default function TeachersView() {
     }
   };
 
+  const filteredTeachers = teachers.filter((teacher) => {
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      teacher.khmerName.toLowerCase().includes(q) ||
+      (teacher.englishName || '').toLowerCase().includes(q) ||
+      teacher.employeeNumber.toLowerCase().includes(q) ||
+      (teacher.email || '').toLowerCase().includes(q) ||
+      (teacher.department || '').toLowerCase().includes(q) ||
+      (teacher.specialization || '').toLowerCase().includes(q)
+    );
+  });
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* Header Bar */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold text-slate-900">{t.teacherDirectory}</h2>
           <p className="text-xs text-slate-500">
-            {locale === 'km' ? 'បញ្ជីឈ្មោះលោកគ្រូ-អ្នកគ្រូ និងបន្ទុកម៉ោងបង្រៀន (ផ្ទុកក្នុង Database)' : 'Teachers directory and workload distribution (Database synced)'}
+            {locale === 'km'
+              ? `បញ្ជីឈ្មោះលោកគ្រូ-អ្នកគ្រូ (${teachers.length} នាក់) • ចុចលើជួរណាមួយដើម្បីមើលព័ត៌មានពេញ`
+              : `Teachers directory (${teachers.length}) • Click any row to view full profile`}
           </p>
         </div>
 
-        <button
-          onClick={openAddModal}
-          className="flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-600/20 hover:bg-blue-700 transition-all active:scale-95"
-        >
-          <Plus className="h-4 w-4" />
-          <span>{t.addTeacher}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={locale === 'km' ? 'ស្វែងរកឈ្មោះ កូដ ឬមុខវិជ្ជា...' : 'Search teacher...'}
+              className="w-56 sm:w-64 rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs text-slate-800 placeholder-slate-400 shadow-xs focus:border-blue-500 focus:outline-none"
+            />
+          </div>
+          <button
+            onClick={openAddModal}
+            className="flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs sm:text-sm font-semibold text-white shadow-md shadow-blue-600/20 hover:bg-blue-700 transition-all active:scale-95"
+          >
+            <Plus className="h-4 w-4" />
+            <span>{t.addTeacher}</span>
+          </button>
+        </div>
       </div>
 
       {feedback && (
@@ -290,50 +326,182 @@ export default function TeachersView() {
         </div>
       )}
 
-      {/* Teacher Cards Grid */}
+      {/* Compact Clickable Teacher Rows Table */}
       {loading ? (
         <div className="py-12 text-center text-sm text-slate-400">Loading teachers from database...</div>
-      ) : teachers.length === 0 ? (
+      ) : filteredTeachers.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 mb-3">
             <GraduationCap className="h-7 w-7" />
           </div>
           <h3 className="text-base font-bold text-slate-800">
-            {locale === 'km' ? 'មិនទាន់មានគ្រូបង្រៀននៅក្នុងប្រព័ន្ធនៅឡើយទេ' : 'No Teachers in the System'}
+            {teachers.length === 0
+              ? (locale === 'km' ? 'មិនទាន់មានគ្រូបង្រៀននៅក្នុងប្រព័ន្ធនៅឡើយទេ' : 'No Teachers in the System')
+              : (locale === 'km' ? 'រកមិនឃើញគ្រូបង្រៀនត្រូវតាមពាក្យស្វែងរកទេ' : 'No matching teachers')}
           </h3>
-          <p className="mt-1 text-xs text-slate-500 max-w-sm mx-auto">
-            {locale === 'km'
-              ? 'ទិន្នន័យគំរូត្រូវបានសម្អាតអស់ហើយ។ សូមចុចប៊ូតុងខាងក្រោមដើម្បីចាប់ផ្តើមបញ្ចូលគ្រូបង្រៀន។'
-              : 'All sample records are cleared. Click the button below to add your first teacher.'}
-          </p>
-          <button
-            onClick={openAddModal}
-            className="mt-4 inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-bold text-white shadow-md hover:bg-blue-700 transition-all"
-          >
-            <Plus className="h-4 w-4" />
-            <span>{t.addTeacher}</span>
-          </button>
+          {teachers.length === 0 && (
+            <>
+              <p className="mt-1 text-xs text-slate-500 max-w-sm mx-auto">
+                {locale === 'km'
+                  ? 'ទិន្នន័យគំរូត្រូវបានសម្អាតអស់ហើយ។ សូមចុចប៊ូតុងខាងក្រោមដើម្បីចាប់ផ្តើមបញ្ចូលគ្រូបង្រៀន។'
+                  : 'All sample records are cleared. Click the button below to add your first teacher.'}
+              </p>
+              <button
+                onClick={openAddModal}
+                className="mt-4 inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-bold text-white shadow-md hover:bg-blue-700 transition-all"
+              >
+                <Plus className="h-4 w-4" />
+                <span>{t.addTeacher}</span>
+              </button>
+            </>
+          )}
         </div>
       ) : (
-      <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-        {teachers.map((teacher) => (
+        <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-900 text-white font-bold">
+                <tr>
+                  <th className="py-2.5 px-3">អត្តលេខ</th>
+                  <th className="py-2.5 px-3">លោកគ្រូ / អ្នកគ្រូ</th>
+                  <th className="py-2.5 px-3 hidden md:table-cell">មុខវិជ្ជាឯកទេស</th>
+                  <th className="py-2.5 px-3 hidden lg:table-cell">Gmail Login</th>
+                  <th className="py-2.5 px-3 text-center">ម៉ោង/សប្តាហ៍</th>
+                  <th className="py-2.5 px-3 text-center hidden sm:table-cell">ស្ថានភាព</th>
+                  <th className="py-2.5 px-3 text-right">សកម្មភាព</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredTeachers.map((teacher) => {
+                  const stdHours = teacher.standardWorkloadHours || 18;
+                  const isOverload = teacher.activeWorkloadHours > stdHours;
+                  return (
+                    <tr
+                      key={teacher.id}
+                      onClick={() => setViewingTeacher(teacher)}
+                      className="cursor-pointer hover:bg-blue-50/50 transition-colors"
+                    >
+                      <td className="py-2 px-3 font-mono font-bold text-blue-700 whitespace-nowrap">
+                        {teacher.employeeNumber}
+                      </td>
+                      <td className="py-2 px-3">
+                        <div className="flex items-center gap-2.5">
+                          {teacher.photoUrl ? (
+                            /* eslint-disable-next-line @next/next/no-img-element */
+                            <img
+                              src={teacher.photoUrl}
+                              alt={teacher.khmerName}
+                              className="h-9 w-9 rounded-xl object-cover border border-slate-200 shrink-0"
+                            />
+                          ) : (
+                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-tr from-indigo-600 to-blue-500 text-white font-bold text-sm">
+                              {teacher.khmerName.charAt(0)}
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="font-bold text-slate-900 truncate">{teacher.khmerName}</div>
+                            <div className="text-[11px] text-slate-400 truncate">
+                              {teacher.englishName || '—'}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-2 px-3 hidden md:table-cell">
+                        <div className="font-semibold text-slate-700 truncate max-w-[220px]">
+                          {teacher.specialization || teacher.department || '—'}
+                        </div>
+                      </td>
+                      <td className="py-2 px-3 hidden lg:table-cell">
+                        <span className="font-mono text-[11px] text-blue-700 bg-blue-50 border border-blue-200/60 px-2 py-0.5 rounded-md">
+                          {teacher.email || '—'}
+                        </span>
+                      </td>
+                      <td className="py-2 px-3 text-center whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-bold ${
+                            isOverload
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-blue-50 text-blue-700'
+                          }`}
+                        >
+                          <Clock className="h-3 w-3" />
+                          {teacher.activeWorkloadHours} / {stdHours}
+                        </span>
+                      </td>
+                      <td className="py-2 px-3 text-center hidden sm:table-cell">
+                        <span className="inline-flex items-center rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                          {teacher.status}
+                        </span>
+                      </td>
+                      <td className="py-2 px-3 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setViewingTeacher(teacher)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                            title={locale === 'km' ? 'មើលលម្អិត' : 'View Details'}
+                          >
+                            <Eye className="h-3.5 w-3.5 text-blue-600" />
+                            <span>{locale === 'km' ? 'មើល' : 'View'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openResetPasswordModal(teacher)}
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-amber-50 hover:text-amber-600"
+                            title={locale === 'km' ? 'Reset ពាក្យសម្ងាត់គ្រូ' : 'Reset Password'}
+                          >
+                            <KeyRound className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(teacher)}
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-blue-50 hover:text-blue-600"
+                            title={locale === 'km' ? 'កែប្រែ' : 'Edit'}
+                          >
+                            <Edit2 className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteTeacher(teacher)}
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                            title={locale === 'km' ? 'លុប' : 'Delete'}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* FULL TEACHER DETAIL MODAL (Opens on row click) */}
+      {viewingTeacher && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm overflow-y-auto"
+          onClick={() => setViewingTeacher(null)}
+        >
           <div
-            key={teacher.id}
-            className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm hover:shadow-md transition-shadow"
+            className="relative w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl border border-slate-200 my-6"
+            onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between">
+            <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-100">
               <div className="flex items-center gap-4">
                 <div className="relative group shrink-0">
-                  {teacher.photoUrl ? (
+                  {viewingTeacher.photoUrl ? (
                     /* eslint-disable-next-line @next/next/no-img-element */
                     <img
-                      src={teacher.photoUrl}
-                      alt={teacher.khmerName}
-                      className="h-14 w-14 rounded-2xl object-cover border border-slate-200 shadow-md"
+                      src={viewingTeacher.photoUrl}
+                      alt={viewingTeacher.khmerName}
+                      className="h-16 w-16 rounded-2xl object-cover border border-slate-200 shadow-md"
                     />
                   ) : (
-                    <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-tr from-indigo-600 to-blue-500 text-white font-bold text-xl shadow-md shadow-indigo-500/20">
-                      {teacher.khmerName.charAt(0)}
+                    <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-tr from-indigo-600 to-blue-500 text-white font-bold text-2xl shadow-md">
+                      {viewingTeacher.khmerName.charAt(0)}
                     </div>
                   )}
                   <label
@@ -345,102 +513,139 @@ export default function TeachersView() {
                       type="file"
                       accept="image/*"
                       className="hidden"
-                      onChange={(e) => handleQuickPhotoUpload(teacher, e)}
+                      onChange={(e) => handleQuickPhotoUpload(viewingTeacher, e)}
                     />
                   </label>
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">{teacher.khmerName}</h3>
-                  <p className="text-xs text-slate-500 font-medium">{teacher.englishName || '—'}</p>
-                  <span className="mt-1 inline-block font-mono text-xs font-semibold text-blue-600">
-                    {teacher.employeeNumber}
-                  </span>
+                  <h3 className="text-lg font-black text-slate-900">{viewingTeacher.khmerName}</h3>
+                  <p className="text-xs text-slate-500 font-medium">{viewingTeacher.englishName || '—'}</p>
+                  <div className="mt-1 flex items-center gap-2">
+                    <span className="font-mono text-xs font-bold text-blue-600">
+                      {viewingTeacher.employeeNumber}
+                    </span>
+                    <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                      {viewingTeacher.status}
+                    </span>
+                  </div>
                 </div>
               </div>
-
-              <div className="flex items-center gap-2">
-                <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
-                  {teacher.status}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => openResetPasswordModal(teacher)}
-                  className="rounded-lg p-1.5 text-slate-400 hover:bg-amber-50 hover:text-amber-600"
-                  title={locale === 'km' ? 'Reset ពាក្យសម្ងាត់គ្រូ' : 'Reset Password'}
-                >
-                  <KeyRound className="h-4 w-4" />
-                </button>
-                <button
-                  onClick={() => openEditModal(teacher)}
-                  className="rounded-lg p-1.5 text-slate-400 hover:bg-blue-50 hover:text-blue-600"
-                  title="Edit"
-                >
-                  <Edit2 className="h-4 w-4" />
-                </button>
-                <button
-                  onClick={() => handleDeleteTeacher(teacher)}
-                  className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
-                  title="Delete"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setViewingTeacher(null)}
+                className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              >
+                <X className="h-5 w-5" />
+              </button>
             </div>
 
-            <div className="mt-5 space-y-2 border-t border-slate-100 pt-4 text-xs text-slate-600">
-              <div className="flex items-center justify-between">
+            <div className="mt-4 space-y-2.5 text-xs text-slate-600">
+              <div className="flex items-center justify-between py-1 border-b border-slate-100">
                 <span className="text-slate-400 font-medium">Gmail Login:</span>
-                <span className="font-mono font-bold text-blue-700 bg-blue-50 border border-blue-200/60 px-2 py-0.5 rounded-md text-[11px]">
-                  {teacher.email || '—'}
+                <span className="font-mono font-bold text-blue-700 bg-blue-50 border border-blue-200/60 px-2.5 py-0.5 rounded-md">
+                  {viewingTeacher.email || '—'}
                 </span>
               </div>
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between py-1 border-b border-slate-100">
                 <span className="text-slate-400 font-medium">{t.department}:</span>
-                <span className="font-semibold text-slate-800">{teacher.department || '—'}</span>
+                <span className="font-semibold text-slate-800">{viewingTeacher.department || '—'}</span>
               </div>
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between py-1 border-b border-slate-100">
+                <span className="text-slate-400 font-medium">{t.specialization}:</span>
+                <span className="font-semibold text-slate-800">{viewingTeacher.specialization || '—'}</span>
+              </div>
+              <div className="flex items-center justify-between py-1 border-b border-slate-100">
                 <span className="text-slate-400 font-medium">{t.phone}:</span>
-                <span className="font-mono font-semibold text-slate-700">{teacher.phone || '—'}</span>
+                <span className="font-mono font-semibold text-slate-700">{viewingTeacher.phone || '—'}</span>
               </div>
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between py-1 border-b border-slate-100">
                 <span className="text-slate-400 font-medium">{t.workloadHours}:</span>
                 <div className="flex items-center gap-1.5">
-                  <span className={`inline-flex items-center gap-1 font-bold ${
-                    teacher.activeWorkloadHours > (teacher.standardWorkloadHours || 18)
-                      ? 'text-amber-600'
-                      : 'text-blue-600'
-                  }`}>
-                    <Clock className="h-3.5 w-3.5" /> {teacher.activeWorkloadHours} / {teacher.standardWorkloadHours || 18}{' '}
+                  <span
+                    className={`inline-flex items-center gap-1 font-bold ${
+                      viewingTeacher.activeWorkloadHours > (viewingTeacher.standardWorkloadHours || 18)
+                        ? 'text-amber-600'
+                        : 'text-blue-600'
+                    }`}
+                  >
+                    <Clock className="h-3.5 w-3.5" /> {viewingTeacher.activeWorkloadHours} /{' '}
+                    {viewingTeacher.standardWorkloadHours || 18}{' '}
                     {locale === 'km' ? 'ម៉ោង/សប្តាហ៍' : 'h / week'}
                   </span>
-                  {teacher.activeWorkloadHours > (teacher.standardWorkloadHours || 18) && (
+                  {viewingTeacher.activeWorkloadHours > (viewingTeacher.standardWorkloadHours || 18) && (
                     <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
-                      +{teacher.activeWorkloadHours - (teacher.standardWorkloadHours || 18)}h
+                      +{viewingTeacher.activeWorkloadHours - (viewingTeacher.standardWorkloadHours || 18)}h
                     </span>
                   )}
                 </div>
               </div>
             </div>
 
-            {/* Assigned Classes Tags */}
             <div className="mt-4 pt-3 border-t border-slate-100">
-              <span className="text-xs font-semibold text-slate-500 block mb-2">{t.classesAndSections}:</span>
+              <span className="text-xs font-bold text-slate-600 block mb-2">{t.classesAndSections}:</span>
               <div className="flex flex-wrap gap-1.5">
-                {teacher.assignedClasses.length > 0 ? teacher.assignedClasses.map((cls, idx) => (
-                  <span
-                    key={idx}
-                    className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700"
-                  >
-                    {cls}
+                {viewingTeacher.assignedClasses.length > 0 ? (
+                  viewingTeacher.assignedClasses.map((cls, idx) => (
+                    <span
+                      key={idx}
+                      className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700"
+                    >
+                      {cls}
+                    </span>
+                  ))
+                ) : (
+                  <span className="text-xs text-slate-400">
+                    {viewingTeacher.specialization || 'General Teaching'}
                   </span>
-                )) : (
-                  <span className="text-xs text-slate-400">{teacher.specialization || 'General Teaching'}</span>
                 )}
               </div>
             </div>
+
+            <div className="mt-5 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = viewingTeacher;
+                    setViewingTeacher(null);
+                    openResetPasswordModal(target);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100"
+                >
+                  <KeyRound className="h-3.5 w-3.5" />
+                  <span>{locale === 'km' ? 'Reset Password' : 'Reset Password'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = viewingTeacher;
+                    setViewingTeacher(null);
+                    openEditModal(target);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100"
+                >
+                  <Edit2 className="h-3.5 w-3.5" />
+                  <span>{locale === 'km' ? 'កែប្រែ' : 'Edit'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteTeacher(viewingTeacher)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>{locale === 'km' ? 'លុប' : 'Delete'}</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewingTeacher(null)}
+                className="rounded-xl bg-slate-900 px-4 py-1.5 text-xs font-bold text-white hover:bg-slate-800"
+              >
+                {locale === 'km' ? 'បិទ' : 'Close'}
+              </button>
+            </div>
           </div>
-        ))}
-      </div>
+        </div>
       )}
 
       {/* ADD / EDIT TEACHER MODAL */}
