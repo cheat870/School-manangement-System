@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 export const ACTIVE_TAB_STORAGE_KEY = 'sms_active_tab';
 export const SUBTAB_STORAGE_KEYS = [
   'sms_subtab_academics',
-  'sms_subtab_grades',
+  'sms_subtab_reports',
   'sms_subtab_subject_config'
 ] as const;
 

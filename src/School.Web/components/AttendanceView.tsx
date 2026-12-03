@@ -14,7 +14,7 @@ import {
   Teacher
 } from '@/lib/types';
 import { getHomeroomClassesForUser } from '@/lib/imageUtils';
-import { Save, Send, CheckCircle2, AlertCircle, FileSpreadsheet, Printer, ClipboardCheck, X } from 'lucide-react';
+import { Save, Send, CheckCircle2, AlertCircle, ClipboardCheck } from 'lucide-react';
 
 interface AttendanceRow {
   studentId: number;
@@ -59,7 +59,6 @@ export default function AttendanceView({ initialTarget }: AttendanceViewProps = 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [showAttendanceReportModal, setShowAttendanceReportModal] = useState(false);
   const [submissions, setSubmissions] = useState<AttendanceSubmissionNotification[]>([]);
   const [submissionStatus, setSubmissionStatus] = useState<AttendanceSubmissionStatus | null>(null);
   const [studentCounts, setStudentCounts] = useState<Record<number, StudentAttendanceCount>>({});
@@ -297,80 +296,6 @@ export default function AttendanceView({ initialTarget }: AttendanceViewProps = 
   const excusedCount = rows.filter(r => r.status === 'Excused').length;
   const rate = rows.length > 0 ? Math.round((presentCount / rows.length) * 100) : 0;
 
-  const handleExportExcel = () => {
-    if (rows.length === 0) return;
-    const currentClass = classes.find(c => c.id === activeClassId);
-    const className = currentClass ? currentClass.name : 'Class';
-
-    let csv = '\uFEFF';
-    csv += 'ព្រះរាជាណាចក្រកម្ពុជា,ជាតិ សាសនា ព្រះមហាក្សត្រ\n';
-    csv += 'ក្រសួងអប់រំ យុវជន និងកីឡា,អនុវិទ្យាល័យ និងវិទ្យាល័យ\n';
-    csv += `របាយការណ៍ស្រង់វត្តមានសិស្សប្រចាំថ្ងៃ,ថ្នាក់: ${className},កាលបរិច្ឆេទ: ${attendanceDate}\n`;
-    csv += `គ្រូបន្ទុកថ្នាក់: ${currentClass?.homeroomTeacherName || '—'},សិស្សសរុប: ${rows.length} នាក់,វត្តមាន: ${presentCount},យឺត: ${lateCount},ច្បាប់: ${excusedCount},អវត្តមាន: ${absentCount},អត្រាវត្តមាន: ${rate}%\n\n`;
-
-    const headers = [
-      'ល.រ',
-      'អត្តលេខសិស្ស',
-      'គោត្តនាម និងនាម',
-      'ឈ្មោះជាអក្សរឡាតាំង',
-      'ភេទ',
-      'ថ្នាក់រៀន',
-      'កាលបរិច្ឆេទ',
-      'ស្ថានភាពវត្តមាន',
-      'វត្តមានសរុប',
-      'អវត្តមានសរុប',
-      'មានច្បាប់សរុប',
-      'យឺតសរុប'
-    ];
-    csv += headers.map(h => `"${h}"`).join(',') + '\n';
-
-    const getStatusTextKhmer = (status: AttendanceRecord['status']) => {
-      switch (status) {
-        case 'Present': return 'វត្តមាន (មក)';
-        case 'Late': return 'មកយឺត';
-        case 'Excused': return 'មានច្បាប់';
-        case 'Absent': return 'អវត្តមាន (ឥតច្បាប់)';
-        default: return status;
-      }
-    };
-
-    rows.forEach((r, idx) => {
-      const c = studentCounts[r.studentId];
-      const rowCols = [
-        (idx + 1).toString(),
-        `"${r.admissionNo}"`,
-        `"${r.nameKhmer.replace(/"/g, '""')}"`,
-        `"${r.nameEnglish.replace(/"/g, '""')}"`,
-        `"${r.gender || '—'}"`,
-        `"${className}"`,
-        `"${attendanceDate}"`,
-        `"${getStatusTextKhmer(r.status)}"`,
-        (c?.presentCount ?? 0).toString(),
-        (c?.absentCount ?? 0).toString(),
-        (c?.excusedCount ?? 0).toString(),
-        (c?.lateCount ?? 0).toString()
-      ];
-      csv += rowCols.join(',') + '\n';
-    });
-
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `វត្តមានសិស្ស_${className.replace(/\s+/g, '_')}_${attendanceDate}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-
-    setFeedback({
-      type: 'success',
-      text: locale === 'km'
-        ? `បានទាញយកតារាងវត្តមានថ្នាក់ ${className} ជា Excel (.csv) ដោយជោគជ័យ!`
-        : `Class attendance sheet for ${className} exported to Excel successfully!`
-    });
-  };
-
   return (
     <div className="space-y-3.5">
       {isAdminReviewer && submissions.length > 0 && (
@@ -502,26 +427,6 @@ export default function AttendanceView({ initialTarget }: AttendanceViewProps = 
               className="whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 shadow-xs hover:bg-slate-50 disabled:opacity-50"
             >
               ✓ {locale === 'km' ? 'មកទាំងអស់' : 'All Present'}
-            </button>
-            <button
-              type="button"
-              onClick={handleExportExcel}
-              disabled={rows.length === 0}
-              className="whitespace-nowrap flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 shadow-xs hover:bg-emerald-100 transition-all active:scale-95 disabled:opacity-50"
-              title="ទាញយកតារាងវត្តមានជា Excel"
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" />
-              <span>Excel</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowAttendanceReportModal(true)}
-              disabled={rows.length === 0}
-              className="whitespace-nowrap flex items-center gap-1.5 rounded-xl border border-indigo-300 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-800 shadow-xs hover:bg-indigo-100 transition-all active:scale-95 disabled:opacity-50"
-              title="ទាញយករបាយការណ៍វត្តមានផ្លូវការ / បោះពុម្ព"
-            >
-              <Printer className="h-3.5 w-3.5 text-indigo-700" />
-              <span>Report</span>
             </button>
             <button
               onClick={handleSave}
@@ -684,188 +589,6 @@ export default function AttendanceView({ initialTarget }: AttendanceViewProps = 
           </table>
         </div>
       </div>
-
-      {/* PRINTABLE OFFICIAL ATTENDANCE REPORT MODAL */}
-      {showAttendanceReportModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm overflow-y-auto">
-          <div className="relative w-full max-w-5xl rounded-2xl bg-white p-6 shadow-2xl border-4 border-double border-blue-900/30 my-8 max-h-[92vh] overflow-y-auto">
-            {/* Action Bar (hidden on print) */}
-            <div className="flex items-center justify-between pb-4 mb-4 border-b border-slate-200 no-print">
-              <div className="flex items-center gap-2">
-                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-100 text-indigo-700">
-                  <Printer className="h-4 w-4" />
-                </span>
-                <span className="text-sm font-bold text-slate-800">
-                  {locale === 'km' ? 'របាយការណ៍ស្រង់វត្តមានសិស្សផ្លូវការប្រចាំថ្ងៃ' : 'Official Daily Attendance Report'}
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleExportExcel}
-                  className="flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100 transition-all"
-                >
-                  <FileSpreadsheet className="h-4 w-4 text-emerald-700" />
-                  <span>{locale === 'km' ? 'ទាញយកជា Excel' : 'Export Excel'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="flex items-center gap-1.5 rounded-xl bg-blue-600 px-5 py-2 text-xs font-bold text-white shadow-md hover:bg-blue-700 transition-all"
-                >
-                  <Printer className="h-4 w-4" />
-                  <span>{locale === 'km' ? 'បោះពុម្ព / Save PDF' : 'Print / Save PDF'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowAttendanceReportModal(false)}
-                  className="rounded-xl p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-            </div>
-
-            {/* Printable Content Area */}
-            <div id="attendance-report-printable" className="p-2 sm:p-4 bg-white text-slate-900">
-              {/* MoEYS Official Letterhead */}
-              <div className="text-center pb-4 border-b-2 border-slate-900">
-                <div className="font-bold text-slate-900 text-base">ព្រះរាជាណាចក្រកម្ពុជា</div>
-                <div className="font-bold text-slate-900 text-xs tracking-wider">ជាតិ សាសនា ព្រះមហាក្សត្រ</div>
-                <div className="font-bold text-blue-900 text-xs uppercase tracking-wider mt-2">
-                  ក្រសួងអប់រំ យុវជន និងកីឡា • អនុវិទ្យាល័យ និងវិទ្យាល័យ
-                </div>
-                <div className="mt-3 inline-block rounded-md bg-blue-950 px-6 py-1.5 text-xs sm:text-sm font-black text-white uppercase tracking-wide">
-                  បញ្ជីស្រង់វត្តមានសិស្សប្រចាំថ្ងៃ • OFFICIAL DAILY ATTENDANCE REPORT
-                </div>
-              </div>
-
-              {/* Class & Date Metadata */}
-              {(() => {
-                const currentClass = classes.find(c => c.id === activeClassId);
-                return (
-                  <div className="mt-4 rounded-xl bg-slate-50 p-3.5 border border-slate-200 grid grid-cols-2 md:grid-cols-4 gap-3 text-xs font-medium text-slate-700">
-                    <div>ថ្នាក់រៀន: <strong className="text-slate-900 text-sm">{currentClass?.name || 'ថ្នាក់រៀន'}</strong> ({currentClass?.gradeLevel || 'វិទ្យាល័យ'})</div>
-                    <div>កាលបរិច្ឆេទ: <strong className="text-slate-900">{attendanceDate}</strong></div>
-                    <div>គ្រូបន្ទុកថ្នាក់: <strong className="text-slate-900">{currentClass?.homeroomTeacherName || '—'}</strong></div>
-                    <div>បន្ទប់សិក្សា: <strong className="text-slate-900">{currentClass?.roomNumber || 'បន្ទប់ទូទៅ'}</strong></div>
-                  </div>
-                );
-              })()}
-
-              {/* Attendance Statistics Summary */}
-              <div className="mt-4 grid grid-cols-2 sm:grid-cols-5 gap-2 text-center text-xs">
-                <div className="rounded-xl bg-blue-50 p-2.5 border border-blue-200">
-                  <span className="text-blue-700 font-bold">សិស្សសរុប</span>
-                  <div className="text-base font-black text-blue-950 mt-0.5">{rows.length} នាក់</div>
-                </div>
-                <div className="rounded-xl bg-emerald-50 p-2.5 border border-emerald-200">
-                  <span className="text-emerald-700 font-bold">វត្តមាន (មក)</span>
-                  <div className="text-base font-black text-emerald-950 mt-0.5">{presentCount} នាក់</div>
-                </div>
-                <div className="rounded-xl bg-amber-50 p-2.5 border border-amber-200">
-                  <span className="text-amber-800 font-bold">មកយឺត</span>
-                  <div className="text-base font-black text-amber-950 mt-0.5">{lateCount} នាក់</div>
-                </div>
-                <div className="rounded-xl bg-sky-50 p-2.5 border border-sky-200">
-                  <span className="text-sky-700 font-bold">មានច្បាប់</span>
-                  <div className="text-base font-black text-sky-950 mt-0.5">{excusedCount} នាក់</div>
-                </div>
-                <div className="rounded-xl bg-red-50 p-2.5 border border-red-200">
-                  <span className="text-red-700 font-bold">អវត្តមាន (ឥតច្បាប់)</span>
-                  <div className="text-base font-black text-red-950 mt-0.5">{absentCount} នាក់</div>
-                </div>
-              </div>
-
-              {/* Attendance Sheet Table */}
-              <div className="mt-4 border border-slate-300 rounded-xl overflow-x-auto">
-                <table className="w-full text-xs text-left border-collapse">
-                  <thead className="bg-slate-900 text-white font-bold text-[11px]">
-                    <tr>
-                      <th className="p-2.5 text-center border-r border-slate-700 w-12">ល.រ</th>
-                      <th className="p-2.5 border-r border-slate-700 min-w-[90px]">អត្តលេខ</th>
-                      <th className="p-2.5 border-r border-slate-700 min-w-[150px]">គោត្តនាម និងនាម</th>
-                      <th className="p-2.5 border-r border-slate-700 min-w-[120px]">ឈ្មោះឡាតាំង</th>
-                      <th className="p-2.5 text-center border-r border-slate-700 w-16">ភេទ</th>
-                      <th className="p-2.5 text-center border-r border-slate-700 min-w-[110px]">ស្ថានភាពវត្តមាន</th>
-                      <th className="p-2.5 min-w-[170px]">សរុប (វត្តមាន / អវត្តមាន / មានច្បាប់)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {rows.length === 0 ? (
-                      <tr>
-                        <td colSpan={7} className="p-8 text-center text-slate-400">មិនមានសិស្សក្នុងថ្នាក់នេះទេ</td>
-                      </tr>
-                    ) : (
-                      rows.map((row, idx) => {
-                        const statusConfig = {
-                          Present: { label: '✓ វត្តមាន', bg: 'bg-emerald-100 text-emerald-800 border-emerald-300' },
-                          Late: { label: '⏱ មកយឺត', bg: 'bg-amber-100 text-amber-800 border-amber-300' },
-                          Excused: { label: 'ℹ មានច្បាប់', bg: 'bg-sky-100 text-sky-800 border-sky-300' },
-                          Absent: { label: '✕ អវត្តមាន', bg: 'bg-red-100 text-red-800 border-red-300' }
-                        }[row.status] || { label: row.status, bg: 'bg-slate-100 text-slate-700 border-slate-300' };
-
-                        return (
-                          <tr key={row.studentId} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/60'}>
-                            <td className="p-2 text-center font-mono font-bold text-slate-500 border-r border-slate-200">{idx + 1}</td>
-                            <td className="p-2 font-mono font-semibold text-blue-700 border-r border-slate-200">{row.admissionNo}</td>
-                            <td className="p-2 font-bold text-slate-900 border-r border-slate-200">{row.nameKhmer}</td>
-                            <td className="p-2 text-slate-600 border-r border-slate-200">{row.nameEnglish || '—'}</td>
-                            <td className="p-2 text-center font-medium text-slate-700 border-r border-slate-200">{row.gender || '—'}</td>
-                            <td className="p-2 text-center border-r border-slate-200">
-                              <span className={`inline-block rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${statusConfig.bg}`}>
-                                {statusConfig.label}
-                              </span>
-                            </td>
-                            <td className="p-2 text-slate-700 font-semibold whitespace-nowrap">
-                              {(() => {
-                                const c = studentCounts[row.studentId];
-                                const p = c?.presentCount ?? 0;
-                                const a = c?.absentCount ?? 0;
-                                const ex = c?.excusedCount ?? 0;
-                                const lt = c?.lateCount ?? 0;
-                                return `មក ${p} • អវត្តមាន ${a} • ច្បាប់ ${ex}${lt > 0 ? ` • យឺត ${lt}` : ''}`;
-                              })()}
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Signatures & Approvals */}
-              <div className="mt-8 grid grid-cols-3 gap-6 text-center text-xs text-slate-800 pt-4">
-                <div>
-                  <div className="font-bold">គ្រូបន្ទុកថ្នាក់</div>
-                  <div className="text-[10px] text-slate-500 mt-0.5">ហត្ថលេខា និងឈ្មោះ</div>
-                  <div className="mt-14 font-bold text-slate-900 border-t border-dotted border-slate-400 pt-1 mx-6">
-                    {classes.find(c => c.id === activeClassId)?.homeroomTeacherName || '...................................................'}
-                  </div>
-                </div>
-
-                <div>
-                  <div className="font-bold">ការិយាល័យសិក្សាធិការ</div>
-                  <div className="text-[10px] text-slate-500 mt-0.5">បានត្រួតពិនិត្យ និងផ្ទៀងផ្ទាត់</div>
-                  <div className="mt-14 font-bold text-slate-900 border-t border-dotted border-slate-400 pt-1 mx-6">
-                    ...................................................
-                  </div>
-                </div>
-
-                <div>
-                  <div className="text-[11px] text-slate-600">ថ្ងៃ.................. ខែ......... ឆ្នាំ២០២...</div>
-                  <div className="font-bold text-slate-900 mt-0.5">បានឃើញ និងឯកភាព • នាយកសាលា</div>
-                  <div className="text-[10px] text-slate-500">ហត្ថលេខា និងត្រា</div>
-                  <div className="mt-12 font-bold text-slate-900 border-t border-dotted border-slate-400 pt-1 mx-6">
-                    ...................................................
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
