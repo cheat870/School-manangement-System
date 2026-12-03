@@ -5,7 +5,7 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/context/AuthContext';
 import { useOffline } from '@/context/OfflineContext';
 import { api } from '@/lib/api';
-import { Announcement, PasswordResetNotification } from '@/lib/types';
+import { Announcement, AttendanceSubmissionNotification, PasswordResetNotification } from '@/lib/types';
 import ChangePasswordModal from './ChangePasswordModal';
 import {
   Menu,
@@ -20,13 +20,15 @@ import {
   Megaphone,
   CheckCheck,
   ArrowRight,
-  KeyRound
+  KeyRound,
+  ClipboardCheck
 } from 'lucide-react';
 
 interface HeaderProps {
   onOpenMobile: () => void;
   title: string;
   onNavigateTab?: (tab: string) => void;
+  onSelectAttendanceSubmission?: (classId: number, date: string) => void;
 }
 
 const SEEN_STORAGE_KEY = 'sms_seen_announcement_ids';
@@ -44,7 +46,7 @@ function formatRelativeDate(isoDate: string, locale: 'km' | 'en'): string {
   return new Date(ts).toLocaleDateString(locale === 'km' ? 'km-KH' : 'en-US');
 }
 
-export default function Header({ onOpenMobile, title, onNavigateTab }: HeaderProps) {
+export default function Header({ onOpenMobile, title, onNavigateTab, onSelectAttendanceSubmission }: HeaderProps) {
   const { locale, toggleLocale } = useLanguage();
   const { user } = useAuth();
   const { isOnline, pendingCount, isSyncing, syncNotice, syncNow } = useOffline();
@@ -52,6 +54,7 @@ export default function Header({ onOpenMobile, title, onNavigateTab }: HeaderPro
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [resetRequests, setResetRequests] = useState<PasswordResetNotification[]>([]);
+  const [attendanceSubmissions, setAttendanceSubmissions] = useState<AttendanceSubmissionNotification[]>([]);
   const [seenIds, setSeenIds] = useState<number[]>([]);
   const [loadingNotifs, setLoadingNotifs] = useState(false);
   const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
@@ -79,10 +82,11 @@ export default function Header({ onOpenMobile, title, onNavigateTab }: HeaderPro
       }
     });
 
-    const timer = setTimeout(async () => {
-      const [res, reqRes] = await Promise.all([
+    const loadAdminNotifications = async () => {
+      const [res, reqRes, attRes] = await Promise.all([
         api.getAnnouncements(),
-        canManageResetRequests ? api.getPasswordResetRequests() : Promise.resolve(null)
+        canManageResetRequests ? api.getPasswordResetRequests() : Promise.resolve(null),
+        canManageResetRequests ? api.getAttendanceSubmissions() : Promise.resolve(null)
       ]);
       if (!active) return;
       if (res.success && res.data) {
@@ -91,11 +95,21 @@ export default function Header({ onOpenMobile, title, onNavigateTab }: HeaderPro
       if (reqRes?.success && reqRes.data) {
         setResetRequests(reqRes.data);
       }
-    }, 500);
+      if (attRes?.success && attRes.data) {
+        setAttendanceSubmissions(attRes.data);
+      }
+    };
+
+    const timer = setTimeout(loadAdminNotifications, 500);
+    const handleNotifUpdated = () => {
+      loadAdminNotifications();
+    };
+    window.addEventListener('sms-notifications-updated', handleNotifUpdated);
 
     return () => {
       active = false;
       clearTimeout(timer);
+      window.removeEventListener('sms-notifications-updated', handleNotifUpdated);
     };
   }, [canManageResetRequests]);
 
@@ -125,7 +139,7 @@ export default function Header({ onOpenMobile, title, onNavigateTab }: HeaderPro
     .slice(0, 6);
 
   const unreadCount = announcements.filter((a) => !seenIds.includes(a.id)).length;
-  const totalAlertCount = unreadCount + resetRequests.length + (pendingCount > 0 ? 1 : 0);
+  const totalAlertCount = unreadCount + resetRequests.length + attendanceSubmissions.length + (pendingCount > 0 ? 1 : 0);
 
   const persistSeenIds = (ids: number[]) => {
     setSeenIds(ids);
@@ -145,16 +159,20 @@ export default function Header({ onOpenMobile, title, onNavigateTab }: HeaderPro
     const nextOpen = !isNotifOpen;
     setIsNotifOpen(nextOpen);
     if (nextOpen) {
-      setLoadingNotifs(announcements.length === 0 && resetRequests.length === 0);
-      const [res, reqRes] = await Promise.all([
+      setLoadingNotifs(announcements.length === 0 && resetRequests.length === 0 && attendanceSubmissions.length === 0);
+      const [res, reqRes, attRes] = await Promise.all([
         api.getAnnouncements(),
-        canManageResetRequests ? api.getPasswordResetRequests() : Promise.resolve(null)
+        canManageResetRequests ? api.getPasswordResetRequests() : Promise.resolve(null),
+        canManageResetRequests ? api.getAttendanceSubmissions() : Promise.resolve(null)
       ]);
       if (res.success && res.data) {
         setAnnouncements(res.data);
       }
       if (reqRes?.success && reqRes.data) {
         setResetRequests(reqRes.data);
+      }
+      if (attRes?.success && attRes.data) {
+        setAttendanceSubmissions(attRes.data);
       }
       setLoadingNotifs(false);
     }
@@ -312,6 +330,34 @@ export default function Header({ onOpenMobile, title, onNavigateTab }: HeaderPro
                   </div>
                 )}
 
+                {canManageResetRequests && attendanceSubmissions.map((sub) => (
+                  <button
+                    key={`att-${sub.notificationId}`}
+                    type="button"
+                    onClick={() => {
+                      setIsNotifOpen(false);
+                      if (onSelectAttendanceSubmission) {
+                        onSelectAttendanceSubmission(sub.classId, sub.attendanceDate);
+                      } else {
+                        onNavigateTab?.('attendance');
+                      }
+                    }}
+                    className="w-full text-left bg-emerald-50/90 hover:bg-emerald-100/80 px-4 py-3 transition-colors flex items-start gap-2.5 border-l-4 border-emerald-500"
+                  >
+                    <ClipboardCheck className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+                    <div className="min-w-0 flex-1">
+                      <div className="font-bold text-xs text-emerald-950 truncate">{sub.title}</div>
+                      <p className="text-[11px] text-emerald-800 line-clamp-2 mt-0.5 leading-relaxed">
+                        {sub.message}
+                      </p>
+                      <div className="mt-1 flex items-center justify-between text-[10px] font-bold text-emerald-700">
+                        <span>{locale === 'km' ? 'ចុចដើម្បីពិនិត្យវត្តមាន →' : 'Click to review attendance →'}</span>
+                        <span>{formatRelativeDate(sub.createdAtUtc, locale)}</span>
+                      </div>
+                    </div>
+                  </button>
+                ))}
+
                 {canManageResetRequests && resetRequests.map((req) => (
                   <button
                     key={`reset-${req.notificationId}`}
@@ -340,7 +386,7 @@ export default function Header({ onOpenMobile, title, onNavigateTab }: HeaderPro
                   <div className="py-8 text-center text-xs text-slate-400">
                     {locale === 'km' ? 'កំពុងទាញសេចក្តីជូនដំណឹង...' : 'Loading notifications...'}
                   </div>
-                ) : sortedAnnouncements.length === 0 && resetRequests.length === 0 ? (
+                ) : sortedAnnouncements.length === 0 && resetRequests.length === 0 && attendanceSubmissions.length === 0 ? (
                   <div className="py-8 px-4 text-center text-xs text-slate-400">
                     <Megaphone className="h-6 w-6 mx-auto mb-1.5 text-slate-300" />
                     {locale === 'km' ? 'មិនទាន់មានសេចក្តីជូនដំណឹងថ្មីទេ។' : 'No announcements yet.'}

@@ -6,6 +6,8 @@ import {
   StudentSubjectEnrollment,
   TimetableSlot,
   AttendanceRecord,
+  AttendanceSubmissionNotification,
+  AttendanceSubmissionStatus,
   Exam,
   GradeRecord,
   StudentReportCard,
@@ -946,10 +948,16 @@ export const api = {
     return res;
   },
 
-  async saveBulkAttendance(data: { classId: number; attendanceDate: string; records: { studentId: number; status: AttendanceRecord['status']; remarks?: string }[] }): Promise<ApiResult<number>> {
+  async saveBulkAttendance(data: {
+    classId: number;
+    attendanceDate: string;
+    records: { studentId: number; status: AttendanceRecord['status']; remarks?: string }[];
+    submitToAdmin?: boolean;
+  }): Promise<ApiResult<number>> {
     const payload = {
       classId: data.classId,
       attendanceDate: data.attendanceDate,
+      submitToAdmin: Boolean(data.submitToAdmin),
       records: data.records.map(r => ({
         studentId: r.studentId,
         status: Math.max(0, ATTENDANCE_LIST.indexOf(r.status)),
@@ -959,6 +967,21 @@ export const api = {
     return apiFetch<number>('/attendance/bulk', {
       method: 'POST',
       body: JSON.stringify(payload)
+    });
+  },
+
+  async getAttendanceSubmissions(includeRead = false): Promise<ApiResult<AttendanceSubmissionNotification[]>> {
+    return apiFetch<AttendanceSubmissionNotification[]>(`/attendance/submissions?includeRead=${includeRead ? 'true' : 'false'}`);
+  },
+
+  async getAttendanceSubmissionStatus(classId: number, date: string): Promise<ApiResult<AttendanceSubmissionStatus>> {
+    const params = new URLSearchParams({ classId: String(classId), date });
+    return apiFetch<AttendanceSubmissionStatus>(`/attendance/submission-status?${params.toString()}`);
+  },
+
+  async dismissAttendanceSubmission(notificationId: number): Promise<ApiResult<boolean>> {
+    return apiFetch<boolean>(`/attendance/submissions/${notificationId}/dismiss`, {
+      method: 'POST'
     });
   },
 

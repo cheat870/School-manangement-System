@@ -4,9 +4,16 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/context/AuthContext';
 import { api } from '@/lib/api';
-import { AttendanceRecord, SchoolClass, Student, Teacher } from '@/lib/types';
+import {
+  AttendanceRecord,
+  AttendanceSubmissionNotification,
+  AttendanceSubmissionStatus,
+  SchoolClass,
+  Student,
+  Teacher
+} from '@/lib/types';
 import { getHomeroomClassesForUser } from '@/lib/imageUtils';
-import { Save, CheckCircle2, AlertCircle, FileSpreadsheet, Printer, X } from 'lucide-react';
+import { Save, Send, CheckCircle2, AlertCircle, FileSpreadsheet, Printer, ClipboardCheck, CheckCheck, Clock, X } from 'lucide-react';
 
 interface AttendanceRow {
   studentId: number;
@@ -34,25 +41,63 @@ function buildAttendanceRows(students: Student[], existing: AttendanceRecord[]):
   });
 }
 
-export default function AttendanceView() {
+interface AttendanceViewProps {
+  initialTarget?: { classId: number; date: string; key: number } | null;
+}
+
+export default function AttendanceView({ initialTarget }: AttendanceViewProps = {}) {
   const { t, locale } = useLanguage();
   const { user } = useAuth();
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
-  const [selectedClassId, setSelectedClassId] = useState<number>(0);
-  const [attendanceDate, setAttendanceDate] = useState(new Date().toISOString().split('T')[0]);
+  const [selectedClassId, setSelectedClassId] = useState<number>(initialTarget?.classId || 0);
+  const [attendanceDate, setAttendanceDate] = useState(
+    initialTarget?.date || new Date().toISOString().split('T')[0]
+  );
   const [rows, setRows] = useState<AttendanceRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [showAttendanceReportModal, setShowAttendanceReportModal] = useState(false);
+  const [submissions, setSubmissions] = useState<AttendanceSubmissionNotification[]>([]);
+  const [dismissingId, setDismissingId] = useState<number | null>(null);
+  const [submissionStatus, setSubmissionStatus] = useState<AttendanceSubmissionStatus | null>(null);
+
+  const isTeacher = user?.role === 'Teacher';
+  const isAdminReviewer =
+    user?.role === 'SuperAdmin' ||
+    user?.role === 'SchoolAdmin' ||
+    user?.role === 'Principal';
 
   const homeroomClasses = getHomeroomClassesForUser(classes, user, teachers);
-  const isHomeroomScoped = user?.role === 'Teacher' && homeroomClasses.length > 0;
+  const isHomeroomScoped = isTeacher && homeroomClasses.length > 0;
   const displayedClasses = isHomeroomScoped ? homeroomClasses : classes;
   const activeClassId = displayedClasses.some((c) => c.id === selectedClassId)
     ? selectedClassId
     : displayedClasses[0]?.id || 0;
+
+  useEffect(() => {
+    if (!initialTarget) return;
+    Promise.resolve().then(() => {
+      if (initialTarget.classId > 0) setSelectedClassId(initialTarget.classId);
+      if (initialTarget.date) setAttendanceDate(initialTarget.date);
+    });
+  }, [initialTarget]);
+
+  const loadAdminSubmissions = useCallback(async () => {
+    if (!isAdminReviewer) return;
+    const res = await api.getAttendanceSubmissions();
+    if (res.success && res.data) {
+      setSubmissions(res.data);
+    }
+  }, [isAdminReviewer]);
+
+  useEffect(() => {
+    if (!isAdminReviewer) return;
+    Promise.resolve().then(() => {
+      loadAdminSubmissions();
+    });
+  }, [isAdminReviewer, loadAdminSubmissions]);
 
   useEffect(() => {
     let active = true;
@@ -67,7 +112,9 @@ export default function AttendanceView() {
         setClasses(cachedClasses.data);
         const scoped = getHomeroomClassesForUser(cachedClasses.data, user, cachedTeachers?.data);
         const initialList = user?.role === 'Teacher' && scoped.length > 0 ? scoped : cachedClasses.data;
-        setSelectedClassId(initialList[0].id);
+        setSelectedClassId(prev =>
+          initialList.some((c) => c.id === prev) ? prev : initialList[0].id
+        );
       }
     });
 
@@ -107,15 +154,21 @@ export default function AttendanceView() {
       setLoading(false);
     }
 
-    const [studentsRes, attendanceRes] = await Promise.all([
+    const [studentsRes, attendanceRes, statusRes] = await Promise.all([
       api.getStudents('', classId),
-      api.getAttendance(classId, date)
+      api.getAttendance(classId, date),
+      api.getAttendanceSubmissionStatus(classId, date)
     ]);
 
     const students = studentsRes.success && studentsRes.data ? studentsRes.data.items : [];
     const existing = attendanceRes.success && attendanceRes.data ? attendanceRes.data : [];
 
     setRows(buildAttendanceRows(students, existing));
+    if (statusRes.success && statusRes.data) {
+      setSubmissionStatus(statusRes.data);
+    } else {
+      setSubmissionStatus(null);
+    }
     setLoading(false);
   }, []);
 
@@ -142,6 +195,7 @@ export default function AttendanceView() {
     const res = await api.saveBulkAttendance({
       classId: activeClassId,
       attendanceDate,
+      submitToAdmin: isTeacher,
       records: rows.map(r => ({
         studentId: r.studentId,
         status: r.status,
@@ -155,19 +209,46 @@ export default function AttendanceView() {
         type: 'success',
         text: res.offlineQueued
           ? (locale === 'km'
-              ? `វត្តមានសិស្ស ${rows.length} នាក់ ត្រូវបានរក្សាទុកក្នុងឧបករណ៍ (Offline) — នឹង Sync ចូល Database ដោយស្វ័យប្រវត្តិពេលមាន Internet!`
-              : `Saved attendance for ${rows.length} student(s) offline — will sync automatically when online!`)
+              ? (isTeacher
+                  ? `វត្តមានសិស្ស ${rows.length} នាក់ ត្រូវបានរក្សាទុក Offline — នឹងបញ្ជូនទៅអ្នកគ្រប់គ្រងដោយស្វ័យប្រវត្តិពេលមាន Internet!`
+                  : `វត្តមានសិស្ស ${rows.length} នាក់ ត្រូវបានរក្សាទុកក្នុងឧបករណ៍ (Offline) — នឹង Sync ចូល Database ដោយស្វ័យប្រវត្តិពេលមាន Internet!`)
+              : (isTeacher
+                  ? `Saved attendance for ${rows.length} student(s) offline — will submit to administrator automatically when online!`
+                  : `Saved attendance for ${rows.length} student(s) offline — will sync automatically when online!`))
           : (locale === 'km'
-              ? `វត្តមានសិស្ស ${rows.length} នាក់ ត្រូវបានរក្សាទុកក្នុង Database ដោយជោគជ័យ!`
-              : `Saved attendance for ${rows.length} student(s) to database!`)
+              ? (isTeacher
+                  ? `វត្តមានសិស្ស ${rows.length} នាក់ ត្រូវបានរក្សាទុក និងបញ្ជូនទៅអ្នកគ្រប់គ្រងដោយជោគជ័យ!`
+                  : `វត្តមានសិស្ស ${rows.length} នាក់ ត្រូវបានរក្សាទុកក្នុង Database ដោយជោគជ័យ!`)
+              : (isTeacher
+                  ? `Submitted attendance for ${rows.length} student(s) to administrator!`
+                  : `Saved attendance for ${rows.length} student(s) to database!`))
       });
       await loadAttendanceSheet(activeClassId, attendanceDate);
-      setTimeout(() => setFeedback(null), 4000);
+      if (isAdminReviewer) {
+        await loadAdminSubmissions();
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('sms-notifications-updated'));
+      }
+      setTimeout(() => setFeedback(null), 5000);
     } else {
       setFeedback({
         type: 'error',
-        text: res.error?.message || 'Failed to save attendance to database'
+        text: res.error?.message || 'Failed to submit attendance to database'
       });
+    }
+  };
+
+  const handleDismissSubmission = async (notificationId: number) => {
+    setDismissingId(notificationId);
+    const res = await api.dismissAttendanceSubmission(notificationId);
+    setDismissingId(null);
+    if (res.success) {
+      setSubmissions(prev => prev.filter(s => s.notificationId !== notificationId));
+      await loadAttendanceSheet(activeClassId, attendanceDate);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('sms-notifications-updated'));
+      }
     }
   };
 
@@ -246,6 +327,70 @@ export default function AttendanceView() {
 
   return (
     <div className="space-y-3.5">
+      {isAdminReviewer && submissions.length > 0 && (
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/80 p-3.5 shadow-sm space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-black text-emerald-950">
+              <ClipboardCheck className="h-4 w-4 text-emerald-600 shrink-0" />
+              <span>
+                {locale === 'km'
+                  ? `របាយការណ៍វត្តមានដែលគ្រូបានបញ្ជូនមក (${submissions.length})`
+                  : `Submitted Attendance Sheets from Teachers (${submissions.length})`}
+              </span>
+            </div>
+          </div>
+          <div className="grid gap-2 md:grid-cols-2">
+            {submissions.map((sub) => {
+              const isSelected = sub.classId === activeClassId && sub.attendanceDate === attendanceDate;
+              return (
+                <div
+                  key={sub.notificationId}
+                  className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border px-3 py-2.5 bg-white transition-all ${
+                    isSelected ? 'border-emerald-500 ring-2 ring-emerald-200' : 'border-emerald-200/80 hover:border-emerald-300'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedClassId(sub.classId);
+                      setAttendanceDate(sub.attendanceDate);
+                    }}
+                    className="text-left min-w-0 flex-1"
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-black text-slate-900">{sub.className}</span>
+                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
+                        {sub.attendanceDate}
+                      </span>
+                      {sub.submittedByName && (
+                        <span className="text-[11px] font-semibold text-blue-700 truncate">
+                          • {sub.submittedByName}
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] font-bold">
+                      <span className="text-emerald-700">{t.present}: {sub.presentCount}</span>
+                      <span className="text-amber-700">{t.late}: {sub.lateCount}</span>
+                      <span className="text-red-700">{t.absent}: {sub.absentCount}</span>
+                      <span className="text-sky-700">{t.excused}: {sub.excusedCount}</span>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDismissSubmission(sub.notificationId)}
+                    disabled={dismissingId === sub.notificationId}
+                    className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                  >
+                    <CheckCheck className="h-3.5 w-3.5" />
+                    <span>{locale === 'km' ? 'បានពិនិត្យ' : 'Acknowledge'}</span>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Compact Top Filter, Actions & KPI Strip */}
       <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-sm space-y-3">
         <div className="flex flex-col gap-2.5 xl:flex-row xl:items-end xl:justify-between">
@@ -281,6 +426,42 @@ export default function AttendanceView() {
                 className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 shadow-xs focus:border-blue-500 focus:outline-none"
               />
             </div>
+
+            {submissionStatus?.isSubmitted ? (
+              <div
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold ${
+                  submissionStatus.isAcknowledged
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                    : 'border-amber-200 bg-amber-50 text-amber-800'
+                }`}
+              >
+                {submissionStatus.isAcknowledged ? (
+                  <>
+                    <CheckCheck className="h-3.5 w-3.5 text-emerald-600" />
+                    <span>
+                      {locale === 'km'
+                        ? 'អ្នកគ្រប់គ្រងបានពិនិត្យរួចរាល់'
+                        : 'Reviewed by Admin'}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Clock className="h-3.5 w-3.5 text-amber-600" />
+                    <span>
+                      {locale === 'km'
+                        ? 'បានបញ្ជូនទៅអ្នកគ្រប់គ្រង (រង់ចាំពិនិត្យ)'
+                        : 'Submitted to Admin (Pending Review)'}
+                    </span>
+                  </>
+                )}
+              </div>
+            ) : isTeacher ? (
+              <div className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600">
+                <span>
+                  {locale === 'km' ? 'មិនទាន់បានបញ្ជូនទៅអ្នកគ្រប់គ្រង' : 'Not yet submitted'}
+                </span>
+              </div>
+            ) : null}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -316,8 +497,8 @@ export default function AttendanceView() {
               disabled={saving || rows.length === 0}
               className="whitespace-nowrap flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm shadow-blue-600/20 hover:bg-blue-700 transition-all active:scale-95 disabled:opacity-50"
             >
-              <Save className="h-3.5 w-3.5" />
-              <span>{saving ? '...' : t.saveAttendance}</span>
+              {isTeacher ? <Send className="h-3.5 w-3.5" /> : <Save className="h-3.5 w-3.5" />}
+              <span>{saving ? '...' : (isTeacher ? t.submitAttendance : t.saveAttendance)}</span>
             </button>
           </div>
         </div>

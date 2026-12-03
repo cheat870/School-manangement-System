@@ -399,3 +399,29 @@ export interface ResetTeacherPasswordResult {
   email?: string;
   temporaryPassword: string;
 }
+
+export interface AttendanceSubmissionNotification {
+  notificationId: number;
+  classId: number;
+  className: string;
+  attendanceDate: string;
+  submittedByName: string;
+  totalStudents: number;
+  presentCount: number;
+  lateCount: number;
+  absentCount: number;
+  excusedCount: number;
+  title: string;
+  message: string;
+  createdAtUtc: string;
+  isRead: boolean;
+}
+
+export interface AttendanceSubmissionStatus {
+  classId: number;
+  attendanceDate: string;
+  isSubmitted: boolean;
+  isAcknowledged: boolean;
+  submittedByName: string;
+  submittedAtUtc?: string;
+}

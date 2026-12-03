@@ -24,6 +24,7 @@ export default function Home() {
   const { t, locale, toggleLocale } = useLanguage();
   const [currentTab, setCurrentTab] = useState('dashboard');
   const [isMobileOpen, setIsMobileOpen] = useState(false);
+  const [attendanceTarget, setAttendanceTarget] = useState<{ classId: number; date: string; key: number } | null>(null);
 
   // Login form state
   const [username, setUsername] = useState('admin');
@@ -361,6 +362,10 @@ export default function Home() {
           onOpenMobile={() => setIsMobileOpen(true)}
           title={getTabTitle()}
           onNavigateTab={setCurrentTab}
+          onSelectAttendanceSubmission={(classId, date) => {
+            setAttendanceTarget({ classId, date, key: Date.now() });
+            setCurrentTab('attendance');
+          }}
         />
 
         <main className="flex-1 p-4 sm:p-5 max-w-7xl w-full mx-auto">
@@ -370,7 +375,7 @@ export default function Home() {
           {currentTab === 'academics' && <AcademicsView />}
           {currentTab === 'schedule' && <StudentScheduleView />}
           {currentTab === 'subject-config' && <SubjectAndScoreConfigView />}
-          {currentTab === 'attendance' && <AttendanceView />}
+          {currentTab === 'attendance' && <AttendanceView initialTarget={attendanceTarget} />}
           {currentTab === 'grades' && <GradesView />}
           {currentTab === 'announcements' && <AnnouncementsView />}
           {currentTab === 'reports' && <ReportsView />}

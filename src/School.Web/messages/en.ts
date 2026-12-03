@@ -104,6 +104,7 @@ export const en = {
   late: 'Late',
   excused: 'Excused Leave',
   saveAttendance: 'Save Attendance Register',
+  submitAttendance: 'Submit to Admin',
   attendanceSummary: 'Attendance Summary',
 
   // Grades & High School Assessment Module

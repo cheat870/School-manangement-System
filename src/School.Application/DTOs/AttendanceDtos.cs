@@ -38,6 +38,35 @@ public class BulkAttendanceDto
     public long ClassId { get; set; }
     public DateTime AttendanceDate { get; set; }
     public List<BulkAttendanceItemDto> Records { get; set; } = new();
+    public bool SubmitToAdmin { get; set; } = false;
+}
+
+public class AttendanceSubmissionNotificationDto
+{
+    public long NotificationId { get; set; }
+    public long ClassId { get; set; }
+    public string ClassName { get; set; } = string.Empty;
+    public string AttendanceDate { get; set; } = string.Empty;
+    public string SubmittedByName { get; set; } = string.Empty;
+    public int TotalStudents { get; set; }
+    public int PresentCount { get; set; }
+    public int LateCount { get; set; }
+    public int AbsentCount { get; set; }
+    public int ExcusedCount { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public string Message { get; set; } = string.Empty;
+    public DateTime CreatedAtUtc { get; set; }
+    public bool IsRead { get; set; }
+}
+
+public class AttendanceSubmissionStatusDto
+{
+    public long ClassId { get; set; }
+    public string AttendanceDate { get; set; } = string.Empty;
+    public bool IsSubmitted { get; set; }
+    public bool IsAcknowledged { get; set; }
+    public string SubmittedByName { get; set; } = string.Empty;
+    public DateTime? SubmittedAtUtc { get; set; }
 }
 
 public class AttendanceFilterDto

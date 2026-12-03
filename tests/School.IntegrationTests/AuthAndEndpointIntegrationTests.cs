@@ -898,4 +898,157 @@ public class AuthAndEndpointIntegrationTests : IClassFixture<WebApplicationFacto
             if (createdClassId > 0) await adminClient.DeleteAsync($"/api/v1/academics/classes/{createdClassId}");
         }
     }
+
+    [Fact]
+    public async Task TeacherAttendanceSubmission_NotifiesAdminAndSupportsAcknowledgeAndResubmit()
+    {
+        using var adminClient = _factory.CreateClient();
+        var adminLogin = await adminClient.PostAsJsonAsync("/api/v1/auth/login", new LoginRequestDto
+        {
+            Username = "admin",
+            Password = "Admin@123"
+        });
+        adminLogin.EnsureSuccessStatusCode();
+        var adminToken = (await adminLogin.Content.ReadFromJsonAsync<ApiResponse<LoginResponseDto>>())!.Data!.AccessToken;
+        adminClient.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", adminToken);
+
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        long teacherId = 0;
+        long classId = 0;
+        long student1Id = 0;
+        long student2Id = 0;
+        var attDate = DateTime.UtcNow.Date;
+        var attDateStr = attDate.ToString("yyyy-MM-dd");
+
+        try
+        {
+            var tchResp = await adminClient.PostAsJsonAsync("/api/v1/teachers", new CreateTeacherDto
+            {
+                EmployeeNumber = $"ATT-{tag}",
+                KhmerName = $"លោកគ្រូ វត្តមាន {tag}",
+                EnglishName = $"Attendance Teacher {tag}",
+                Email = $"att.{tag}@school.local",
+                Password = $"AttPass@{tag}"
+            });
+            tchResp.EnsureSuccessStatusCode();
+            teacherId = (await tchResp.Content.ReadFromJsonAsync<ApiResponse<TeacherDto>>())!.Data!.Id;
+
+            var clsResp = await adminClient.PostAsJsonAsync("/api/v1/academics/classes", new CreateSchoolClassDto
+            {
+                Name = $"ATT-CLS-{tag}",
+                GradeLevel = "ថ្នាក់ទី១០ (Attendance Test)",
+                HomeroomTeacherId = teacherId,
+                Capacity = 40
+            });
+            clsResp.EnsureSuccessStatusCode();
+            classId = (await clsResp.Content.ReadFromJsonAsync<ApiResponse<SchoolClassDto>>())!.Data!.Id;
+
+            var s1Resp = await adminClient.PostAsJsonAsync("/api/v1/students", new CreateStudentDto
+            {
+                KhmerName = $"សិស្សវត្តមាន ១ {tag}",
+                ClassId = classId
+            });
+            s1Resp.EnsureSuccessStatusCode();
+            student1Id = (await s1Resp.Content.ReadFromJsonAsync<ApiResponse<StudentDto>>())!.Data!.Id;
+
+            var s2Resp = await adminClient.PostAsJsonAsync("/api/v1/students", new CreateStudentDto
+            {
+                KhmerName = $"សិស្សវត្តមាន ២ {tag}",
+                ClassId = classId
+            });
+            s2Resp.EnsureSuccessStatusCode();
+            student2Id = (await s2Resp.Content.ReadFromJsonAsync<ApiResponse<StudentDto>>())!.Data!.Id;
+
+            using var teacherClient = _factory.CreateClient();
+            var tchLogin = await teacherClient.PostAsJsonAsync("/api/v1/auth/login", new LoginRequestDto
+            {
+                Username = $"att.{tag}@school.local",
+                Password = $"AttPass@{tag}"
+            });
+            tchLogin.EnsureSuccessStatusCode();
+            var tchToken = (await tchLogin.Content.ReadFromJsonAsync<ApiResponse<LoginResponseDto>>())!.Data!.AccessToken;
+            teacherClient.DefaultRequestHeaders.Authorization =
+                new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", tchToken);
+
+            // 1. Teacher cannot access Admin submissions inbox
+            var forbiddenSubmissionsRes = await teacherClient.GetAsync("/api/v1/attendance/submissions");
+            Assert.Equal(HttpStatusCode.Forbidden, forbiddenSubmissionsRes.StatusCode);
+
+            // 2. Teacher submits attendance for the homeroom class to Admin
+            var submitRes = await teacherClient.PostAsJsonAsync("/api/v1/attendance/bulk", new BulkAttendanceDto
+            {
+                ClassId = classId,
+                AttendanceDate = attDate,
+                SubmitToAdmin = true,
+                Records = new List<BulkAttendanceItemDto>
+                {
+                    new() { StudentId = student1Id, Status = Domain.Enums.AttendanceStatus.Present },
+                    new() { StudentId = student2Id, Status = Domain.Enums.AttendanceStatus.Absent, Remarks = "ឈឺ" }
+                }
+            });
+            Assert.Equal(HttpStatusCode.OK, submitRes.StatusCode);
+            var submitBody = await submitRes.Content.ReadFromJsonAsync<ApiResponse<int>>();
+            Assert.Equal(2, submitBody!.Data);
+
+            // 3. Submission status visible to Teacher (Submitted = true, Acknowledged = false)
+            var statusRes = await teacherClient.GetAsync($"/api/v1/attendance/submission-status?classId={classId}&date={attDateStr}");
+            Assert.Equal(HttpStatusCode.OK, statusRes.StatusCode);
+            var statusBody = await statusRes.Content.ReadFromJsonAsync<ApiResponse<AttendanceSubmissionStatusDto>>();
+            Assert.NotNull(statusBody?.Data);
+            Assert.True(statusBody.Data.IsSubmitted);
+            Assert.False(statusBody.Data.IsAcknowledged);
+
+            // 4. Admin receives submission notification in inbox with accurate live counts
+            var adminInboxRes = await adminClient.GetAsync("/api/v1/attendance/submissions");
+            Assert.Equal(HttpStatusCode.OK, adminInboxRes.StatusCode);
+            var inbox = (await adminInboxRes.Content.ReadFromJsonAsync<ApiResponse<List<AttendanceSubmissionNotificationDto>>>())!.Data!;
+            var match = inbox.FirstOrDefault(x => x.ClassId == classId && x.AttendanceDate == attDateStr);
+            Assert.NotNull(match);
+            Assert.Equal(2, match.TotalStudents);
+            Assert.Equal(1, match.PresentCount);
+            Assert.Equal(1, match.AbsentCount);
+
+            // 5. Admin acknowledges (dismisses) submission
+            var dismissRes = await adminClient.PostAsync($"/api/v1/attendance/submissions/{match.NotificationId}/dismiss", null);
+            Assert.Equal(HttpStatusCode.OK, dismissRes.StatusCode);
+
+            // Status for Teacher now reflects Acknowledged = true
+            var afterAckStatusRes = await teacherClient.GetAsync($"/api/v1/attendance/submission-status?classId={classId}&date={attDateStr}");
+            var afterAckStatus = (await afterAckStatusRes.Content.ReadFromJsonAsync<ApiResponse<AttendanceSubmissionStatusDto>>())!.Data!;
+            Assert.True(afterAckStatus.IsSubmitted);
+            Assert.True(afterAckStatus.IsAcknowledged);
+
+            // 6. Teacher updates attendance and resubmits -> wakes up Admin notification again
+            var resubmitRes = await teacherClient.PostAsJsonAsync("/api/v1/attendance/bulk", new BulkAttendanceDto
+            {
+                ClassId = classId,
+                AttendanceDate = attDate,
+                SubmitToAdmin = true,
+                Records = new List<BulkAttendanceItemDto>
+                {
+                    new() { StudentId = student1Id, Status = Domain.Enums.AttendanceStatus.Present },
+                    new() { StudentId = student2Id, Status = Domain.Enums.AttendanceStatus.Excused, Remarks = "មានច្បាប់" }
+                }
+            });
+            Assert.Equal(HttpStatusCode.OK, resubmitRes.StatusCode);
+
+            var inboxAfterResubmit = (await (await adminClient.GetAsync("/api/v1/attendance/submissions"))
+                .Content.ReadFromJsonAsync<ApiResponse<List<AttendanceSubmissionNotificationDto>>>())!.Data!;
+            var updatedMatch = inboxAfterResubmit.FirstOrDefault(x => x.ClassId == classId && x.AttendanceDate == attDateStr);
+            Assert.NotNull(updatedMatch);
+            Assert.Equal(1, updatedMatch.ExcusedCount);
+            Assert.Equal(0, updatedMatch.AbsentCount);
+
+            // Clean up notification read state so inbox stays clean
+            await adminClient.PostAsync($"/api/v1/attendance/submissions/{updatedMatch.NotificationId}/dismiss", null);
+        }
+        finally
+        {
+            if (student1Id > 0) await adminClient.DeleteAsync($"/api/v1/students/{student1Id}");
+            if (student2Id > 0) await adminClient.DeleteAsync($"/api/v1/students/{student2Id}");
+            if (classId > 0) await adminClient.DeleteAsync($"/api/v1/academics/classes/{classId}");
+            if (teacherId > 0) await adminClient.DeleteAsync($"/api/v1/teachers/{teacherId}");
+        }
+    }
 }

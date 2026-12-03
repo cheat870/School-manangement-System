@@ -98,20 +98,26 @@ public class AttendanceService
         return ApiResponse<AttendanceSummaryDto>.Ok(summary);
     }
 
+    private const string AttendanceSubmissionType = "AttendanceSubmission";
+    private const string SubmitterSeparator = " បានបញ្ជូនវត្តមានថ្នាក់ ";
+
     public async Task<ApiResponse<int>> SaveBulkAttendanceAsync(BulkAttendanceDto request, CancellationToken cancellationToken = default)
     {
-        var schoolClass = await _context.SchoolClasses.FindAsync(new object[] { request.ClassId }, cancellationToken);
+        var schoolClass = await _context.SchoolClasses
+            .Include(c => c.HomeroomTeacher)
+            .FirstOrDefaultAsync(c => c.Id == request.ClassId, cancellationToken);
         if (schoolClass == null)
         {
             return ApiResponse<int>.Fail("NOT_FOUND", "Class not found.");
         }
 
         var date = request.AttendanceDate.Date;
+        var nextDate = date.AddDays(1);
         var studentIds = request.Records.Select(r => r.StudentId).ToList();
 
         // Get existing records for this class and date
         var existingRecords = await _context.AttendanceRecords
-            .Where(a => a.ClassId == request.ClassId && a.AttendanceDate.Date == date && studentIds.Contains(a.StudentId))
+            .Where(a => a.ClassId == request.ClassId && a.AttendanceDate >= date && a.AttendanceDate < nextDate && studentIds.Contains(a.StudentId))
             .ToListAsync(cancellationToken);
 
         var existingMap = existingRecords.ToDictionary(r => r.StudentId);
@@ -145,6 +151,80 @@ public class AttendanceService
 
         await _context.SaveChangesAsync(cancellationToken);
 
+        var shouldNotifyAdmin = request.SubmitToAdmin || _currentUserService.Role == UserRoleType.Teacher;
+        if (shouldNotifyAdmin)
+        {
+            var submitterName = await ResolveCurrentSubmitterNameAsync(schoolClass, cancellationToken);
+            var dayRecords = await _context.AttendanceRecords.AsNoTracking()
+                .Where(a => a.ClassId == request.ClassId && a.AttendanceDate >= date && a.AttendanceDate < nextDate)
+                .ToListAsync(cancellationToken);
+
+            int total = dayRecords.Count > 0 ? dayRecords.Count : request.Records.Count;
+            int present = dayRecords.Count > 0
+                ? dayRecords.Count(r => r.Status == AttendanceStatus.Present)
+                : request.Records.Count(r => r.Status == AttendanceStatus.Present);
+            int late = dayRecords.Count > 0
+                ? dayRecords.Count(r => r.Status == AttendanceStatus.Late)
+                : request.Records.Count(r => r.Status == AttendanceStatus.Late);
+            int absent = dayRecords.Count > 0
+                ? dayRecords.Count(r => r.Status == AttendanceStatus.Absent)
+                : request.Records.Count(r => r.Status == AttendanceStatus.Absent);
+            int excused = dayRecords.Count > 0
+                ? dayRecords.Count(r => r.Status == AttendanceStatus.Excused)
+                : request.Records.Count(r => r.Status == AttendanceStatus.Excused);
+            int rate = total > 0 ? (int)Math.Round((double)present / total * 100) : 0;
+
+            var linkTag = BuildSubmissionLinkTag(schoolClass.Id, date);
+            var title = $"បញ្ជូនវត្តមាន៖ {schoolClass.Name} ({date:dd/MM/yyyy})";
+            var message = $"{submitterName}{SubmitterSeparator}{schoolClass.Name} ថ្ងៃទី {date:dd/MM/yyyy} • សរុប {total} នាក់ (វត្តមាន {present}, យឺត {late}, អវត្តមាន {absent}, ច្បាប់ {excused}) • អត្រា {rate}%";
+
+            var adminUserIds = await _context.Users.AsNoTracking()
+                .Where(u => u.IsActive &&
+                    (u.Role == UserRoleType.SuperAdmin || u.Role == UserRoleType.SchoolAdmin || u.Role == UserRoleType.Principal))
+                .Select(u => u.Id)
+                .ToListAsync(cancellationToken);
+
+            var existingUnread = await _context.Notifications
+                .Where(n => n.Type == AttendanceSubmissionType && !n.IsRead && n.LinkUrl == linkTag)
+                .ToListAsync(cancellationToken);
+            var existingAdminIds = existingUnread.Select(n => n.UserId).ToHashSet();
+
+            var nowUtc = DateTime.UtcNow;
+            foreach (var notif in existingUnread)
+            {
+                notif.Title = title;
+                notif.Message = message;
+                notif.UpdatedAtUtc = nowUtc;
+            }
+
+            foreach (var adminUserId in adminUserIds)
+            {
+                if (!existingAdminIds.Contains(adminUserId))
+                {
+                    _context.Notifications.Add(new Notification
+                    {
+                        UserId = adminUserId,
+                        Title = title,
+                        Message = message,
+                        Type = AttendanceSubmissionType,
+                        LinkUrl = linkTag,
+                        IsRead = false
+                    });
+                }
+            }
+
+            await _context.SaveChangesAsync(cancellationToken);
+
+            await _auditService.LogAsync(
+                "SubmitAttendance",
+                "AttendanceRecord",
+                request.ClassId.ToString(),
+                $"{submitterName} submitted {affectedCount} attendance records for class {schoolClass.Name} on {date:yyyy-MM-dd} to administrator.",
+                cancellationToken);
+
+            return ApiResponse<int>.Ok(affectedCount, $"Submitted attendance for {affectedCount} students to administrator.");
+        }
+
         await _auditService.LogAsync(
             "BulkAttendance",
             "AttendanceRecord",
@@ -153,5 +233,199 @@ public class AttendanceService
             cancellationToken);
 
         return ApiResponse<int>.Ok(affectedCount, $"Saved attendance for {affectedCount} students.");
+    }
+
+    public async Task<ApiResponse<List<AttendanceSubmissionNotificationDto>>> GetSubmittedAttendanceNotificationsAsync(
+        bool includeRead = false,
+        CancellationToken cancellationToken = default)
+    {
+        var query = _context.Notifications.AsNoTracking()
+            .Where(n => n.Type == AttendanceSubmissionType);
+
+        if (!includeRead)
+        {
+            query = query.Where(n => !n.IsRead);
+        }
+
+        var rows = await query
+            .OrderByDescending(n => n.CreatedAtUtc)
+            .Take(200)
+            .ToListAsync(cancellationToken);
+
+        var distinct = rows
+            .GroupBy(n => n.LinkUrl ?? n.Id.ToString())
+            .Select(g => g.OrderByDescending(x => x.UpdatedAtUtc ?? x.CreatedAtUtc).First())
+            .OrderByDescending(n => n.UpdatedAtUtc ?? n.CreatedAtUtc)
+            .ToList();
+
+        var parsedTags = distinct
+            .Select(n => new { Notification = n, Parsed = ParseSubmissionLinkTag(n.LinkUrl) })
+            .Where(x => x.Parsed.HasValue)
+            .ToList();
+
+        var classIds = parsedTags.Select(x => x.Parsed!.Value.ClassId).Distinct().ToList();
+        var classMap = classIds.Count > 0
+            ? await _context.SchoolClasses.AsNoTracking()
+                .Where(c => classIds.Contains(c.Id))
+                .ToDictionaryAsync(c => c.Id, cancellationToken)
+            : new Dictionary<long, SchoolClass>();
+
+        var result = new List<AttendanceSubmissionNotificationDto>();
+        foreach (var item in parsedTags)
+        {
+            var (classId, attDate) = item.Parsed!.Value;
+            var nextDate = attDate.AddDays(1);
+            var dayRecords = await _context.AttendanceRecords.AsNoTracking()
+                .Where(a => a.ClassId == classId && a.AttendanceDate >= attDate && a.AttendanceDate < nextDate)
+                .ToListAsync(cancellationToken);
+
+            var className = classMap.TryGetValue(classId, out var cls) ? cls.Name : $"Class #{classId}";
+            result.Add(new AttendanceSubmissionNotificationDto
+            {
+                NotificationId = item.Notification.Id,
+                ClassId = classId,
+                ClassName = className,
+                AttendanceDate = attDate.ToString("yyyy-MM-dd"),
+                SubmittedByName = ExtractSubmitterName(item.Notification.Message),
+                TotalStudents = dayRecords.Count,
+                PresentCount = dayRecords.Count(r => r.Status == AttendanceStatus.Present),
+                LateCount = dayRecords.Count(r => r.Status == AttendanceStatus.Late),
+                AbsentCount = dayRecords.Count(r => r.Status == AttendanceStatus.Absent),
+                ExcusedCount = dayRecords.Count(r => r.Status == AttendanceStatus.Excused),
+                Title = item.Notification.Title,
+                Message = item.Notification.Message,
+                CreatedAtUtc = item.Notification.UpdatedAtUtc ?? item.Notification.CreatedAtUtc,
+                IsRead = item.Notification.IsRead
+            });
+        }
+
+        return ApiResponse<List<AttendanceSubmissionNotificationDto>>.Ok(result);
+    }
+
+    public async Task<ApiResponse<AttendanceSubmissionStatusDto>> GetSubmissionStatusAsync(
+        long classId,
+        DateTime date,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedDate = date.Date;
+        var linkTag = BuildSubmissionLinkTag(classId, normalizedDate);
+
+        var notifications = await _context.Notifications.AsNoTracking()
+            .Where(n => n.Type == AttendanceSubmissionType && n.LinkUrl == linkTag)
+            .OrderByDescending(n => n.CreatedAtUtc)
+            .ToListAsync(cancellationToken);
+
+        if (notifications.Count == 0)
+        {
+            return ApiResponse<AttendanceSubmissionStatusDto>.Ok(new AttendanceSubmissionStatusDto
+            {
+                ClassId = classId,
+                AttendanceDate = normalizedDate.ToString("yyyy-MM-dd"),
+                IsSubmitted = false,
+                IsAcknowledged = false
+            });
+        }
+
+        var latest = notifications
+            .OrderByDescending(n => n.UpdatedAtUtc ?? n.CreatedAtUtc)
+            .First();
+
+        return ApiResponse<AttendanceSubmissionStatusDto>.Ok(new AttendanceSubmissionStatusDto
+        {
+            ClassId = classId,
+            AttendanceDate = normalizedDate.ToString("yyyy-MM-dd"),
+            IsSubmitted = true,
+            IsAcknowledged = !notifications.Any(n => !n.IsRead),
+            SubmittedByName = ExtractSubmitterName(latest.Message),
+            SubmittedAtUtc = latest.UpdatedAtUtc ?? latest.CreatedAtUtc
+        });
+    }
+
+    public async Task<ApiResponse<bool>> DismissAttendanceSubmissionAsync(
+        long notificationId,
+        CancellationToken cancellationToken = default)
+    {
+        var target = await _context.Notifications
+            .FirstOrDefaultAsync(n => n.Id == notificationId && n.Type == AttendanceSubmissionType, cancellationToken);
+        if (target == null)
+        {
+            return ApiResponse<bool>.Fail("NOT_FOUND", "Attendance submission notification not found.");
+        }
+
+        var siblings = !string.IsNullOrEmpty(target.LinkUrl)
+            ? await _context.Notifications
+                .Where(n => n.Type == AttendanceSubmissionType && !n.IsRead && n.LinkUrl == target.LinkUrl)
+                .ToListAsync(cancellationToken)
+            : new List<Notification> { target };
+
+        var nowUtc = DateTime.UtcNow;
+        foreach (var item in siblings)
+        {
+            item.IsRead = true;
+            item.UpdatedAtUtc = nowUtc;
+        }
+
+        await _context.SaveChangesAsync(cancellationToken);
+
+        await _auditService.LogAsync(
+            "AcknowledgeAttendance",
+            "Notification",
+            target.LinkUrl ?? target.Id.ToString(),
+            $"Administrator acknowledged attendance submission ({target.Title}).",
+            cancellationToken);
+
+        return ApiResponse<bool>.Ok(true);
+    }
+
+    private async Task<string> ResolveCurrentSubmitterNameAsync(SchoolClass schoolClass, CancellationToken cancellationToken)
+    {
+        if (_currentUserService.UserId.HasValue)
+        {
+            var user = await _context.Users.AsNoTracking()
+                .Include(u => u.Teacher)
+                .FirstOrDefaultAsync(u => u.Id == _currentUserService.UserId.Value, cancellationToken);
+
+            if (user != null)
+            {
+                if (!string.IsNullOrWhiteSpace(user.Teacher?.KhmerName))
+                    return user.Teacher.KhmerName;
+                if (!string.IsNullOrWhiteSpace(user.FullNameKhmer))
+                    return user.FullNameKhmer;
+                if (!string.IsNullOrWhiteSpace(user.FullNameEnglish))
+                    return user.FullNameEnglish;
+                if (!string.IsNullOrWhiteSpace(user.Username))
+                    return user.Username;
+            }
+        }
+
+        return !string.IsNullOrWhiteSpace(_currentUserService.Username)
+            ? _currentUserService.Username!
+            : (!string.IsNullOrWhiteSpace(schoolClass.HomeroomTeacher?.KhmerName) ? schoolClass.HomeroomTeacher.KhmerName : "លោកគ្រូ / អ្នកគ្រូ");
+    }
+
+    private static string BuildSubmissionLinkTag(long classId, DateTime date) =>
+        $"attendance:{classId}:{date:yyyy-MM-dd}";
+
+    private static (long ClassId, DateTime Date)? ParseSubmissionLinkTag(string? linkUrl)
+    {
+        if (string.IsNullOrWhiteSpace(linkUrl) || !linkUrl.StartsWith("attendance:", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var parts = linkUrl.Split(':');
+        if (parts.Length != 3 ||
+            !long.TryParse(parts[1], out var classId) ||
+            !DateTime.TryParseExact(parts[2], "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var date))
+        {
+            return null;
+        }
+
+        return (classId, date.Date);
+    }
+
+    private static string ExtractSubmitterName(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return string.Empty;
+        var idx = message.IndexOf(SubmitterSeparator, StringComparison.Ordinal);
+        return idx > 0 ? message[..idx].Trim() : string.Empty;
     }
 }

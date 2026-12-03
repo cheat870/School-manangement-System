@@ -104,6 +104,7 @@ export const km = {
   late: 'យឺត',
   excused: 'មានច្បាប់',
   saveAttendance: 'រក្សាទុកវត្តមាន',
+  submitAttendance: 'Submit • បញ្ជូនទៅអ្នកគ្រប់គ្រង',
   attendanceSummary: 'សង្ខេបវត្តមាន',
 
   // Grades & High School Assessment Module
