@@ -614,4 +614,82 @@ public class AuthAndEndpointIntegrationTests : IClassFixture<WebApplicationFacto
             if (teacherId > 0) await adminClient.DeleteAsync($"/api/v1/teachers/{teacherId}");
         }
     }
+
+    [Fact]
+    public async Task CreateTimetableSlot_AssigningSecondSubjectToTeacher_ReturnsMultiSubjectError()
+    {
+        using var adminClient = _factory.CreateClient();
+        var adminLogin = await adminClient.PostAsJsonAsync("/api/v1/auth/login", new LoginRequestDto
+        {
+            Username = "admin",
+            Password = "Admin@123"
+        });
+        adminLogin.EnsureSuccessStatusCode();
+        var adminToken = (await adminLogin.Content.ReadFromJsonAsync<ApiResponse<LoginResponseDto>>())!.Data!.AccessToken;
+        adminClient.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", adminToken);
+
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        long teacherId = 0;
+        long classId = 0;
+        long firstSlotId = 0;
+
+        try
+        {
+            var tchResp = await adminClient.PostAsJsonAsync("/api/v1/teachers", new CreateTeacherDto
+            {
+                EmployeeNumber = $"ONE-{tag}",
+                KhmerName = $"គ្រូមួយមុខ {tag}",
+                Email = $"one.{tag}@school.local"
+            });
+            tchResp.EnsureSuccessStatusCode();
+            teacherId = (await tchResp.Content.ReadFromJsonAsync<ApiResponse<TeacherDto>>())!.Data!.Id;
+
+            var clsResp = await adminClient.PostAsJsonAsync("/api/v1/academics/classes", new CreateSchoolClassDto
+            {
+                Name = $"ONE-CLS-{tag}",
+                GradeLevel = "ថ្នាក់ទី១២ (Test)",
+                Capacity = 40
+            });
+            clsResp.EnsureSuccessStatusCode();
+            classId = (await clsResp.Content.ReadFromJsonAsync<ApiResponse<SchoolClassDto>>())!.Data!.Id;
+
+            var subjects = (await (await adminClient.GetAsync("/api/v1/academics/subjects"))
+                .Content.ReadFromJsonAsync<ApiResponse<List<SubjectDto>>>())!.Data!;
+            var mathSub = subjects.First(s => s.Code.StartsWith("MATH"));
+            var khmSub = subjects.First(s => s.Code.StartsWith("KHM"));
+
+            var firstRes = await adminClient.PostAsJsonAsync("/api/v1/academics/timetable", new CreateTimetableDto
+            {
+                ClassId = classId,
+                SubjectId = mathSub.Id,
+                TeacherId = teacherId,
+                DayOfWeek = DayOfWeek.Monday,
+                StartTime = "07:00",
+                EndTime = "07:50"
+            });
+            Assert.Equal(HttpStatusCode.OK, firstRes.StatusCode);
+            firstSlotId = (await firstRes.Content.ReadFromJsonAsync<ApiResponse<TimetableDto>>())!.Data!.Id;
+
+            var secondRes = await adminClient.PostAsJsonAsync("/api/v1/academics/timetable", new CreateTimetableDto
+            {
+                ClassId = classId,
+                SubjectId = khmSub.Id,
+                TeacherId = teacherId,
+                DayOfWeek = DayOfWeek.Monday,
+                StartTime = "08:00",
+                EndTime = "08:50"
+            });
+            Assert.Equal(HttpStatusCode.BadRequest, secondRes.StatusCode);
+            var errBody = await secondRes.Content.ReadFromJsonAsync<ApiResponse<TimetableDto>>();
+            Assert.False(errBody!.Success);
+            Assert.Equal("TEACHER_MULTI_SUBJECT", errBody.Error?.Code);
+        }
+        finally
+        {
+            if (firstSlotId > 0) await adminClient.DeleteAsync($"/api/v1/academics/timetable/{firstSlotId}");
+            if (classId > 0) await adminClient.DeleteAsync($"/api/v1/academics/classes/{classId}");
+            if (teacherId > 0) await adminClient.DeleteAsync($"/api/v1/teachers/{teacherId}");
+        }
+    }
 }

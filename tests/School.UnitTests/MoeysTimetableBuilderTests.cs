@@ -80,11 +80,16 @@ public class MoeysTimetableBuilderTests
         {
             "គណិតវិទ្យា", "គណិតវិទ្យា", "គណិតវិទ្យា",
             "ភាសាខ្មែរ", "ភាសាខ្មែរ", "ភាសាខ្មែរ",
-            "រូបវិទ្យា ពត៌មានវិទ្យា", "រូបវិទ្យា",
-            "គីមីវិទ្យា ជីវវិទ្យា", "គីមីវិទ្យា ជីវវិទ្យា",
-            "ប្រវត្តិ ភូមិ សីលធម៌", "ប្រវត្តិ ភូមិ សីលធម៌", "ប្រវត្តិ ភូមិ សីលធម៌",
+            "រូបវិទ្យា", "រូបវិទ្យា",
+            "គីមីវិទ្យា",
+            "ជីវវិទ្យា",
+            "ប្រវត្តិវិទ្យា", "ប្រវត្តិវិទ្យា",
+            "ភូមិវិទ្យា",
+            "សីលធម៌-ពលរដ្ឋ",
+            "ផែនដីវិទ្យា",
             "ភាសាអង់គ្លេស", "ភាសាអង់គ្លេស",
-            "អប់រំកាយ ផែនដី"
+            "អប់រំកាយ និងកីឡា",
+            "ពត៌មានវិទ្យា និង STEM"
         };
         var teachers = specs.Select((sp, idx) => new Teacher
         {
@@ -96,9 +101,20 @@ public class MoeysTimetableBuilderTests
         }).ToList();
 
         var slots = MoeysTimetableBuilder.BuildTimetables(classes, subjectsByCode, teachers);
+        var codeById = subjectsByCode.Values.ToDictionary(s => s.Id, s => s.Code);
 
         Assert.Equal(250, slots.Count); // 3*30 + 5*32
         var maxTeacherHours = slots.GroupBy(s => s.TeacherId).Max(g => g.Count());
         Assert.True(maxTeacherHours <= MoeysTimetableBuilder.StandardHighSchoolWeeklyHours, $"Expected <= 18 hours/teacher, got {maxTeacherHours}");
+
+        // Every teacher teaches strictly 1 subject discipline
+        foreach (var group in slots.GroupBy(s => s.TeacherId))
+        {
+            var distinctDisciplines = group
+                .Select(s => MoeysTimetableBuilder.GetSubjectDiscipline(codeById[s.SubjectId]))
+                .Distinct()
+                .ToList();
+            Assert.Single(distinctDisciplines);
+        }
     }
 }

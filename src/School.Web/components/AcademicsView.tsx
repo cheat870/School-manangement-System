@@ -1236,22 +1236,49 @@ export default function AcademicsView() {
                     const std = tc.standardWorkloadHours || 18;
                     const over = tc.activeWorkloadHours >= std;
                     const lockedOut = over && editingSlot?.teacherId !== tc.id;
+                    const primarySub = tc.assignedSubjects?.[0];
                     return (
                       <option key={tc.id} value={tc.id} disabled={lockedOut}>
-                        {tc.khmerName} ({tc.activeWorkloadHours}/{std} {locale === 'km' ? 'ម៉ោង' : 'h'}{over ? (locale === 'km' ? ' - ពេញ ១៨ ម៉ោង' : ' - Full') : ''})
+                        {tc.khmerName}
+                        {primarySub ? ` [${primarySub}]` : ''} ({tc.activeWorkloadHours}/{std} {locale === 'km' ? 'ម៉ោង' : 'h'}
+                        {over ? (locale === 'km' ? ' - ពេញ ១៨ ម៉ោង' : ' - Full') : ''})
                       </option>
                     );
                   })}
                 </select>
                 {(() => {
                   const selTch = teachers.find(tc => tc.id === slotForm.teacherId);
+                  const selSub = subjects.find(s => s.id === slotForm.subjectId);
                   const std = selTch?.standardWorkloadHours || 18;
+                  const subPrefix = (selSub?.code || '').replace(/\d+$/, '');
+                  const existingSubName = selTch?.assignedSubjects?.[0];
+                  const matchingSubObj = existingSubName
+                    ? subjects.find(s => s.khmerName === existingSubName)
+                    : undefined;
+                  const existingPrefix = (matchingSubObj?.code || '').replace(/\d+$/, '');
+                  const mismatchSubject = Boolean(
+                    selTch &&
+                    existingSubName &&
+                    subPrefix &&
+                    existingPrefix &&
+                    subPrefix !== existingPrefix
+                  );
+
                   if (selTch && selTch.activeWorkloadHours >= std && editingSlot?.teacherId !== selTch.id) {
                     return (
                       <p className="mt-1 text-[11px] font-semibold text-rose-700">
                         {locale === 'km'
                           ? `${selTch.khmerName} មាន ${selTch.activeWorkloadHours}/${std} ម៉ោង/សប្តាហ៍រួចហើយ (មិនអាចដាក់លើស ១៨ ម៉ោងបានទេ)។`
                           : `${selTch.khmerName} already reached ${selTch.activeWorkloadHours}/${std} weekly hours (18h max).`}
+                      </p>
+                    );
+                  }
+                  if (mismatchSubject && selTch) {
+                    return (
+                      <p className="mt-1 text-[11px] font-semibold text-rose-700">
+                        {locale === 'km'
+                          ? `${selTch.khmerName} កំពុងបង្រៀន «${existingSubName}» រួចហើយ — គ្រូម្នាក់បង្រៀនបានតែមួយមុខវិជ្ជាប៉ុណ្ណោះ។`
+                          : `${selTch.khmerName} already teaches ${existingSubName} — each teacher teaches 1 subject only.`}
                       </p>
                     );
                   }

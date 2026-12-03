@@ -596,9 +596,15 @@ export default function TeachersView() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">{t.specialization}</label>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  {t.specialization}{' '}
+                  <span className="text-[11px] font-normal text-blue-600">
+                    ({locale === 'km' ? 'គ្រូម្នាក់បង្រៀនតែមួយមុខវិជ្ជា • ≤ ១៨ ម៉ោង/សប្តាហ៍' : '1 subject per teacher • max 18h/week'})
+                  </span>
+                </label>
                 <input
                   type="text"
+                  placeholder={locale === 'km' ? 'ឧ. គណិតវិទ្យា ថ្នាក់ទី១០-១២' : 'e.g. Mathematics'}
                   value={formData.specialization}
                   onChange={(e) => setFormData({ ...formData, specialization: e.target.value })}
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
