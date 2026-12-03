@@ -11,7 +11,6 @@ import StudentsView from '@/components/StudentsView';
 import TeachersView from '@/components/TeachersView';
 import AcademicsView from '@/components/AcademicsView';
 import StudentScheduleView from '@/components/StudentScheduleView';
-import CourseRegistrationView from '@/components/CourseRegistrationView';
 import AttendanceView from '@/components/AttendanceView';
 import GradesView from '@/components/GradesView';
 import AnnouncementsView from '@/components/AnnouncementsView';
@@ -336,7 +335,6 @@ export default function Home() {
       case 'teachers': return t.teachers;
       case 'academics': return t.academics;
       case 'schedule': return isTeacher ? (locale === 'km' ? 'កាលវិភាគបង្រៀន' : 'Teaching Timetable') : t.scheduleBuildings;
-      case 'registration': return t.courseRegistration;
       case 'attendance': return t.attendance;
       case 'grades': return t.grades;
       case 'announcements': return t.announcements;
@@ -369,7 +367,6 @@ export default function Home() {
           {currentTab === 'teachers' && <TeachersView />}
           {currentTab === 'academics' && <AcademicsView />}
           {currentTab === 'schedule' && <StudentScheduleView />}
-          {currentTab === 'registration' && <CourseRegistrationView />}
           {currentTab === 'attendance' && <AttendanceView />}
           {currentTab === 'grades' && <GradesView />}
           {currentTab === 'announcements' && <AnnouncementsView />}

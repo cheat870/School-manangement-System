@@ -14,8 +14,7 @@ import {
   Megaphone,
   FileSpreadsheet,
   LogOut,
-  Sparkles,
-  ClipboardList
+  Sparkles
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -46,7 +45,6 @@ export default function Sidebar({ currentTab, onSelectTab, isMobileOpen, onClose
         { id: 'teachers', label: t.teachers, icon: GraduationCap },
         { id: 'academics', label: t.academics, icon: BookOpen },
         { id: 'schedule', label: t.scheduleBuildings, icon: CalendarDays },
-        { id: 'registration', label: t.courseRegistration, icon: ClipboardList },
         { id: 'attendance', label: t.attendance, icon: CalendarCheck },
         { id: 'grades', label: t.grades, icon: Award },
         { id: 'announcements', label: t.announcements, icon: Megaphone },

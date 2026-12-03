@@ -9,7 +9,6 @@ export const km = {
   scheduleBuildings: 'កាលវិភាគសិក្សាសិស្ស',
   attendance: 'វត្តមានសិស្ស',
   grades: 'ពិន្ទុ & ចំណាត់ថ្នាក់សិស្ស',
-  courseRegistration: 'ជ្រើសរើសផ្នែកសិក្សា (វិទ្យាសាស្ត្រ/សង្គម)',
   finance: 'ថវិកាដំណើរការសាលា & អាហារូបករណ៍',
   announcements: 'សេចក្តីជូនដំណឹង',
   reports: 'របាយការណ៍សាលារៀន',
