@@ -103,7 +103,7 @@ public class MoeysTimetableBuilderTests
         var slots = MoeysTimetableBuilder.BuildTimetables(classes, subjectsByCode, teachers);
         var codeById = subjectsByCode.Values.ToDictionary(s => s.Id, s => s.Code);
 
-        Assert.Equal(250, slots.Count); // 3*30 + 5*32
+        Assert.Equal(248, slots.Count); // 4*30 (Grades 7-10) + 4*32 (Grades 11-12)
         var maxTeacherHours = slots.GroupBy(s => s.TeacherId).Max(g => g.Count());
         Assert.True(maxTeacherHours <= MoeysTimetableBuilder.StandardHighSchoolWeeklyHours, $"Expected <= 18 hours/teacher, got {maxTeacherHours}");
 
@@ -116,5 +116,37 @@ public class MoeysTimetableBuilderTests
                 .ToList();
             Assert.Single(distinctDisciplines);
         }
+    }
+
+    [Fact]
+    public void GetMoeysQuotas_MatchesCambodianMoeysWeeklyPeriodAllocationByGradeAndTrack()
+    {
+        var g7 = MoeysTimetableBuilder.GetMoeysQuotas(new SchoolClass { Name = "7A", GradeLevel = "ថ្នាក់ទី៧" }).ToDictionary(x => x.Code, x => x.Periods);
+        var g10 = MoeysTimetableBuilder.GetMoeysQuotas(new SchoolClass { Name = "10A", GradeLevel = "ថ្នាក់ទី១០" }).ToDictionary(x => x.Code, x => x.Periods);
+        var g12Sci = MoeysTimetableBuilder.GetMoeysQuotas(new SchoolClass { Name = "12Sc-A", GradeLevel = "ថ្នាក់ទី១២ វិទ្យាសាស្ត្រ" }).ToDictionary(x => x.Code, x => x.Periods);
+        var g12Soc = MoeysTimetableBuilder.GetMoeysQuotas(new SchoolClass { Name = "12Soc-A", GradeLevel = "ថ្នាក់ទី១២ សង្គម" }).ToDictionary(x => x.Code, x => x.Periods);
+
+        Assert.Equal(30, g7.Values.Sum());
+        Assert.Equal(4, g7["ENG09"]);
+
+        Assert.Equal(30, g10.Values.Sum());
+        Assert.Equal(4, g10["MATH12"]);
+        Assert.Equal(4, g10["KHM12"]);
+        Assert.Equal(4, g10["ENG12"]);
+        Assert.Equal(2, g10["PHYS12"]);
+
+        Assert.Equal(32, g12Sci.Values.Sum());
+        Assert.Equal(6, g12Sci["MATH12"]);
+        Assert.Equal(3, g12Sci["KHM12"]);
+        Assert.Equal(4, g12Sci["ENG12"]);
+        Assert.InRange(g12Sci["PHYS12"], 3, 4);
+        Assert.InRange(g12Sci["GEO12"], 1, 2);
+
+        Assert.Equal(32, g12Soc.Values.Sum());
+        Assert.Equal(6, g12Soc["KHM12"]);
+        Assert.Equal(3, g12Soc["MATH12"]);
+        Assert.Equal(4, g12Soc["ENG12"]);
+        Assert.InRange(g12Soc["HIST12"], 3, 4);
+        Assert.InRange(g12Soc["PHYS12"], 1, 2);
     }
 }

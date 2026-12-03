@@ -7,7 +7,7 @@ namespace School.Application.Services;
 
 /// <summary>
 /// Builds official Cambodian MoEYS (ក្រសួងអប់រំ យុវជន និងកីឡា) weekly timetables
-/// for Grades 7-12 (50-minute periods across Mon-Sat with Lower Secondary 30h & Upper Secondary 32h)
+/// for Grades 7-12 (50-minute periods across Mon-Sat with Grades 7-10: 30h core & Grades 11-12: 32h)
 /// respecting Cambodia's 18 hours/week statutory high school teacher workload norm.
 /// </summary>
 public static class MoeysTimetableBuilder
@@ -278,6 +278,42 @@ public static class MoeysTimetableBuilder
                 Specialization = "រូបវិទ្យា ថ្នាក់ទី៧-៩",
                 HireDate = DateTime.UtcNow.AddYears(-3),
                 Status = TeacherStatus.Active
+            },
+            new()
+            {
+                EmployeeNumber = "TCH-2025-023",
+                KhmerName = "អ្នកគ្រូ សំអាង រស្មី",
+                EnglishName = "Ms. Reaksmey Samang",
+                Email = "reaksmey.samang@school.gov.kh",
+                Phone = "012224466",
+                Department = "ក្រុមបច្ចេកទេស គីមីវិទ្យា (Chemistry)",
+                Specialization = "គីមីវិទ្យា ថ្នាក់ទី៧-១០",
+                HireDate = DateTime.UtcNow.AddYears(-3),
+                Status = TeacherStatus.Active
+            },
+            new()
+            {
+                EmployeeNumber = "TCH-2025-024",
+                KhmerName = "អ្នកគ្រូ ឈឿន សុភ័ក្រ",
+                EnglishName = "Ms. Sopheak Chhoeun",
+                Email = "sopheak.chhoeun@school.gov.kh",
+                Phone = "012336688",
+                Department = "ក្រុមបច្ចេកទេស ភូមិវិទ្យា (Geography)",
+                Specialization = "ភូមិវិទ្យា ថ្នាក់ទី៧-១០",
+                HireDate = DateTime.UtcNow.AddYears(-3),
+                Status = TeacherStatus.Active
+            },
+            new()
+            {
+                EmployeeNumber = "TCH-2025-025",
+                KhmerName = "លោកគ្រូ មាស សុផល",
+                EnglishName = "Mr. Sophal Meas",
+                Email = "sophal.meas@school.gov.kh",
+                Phone = "012447799",
+                Department = "ក្រុមបច្ចេកទេស សីលធម៌-ពលរដ្ឋ (Civics)",
+                Specialization = "សីលធម៌-ពលរដ្ឋវិជ្ជា ថ្នាក់ទី៧-១០",
+                HireDate = DateTime.UtcNow.AddYears(-4),
+                Status = TeacherStatus.Active
             }
         };
 
@@ -355,71 +391,59 @@ public static class MoeysTimetableBuilder
     }
 
     /// <summary>
-    /// Official MoEYS Cambodia subject period allocations per week (30h Lower Secondary, 32h Upper Secondary).
+    /// Official MoEYS Cambodia subject period allocations per week
+    /// (Grades 7-10: 30h core, Grades 11-12 Science & Social Science: 32h).
     /// </summary>
     public static List<(string Code, int Periods)> GetMoeysQuotas(SchoolClass cls)
     {
         var label = $"{cls.Name} {cls.GradeLevel}";
 
-        if (label.Contains("12") || label.Contains("១២"))
+        if (label.Contains("12") || label.Contains("១២") ||
+            label.Contains("11") || label.Contains("១១"))
         {
             if (label.Contains("Soc", StringComparison.OrdinalIgnoreCase) || label.Contains("សង្គម"))
             {
                 return
                 [
-                    ("KHM12", 6), ("HIST12", 5), ("GEO12", 4), ("CIV12", 4),
-                    ("ES12", 3), ("MATH12", 3), ("ENG12", 3), ("ICT12", 2), ("PE712", 2)
-                ]; // 32 periods/week (Social Science - BACII)
+                    ("KHM12", 6), ("MATH12", 3), ("HIST12", 4), ("GEO12", 4),
+                    ("CIV12", 4), ("ENG12", 4), ("PHYS12", 1), ("CHEM12", 1),
+                    ("BIO12", 1), ("ES12", 1), ("PE712", 2), ("ICT12", 1)
+                ]; // 32 periods/week (Grades 11-12 Social Science)
             }
             return
             [
-                ("MATH12", 6), ("PHYS12", 5), ("CHEM12", 4), ("BIO12", 4),
-                ("KHM12", 4), ("ENG12", 3), ("HIST12", 2), ("ICT12", 2), ("PE712", 2)
-            ]; // 32 periods/week (Science - BACII)
-        }
-
-        if (label.Contains("11") || label.Contains("១១"))
-        {
-            if (label.Contains("Soc", StringComparison.OrdinalIgnoreCase) || label.Contains("សង្គម"))
-            {
-                return
-                [
-                    ("KHM12", 6), ("HIST12", 5), ("GEO12", 4), ("CIV12", 4),
-                    ("ES12", 3), ("MATH12", 3), ("ENG12", 3), ("ICT12", 2), ("PE712", 2)
-                ]; // 32 periods/week
-            }
-            return
-            [
-                ("MATH12", 6), ("PHYS12", 5), ("CHEM12", 4), ("BIO12", 4),
-                ("KHM12", 4), ("ENG12", 3), ("HIST12", 2), ("CIV12", 1), ("ICT12", 1), ("PE712", 2)
-            ]; // 32 periods/week
+                ("MATH12", 6), ("KHM12", 3), ("PHYS12", 4), ("CHEM12", 4),
+                ("BIO12", 3), ("HIST12", 2), ("GEO12", 1), ("CIV12", 1),
+                ("ENG12", 4), ("ES12", 1), ("PE712", 2), ("ICT12", 1)
+            ]; // 32 periods/week (Grades 11-12 Science)
         }
 
         if (label.Contains("10") || label.Contains("១០"))
         {
             return
             [
-                ("KHM12", 5), ("MATH12", 5), ("PHYS12", 3), ("CHEM12", 3), ("BIO12", 3),
-                ("HIST12", 2), ("GEO12", 2), ("CIV12", 2), ("ES12", 1), ("ENG12", 3), ("ICT12", 1), ("PE712", 2)
-            ]; // 32 periods/week (Grade 10 Foundation)
+                ("KHM12", 4), ("MATH12", 4), ("PHYS12", 2), ("CHEM12", 2), ("BIO12", 2),
+                ("HIST12", 2), ("GEO12", 2), ("CIV12", 2), ("ENG12", 4), ("ES12", 2),
+                ("PE712", 2), ("ICT12", 2)
+            ]; // 30 periods/week (Grade 10 General Foundation)
         }
 
         if (label.Contains("9") || label.Contains("៩"))
         {
             return
             [
-                ("MATH09", 6), ("KHM09", 5), ("PHYS09", 2), ("CHEM09", 2),
-                ("BIO09", 2), ("ES09", 1), ("HIST09", 2), ("GEO09", 2),
-                ("CIV09", 2), ("ENG09", 3), ("PE712", 2), ("ICT12", 1)
-            ]; // 30 periods/week (Grade 9 Diploma - 12 separate subjects)
+                ("MATH09", 6), ("KHM09", 5), ("ENG09", 4), ("PHYS09", 2),
+                ("CHEM09", 2), ("BIO09", 1), ("ES09", 1), ("HIST09", 2),
+                ("GEO09", 2), ("CIV09", 2), ("PE712", 2), ("ICT12", 1)
+            ]; // 30 periods/week (Grade 9 Diploma)
         }
 
         // Grades 7 & 8 (Lower Secondary - 12 separate subjects)
         return
         [
-            ("KHM09", 6), ("MATH09", 5), ("PHYS09", 2), ("CHEM09", 2),
-            ("BIO09", 2), ("ES09", 1), ("HIST09", 2), ("GEO09", 2),
-            ("CIV09", 2), ("ENG09", 3), ("PE712", 2), ("ICT12", 1)
+            ("KHM09", 6), ("MATH09", 5), ("ENG09", 4), ("PHYS09", 2),
+            ("CHEM09", 2), ("BIO09", 1), ("ES09", 1), ("HIST09", 2),
+            ("GEO09", 2), ("CIV09", 2), ("PE712", 2), ("ICT12", 1)
         ]; // 30 periods/week
     }
 
@@ -515,11 +539,11 @@ public static class MoeysTimetableBuilder
             "MATH" => new[] { Pick("TEA-2026-0001"), Pick("TCH-2025-009"), Pick("TCH-2025-020"), Pick("TCH-2025-001") },
             "KHM" => new[] { Pick("TCH-2025-010"), Pick("TCH-2025-008"), Pick("TCH-2025-021"), Pick("TCH-2025-002") },
             "PHYS" => new[] { Pick("TCH-2025-011"), Pick("TCH-2025-022"), Pick("TCH-2025-003") },
-            "CHEM" => new[] { Pick("TCH-2025-005") },
+            "CHEM" => new[] { Pick("TCH-2025-005"), Pick("TCH-2025-023") },
             "BIO" => new[] { Pick("TCH-2025-013") },
             "HIST" => new[] { Pick("TCH-2025-006"), Pick("TCH-2025-019") },
-            "GEO" => new[] { Pick("TCH-2025-014") },
-            "CIV" => new[] { Pick("TCH-2025-015") },
+            "GEO" => new[] { Pick("TCH-2025-014"), Pick("TCH-2025-024") },
+            "CIV" => new[] { Pick("TCH-2025-015"), Pick("TCH-2025-025") },
             "ES" => new[] { Pick("TCH-2025-016") },
             "ENG" => new[] { Pick("TCH-2025-012"), Pick("TCH-2025-017"), Pick("TCH-2025-004") },
             "PE" => new[] { Pick("TCH-2025-007") },

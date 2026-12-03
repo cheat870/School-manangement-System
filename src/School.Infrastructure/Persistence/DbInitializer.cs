@@ -423,13 +423,13 @@ public static class DbInitializer
             ("MATH12", "គណិតវិទ្យា (ថ្នាក់ទី១២ វិទ្យាសាស្ត្រ)", "Advanced Mathematics Grade 12 (Science)", 6),
             ("PHYS12", "រូបវិទ្យា (ថ្នាក់ទី១២ វិទ្យាសាស្ត្រ)", "Physics Grade 12 (Science)", 4),
             ("CHEM12", "គីមីវិទ្យា (ថ្នាក់ទី១២ វិទ្យាសាស្ត្រ)", "Chemistry Grade 12 (Science)", 4),
-            ("BIO12", "ជីវវិទ្យា (ថ្នាក់ទី១២ វិទ្យាសាស្ត្រ)", "Biology Grade 12 (Science)", 4),
-            ("KHM12", "អក្សរសាស្ត្រខ្មែរ (ថ្នាក់ទី១២)", "Khmer Literature Grade 12", 5),
-            ("ENG12", "ភាសាអង់គ្លេស (ថ្នាក់ទី១២)", "English Grade 12", 3),
+            ("BIO12", "ជីវវិទ្យា (ថ្នាក់ទី១២ វិទ្យាសាស្ត្រ)", "Biology Grade 12 (Science)", 3),
+            ("KHM12", "អក្សរសាស្ត្រខ្មែរ (ថ្នាក់ទី១២)", "Khmer Literature Grade 12", 4),
+            ("ENG12", "ភាសាអង់គ្លេស (ថ្នាក់ទី១២)", "English Grade 12", 4),
             ("HIST12", "ប្រវត្តិវិទ្យា (ថ្នាក់ទី១២ សង្គម)", "History Grade 12 (Social)", 4),
             ("GEO12", "ភូមិវិទ្យា (ថ្នាក់ទី១២ សង្គម)", "Geography Grade 12 (Social)", 4),
             ("CIV12", "សីលធម៌-ពលរដ្ឋវិជ្ជា (ថ្នាក់ទី១២ សង្គម)", "Civics Grade 12 (Social)", 4),
-            ("ES12", "ផែនដីនិងបរិស្ថានវិទ្យា (ថ្នាក់ទី១២ សង្គម)", "Earth & Environmental Science Grade 12 (Social)", 3),
+            ("ES12", "ផែនដីនិងបរិស្ថានវិទ្យា (ថ្នាក់ទី១២ សង្គម)", "Earth & Environmental Science Grade 12 (Social)", 1),
             ("PE712", "អប់រំកាយ និងកីឡា (ទី៧-១២)", "Physical Education & Sports (Grades 7-12)", 2),
             ("ICT12", "ពត៌មានវិទ្យា និង STEM", "Information Technology & STEM (High School)", 2),
 
@@ -438,12 +438,12 @@ public static class DbInitializer
             ("MATH09", "គណិតវិទ្យា (អនុវិទ្យាល័យ ៧-៩)", "Mathematics (Grades 7-9)", 5),
             ("PHYS09", "រូបវិទ្យា (អនុវិទ្យាល័យ ៧-៩)", "Physics (Grades 7-9)", 2),
             ("CHEM09", "គីមីវិទ្យា (អនុវិទ្យាល័យ ៧-៩)", "Chemistry (Grades 7-9)", 2),
-            ("BIO09", "ជីវវិទ្យា (អនុវិទ្យាល័យ ៧-៩)", "Biology (Grades 7-9)", 2),
+            ("BIO09", "ជីវវិទ្យា (អនុវិទ្យាល័យ ៧-៩)", "Biology (Grades 7-9)", 1),
             ("ES09", "ផែនដីវិទ្យា (អនុវិទ្យាល័យ ៧-៩)", "Earth Science (Grades 7-9)", 1),
             ("HIST09", "ប្រវត្តិវិទ្យា (អនុវិទ្យាល័យ ៧-៩)", "History (Grades 7-9)", 2),
             ("GEO09", "ភូមិវិទ្យា (អនុវិទ្យាល័យ ៧-៩)", "Geography (Grades 7-9)", 2),
             ("CIV09", "សីលធម៌-ពលរដ្ឋ (អនុវិទ្យាល័យ ៧-៩)", "Civics & Morality (Grades 7-9)", 2),
-            ("ENG09", "ភាសាអង់គ្លេស (អនុវិទ្យាល័យ ៧-៩)", "English (Grades 7-9)", 3)
+            ("ENG09", "ភាសាអង់គ្លេស (អនុវិទ្យាល័យ ៧-៩)", "English (Grades 7-9)", 4)
         };
 
         var existingSubjects = await context.Subjects.ToListAsync();
