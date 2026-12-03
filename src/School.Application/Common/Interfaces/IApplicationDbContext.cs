@@ -29,6 +29,7 @@ public interface IApplicationDbContext
     DbSet<StudentSubjectEnrollment> StudentSubjectEnrollments { get; }
 
     DbSet<AttendanceRecord> AttendanceRecords { get; }
+    DbSet<AttendanceSessionLog> AttendanceSessionLogs { get; }
     DbSet<Exam> Exams { get; }
     DbSet<GradeRecord> GradeRecords { get; }
     DbSet<GradingScale> GradingScales { get; }

@@ -32,6 +32,13 @@ public class AttendanceController : ControllerBase
         return Ok(result);
     }
 
+    [HttpGet("student-counts")]
+    public async Task<ActionResult<ApiResponse<List<StudentAttendanceCountDto>>>> GetStudentAttendanceCounts([FromQuery] long classId, CancellationToken cancellationToken)
+    {
+        var result = await _attendanceService.GetStudentAttendanceCountsAsync(classId, cancellationToken);
+        return Ok(result);
+    }
+
     [HttpPost("bulk")]
     [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal,Teacher")]
     public async Task<ActionResult<ApiResponse<int>>> SaveBulkAttendance([FromBody] BulkAttendanceDto request, CancellationToken cancellationToken)

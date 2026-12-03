@@ -69,6 +69,16 @@ public class AttendanceSubmissionStatusDto
     public DateTime? SubmittedAtUtc { get; set; }
 }
 
+public class StudentAttendanceCountDto
+{
+    public long StudentId { get; set; }
+    public int PresentCount { get; set; }
+    public int LateCount { get; set; }
+    public int AbsentCount { get; set; }
+    public int ExcusedCount { get; set; }
+    public int TotalCount => PresentCount + LateCount + AbsentCount + ExcusedCount;
+}
+
 public class AttendanceFilterDto
 {
     public long? ClassId { get; set; }

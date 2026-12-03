@@ -149,29 +149,63 @@ public class AttendanceService
             }
         }
 
-        await _context.SaveChangesAsync(cancellationToken);
-
         var shouldNotifyAdmin = request.SubmitToAdmin || _currentUserService.Role == UserRoleType.Teacher;
         if (shouldNotifyAdmin)
         {
-            var submitterName = await ResolveCurrentSubmitterNameAsync(schoolClass, cancellationToken);
-            var dayRecords = await _context.AttendanceRecords.AsNoTracking()
-                .Where(a => a.ClassId == request.ClassId && a.AttendanceDate >= date && a.AttendanceDate < nextDate)
+            foreach (var item in request.Records)
+            {
+                _context.AttendanceSessionLogs.Add(new AttendanceSessionLog
+                {
+                    ClassId = request.ClassId,
+                    StudentId = item.StudentId,
+                    AttendanceDate = date,
+                    Status = item.Status,
+                    RecordedByUserId = _currentUserService.UserId
+                });
+            }
+        }
+        else if (studentIds.Count > 0)
+        {
+            var existingDayLogs = await _context.AttendanceSessionLogs
+                .Where(l => l.ClassId == request.ClassId && l.AttendanceDate >= date && l.AttendanceDate < nextDate && studentIds.Contains(l.StudentId))
                 .ToListAsync(cancellationToken);
 
-            int total = dayRecords.Count > 0 ? dayRecords.Count : request.Records.Count;
-            int present = dayRecords.Count > 0
-                ? dayRecords.Count(r => r.Status == AttendanceStatus.Present)
-                : request.Records.Count(r => r.Status == AttendanceStatus.Present);
-            int late = dayRecords.Count > 0
-                ? dayRecords.Count(r => r.Status == AttendanceStatus.Late)
-                : request.Records.Count(r => r.Status == AttendanceStatus.Late);
-            int absent = dayRecords.Count > 0
-                ? dayRecords.Count(r => r.Status == AttendanceStatus.Absent)
-                : request.Records.Count(r => r.Status == AttendanceStatus.Absent);
-            int excused = dayRecords.Count > 0
-                ? dayRecords.Count(r => r.Status == AttendanceStatus.Excused)
-                : request.Records.Count(r => r.Status == AttendanceStatus.Excused);
+            var latestLogByStudent = existingDayLogs
+                .GroupBy(l => l.StudentId)
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.CreatedAtUtc).ThenByDescending(x => x.Id).First());
+
+            foreach (var item in request.Records)
+            {
+                if (latestLogByStudent.TryGetValue(item.StudentId, out var latestLog))
+                {
+                    latestLog.Status = item.Status;
+                    latestLog.RecordedByUserId = _currentUserService.UserId;
+                    latestLog.UpdatedAtUtc = DateTime.UtcNow;
+                }
+                else
+                {
+                    _context.AttendanceSessionLogs.Add(new AttendanceSessionLog
+                    {
+                        ClassId = request.ClassId,
+                        StudentId = item.StudentId,
+                        AttendanceDate = date,
+                        Status = item.Status,
+                        RecordedByUserId = _currentUserService.UserId
+                    });
+                }
+            }
+        }
+
+        await _context.SaveChangesAsync(cancellationToken);
+
+        if (shouldNotifyAdmin)
+        {
+            var submitterName = await ResolveCurrentSubmitterNameAsync(schoolClass, cancellationToken);
+            int total = request.Records.Count;
+            int present = request.Records.Count(r => r.Status == AttendanceStatus.Present);
+            int late = request.Records.Count(r => r.Status == AttendanceStatus.Late);
+            int absent = request.Records.Count(r => r.Status == AttendanceStatus.Absent);
+            int excused = request.Records.Count(r => r.Status == AttendanceStatus.Excused);
             int rate = total > 0 ? (int)Math.Round((double)present / total * 100) : 0;
 
             var linkTag = BuildSubmissionLinkTag(schoolClass.Id, date);
@@ -375,6 +409,56 @@ public class AttendanceService
             cancellationToken);
 
         return ApiResponse<bool>.Ok(true);
+    }
+
+    public async Task<ApiResponse<List<StudentAttendanceCountDto>>> GetStudentAttendanceCountsAsync(
+        long classId,
+        CancellationToken cancellationToken = default)
+    {
+        var sessionLogs = await _context.AttendanceSessionLogs.AsNoTracking()
+            .Where(l => l.ClassId == classId)
+            .Select(l => new { l.StudentId, l.AttendanceDate, l.Status })
+            .ToListAsync(cancellationToken);
+
+        var dailyRecords = await _context.AttendanceRecords.AsNoTracking()
+            .Where(a => a.ClassId == classId)
+            .Select(a => new { a.StudentId, a.AttendanceDate, a.Status })
+            .ToListAsync(cancellationToken);
+
+        var counts = new Dictionary<long, StudentAttendanceCountDto>();
+        var coveredStudentDates = new HashSet<(long StudentId, DateTime Date)>();
+
+        void Increment(long studentId, AttendanceStatus status)
+        {
+            if (!counts.TryGetValue(studentId, out var dto))
+            {
+                dto = new StudentAttendanceCountDto { StudentId = studentId };
+                counts[studentId] = dto;
+            }
+            switch (status)
+            {
+                case AttendanceStatus.Present: dto.PresentCount++; break;
+                case AttendanceStatus.Late: dto.LateCount++; break;
+                case AttendanceStatus.Absent: dto.AbsentCount++; break;
+                case AttendanceStatus.Excused: dto.ExcusedCount++; break;
+            }
+        }
+
+        foreach (var log in sessionLogs)
+        {
+            coveredStudentDates.Add((log.StudentId, log.AttendanceDate.Date));
+            Increment(log.StudentId, log.Status);
+        }
+
+        foreach (var rec in dailyRecords)
+        {
+            if (!coveredStudentDates.Contains((rec.StudentId, rec.AttendanceDate.Date)))
+            {
+                Increment(rec.StudentId, rec.Status);
+            }
+        }
+
+        return ApiResponse<List<StudentAttendanceCountDto>>.Ok(counts.Values.ToList());
     }
 
     private async Task<string> ResolveCurrentSubmitterNameAsync(SchoolClass schoolClass, CancellationToken cancellationToken)

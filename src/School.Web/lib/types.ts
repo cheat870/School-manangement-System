@@ -425,3 +425,12 @@ export interface AttendanceSubmissionStatus {
   submittedByName: string;
   submittedAtUtc?: string;
 }
+
+export interface StudentAttendanceCount {
+  studentId: number;
+  presentCount: number;
+  lateCount: number;
+  absentCount: number;
+  excusedCount: number;
+  totalCount: number;
+}

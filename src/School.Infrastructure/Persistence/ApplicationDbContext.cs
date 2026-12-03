@@ -34,6 +34,7 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
     public DbSet<StudentSubjectEnrollment> StudentSubjectEnrollments => Set<StudentSubjectEnrollment>();
 
     public DbSet<AttendanceRecord> AttendanceRecords => Set<AttendanceRecord>();
+    public DbSet<AttendanceSessionLog> AttendanceSessionLogs => Set<AttendanceSessionLog>();
     public DbSet<Exam> Exams => Set<Exam>();
     public DbSet<GradeRecord> GradeRecords => Set<GradeRecord>();
     public DbSet<GradingScale> GradingScales => Set<GradingScale>();
@@ -152,6 +153,13 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<AttendanceRecord>(entity =>
         {
             entity.HasIndex(a => new { a.StudentId, a.ClassId, a.AttendanceDate }).IsUnique();
+            entity.HasIndex(a => new { a.ClassId, a.AttendanceDate });
+            entity.Property(a => a.Status).HasConversion<string>();
+        });
+
+        modelBuilder.Entity<AttendanceSessionLog>(entity =>
+        {
+            entity.HasIndex(a => new { a.ClassId, a.StudentId, a.AttendanceDate });
             entity.HasIndex(a => new { a.ClassId, a.AttendanceDate });
             entity.Property(a => a.Status).HasConversion<string>();
         });

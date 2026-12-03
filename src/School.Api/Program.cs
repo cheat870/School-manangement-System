@@ -291,6 +291,20 @@ using (var scope = app.Services.CreateScope())
                     CONSTRAINT ""FK_StudentSubjectEnrollments_AcademicYears_AcademicYearId"" FOREIGN KEY (""AcademicYearId"") REFERENCES ""AcademicYears"" (""Id"") ON DELETE CASCADE
                 );
                 CREATE UNIQUE INDEX IF NOT EXISTS ""IX_StudentSubjectEnrollments_StudentId_SubjectId"" ON ""StudentSubjectEnrollments"" (""StudentId"", ""SubjectId"");
+                CREATE TABLE IF NOT EXISTS ""AttendanceSessionLogs"" (
+                    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_AttendanceSessionLogs"" PRIMARY KEY AUTOINCREMENT,
+                    ""StudentId"" INTEGER NOT NULL,
+                    ""ClassId"" INTEGER NOT NULL,
+                    ""AttendanceDate"" TEXT NOT NULL,
+                    ""Status"" TEXT NOT NULL,
+                    ""RecordedByUserId"" INTEGER NULL,
+                    ""CreatedAtUtc"" TEXT NOT NULL,
+                    ""UpdatedAtUtc"" TEXT NULL,
+                    CONSTRAINT ""FK_AttendanceSessionLogs_Students_StudentId"" FOREIGN KEY (""StudentId"") REFERENCES ""Students"" (""Id"") ON DELETE CASCADE,
+                    CONSTRAINT ""FK_AttendanceSessionLogs_SchoolClasses_ClassId"" FOREIGN KEY (""ClassId"") REFERENCES ""SchoolClasses"" (""Id"") ON DELETE CASCADE
+                );
+                CREATE INDEX IF NOT EXISTS ""IX_AttendanceSessionLogs_ClassId_StudentId_AttendanceDate"" ON ""AttendanceSessionLogs"" (""ClassId"", ""StudentId"", ""AttendanceDate"");
+                CREATE INDEX IF NOT EXISTS ""IX_AttendanceSessionLogs_ClassId_AttendanceDate"" ON ""AttendanceSessionLogs"" (""ClassId"", ""AttendanceDate"");
             ");
 
             // Idempotently add new columns for existing persisted SQLite DBs

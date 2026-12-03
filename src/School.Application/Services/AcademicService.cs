@@ -228,6 +228,9 @@ public class AcademicService
         var classSubjects = await _context.ClassSubjects.Where(cs => cs.ClassId == id).ToListAsync(cancellationToken);
         if (classSubjects.Any()) _context.ClassSubjects.RemoveRange(classSubjects);
 
+        var sessionLogs = await _context.AttendanceSessionLogs.Where(a => a.ClassId == id).ToListAsync(cancellationToken);
+        if (sessionLogs.Any()) _context.AttendanceSessionLogs.RemoveRange(sessionLogs);
+
         var attendance = await _context.AttendanceRecords.Where(a => a.ClassId == id).ToListAsync(cancellationToken);
         if (attendance.Any()) _context.AttendanceRecords.RemoveRange(attendance);
 
@@ -251,6 +254,11 @@ public class AcademicService
         if (await _context.Exams.AnyAsync(cancellationToken))
         {
             _context.Exams.RemoveRange(await _context.Exams.ToListAsync(cancellationToken));
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        if (await _context.AttendanceSessionLogs.AnyAsync(cancellationToken))
+        {
+            _context.AttendanceSessionLogs.RemoveRange(await _context.AttendanceSessionLogs.ToListAsync(cancellationToken));
             await _context.SaveChangesAsync(cancellationToken);
         }
         if (await _context.AttendanceRecords.AnyAsync(cancellationToken))

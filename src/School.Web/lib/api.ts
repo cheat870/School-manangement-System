@@ -8,6 +8,7 @@ import {
   AttendanceRecord,
   AttendanceSubmissionNotification,
   AttendanceSubmissionStatus,
+  StudentAttendanceCount,
   Exam,
   GradeRecord,
   StudentReportCard,
@@ -246,7 +247,7 @@ function handleOfflineFallback<T>(
     const derived = getCachedOrDerived<T>(path);
     if (derived) return derived;
 
-    if (path.startsWith('/attendance?')) {
+    if (path.startsWith('/attendance?') || path.startsWith('/attendance/student-counts')) {
       return { success: true, data: [] as unknown as T, fromCache: true };
     }
 
@@ -983,6 +984,10 @@ export const api = {
     return apiFetch<boolean>(`/attendance/submissions/${notificationId}/dismiss`, {
       method: 'POST'
     });
+  },
+
+  async getStudentAttendanceCounts(classId: number): Promise<ApiResult<StudentAttendanceCount[]>> {
+    return apiFetch<StudentAttendanceCount[]>(`/attendance/student-counts?classId=${classId}`);
   },
 
   // --- Grades & Report Cards ---

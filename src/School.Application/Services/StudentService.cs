@@ -444,6 +444,9 @@ public class StudentService
         var subjectEnrollments = await _context.StudentSubjectEnrollments.Where(se => se.StudentId == id).ToListAsync(cancellationToken);
         if (subjectEnrollments.Any()) _context.StudentSubjectEnrollments.RemoveRange(subjectEnrollments);
 
+        var sessionLogs = await _context.AttendanceSessionLogs.Where(a => a.StudentId == id).ToListAsync(cancellationToken);
+        if (sessionLogs.Any()) _context.AttendanceSessionLogs.RemoveRange(sessionLogs);
+
         if (student.GradeRecords.Any()) _context.GradeRecords.RemoveRange(student.GradeRecords);
         if (student.AttendanceRecords.Any()) _context.AttendanceRecords.RemoveRange(student.AttendanceRecords);
         if (student.Invoices.Any()) _context.StudentInvoices.RemoveRange(student.Invoices);
@@ -472,6 +475,9 @@ public class StudentService
 
         var gradeRecords = await _context.GradeRecords.ToListAsync(cancellationToken);
         if (gradeRecords.Count > 0) _context.GradeRecords.RemoveRange(gradeRecords);
+
+        var attendanceSessionLogs = await _context.AttendanceSessionLogs.ToListAsync(cancellationToken);
+        if (attendanceSessionLogs.Count > 0) _context.AttendanceSessionLogs.RemoveRange(attendanceSessionLogs);
 
         var attendanceRecords = await _context.AttendanceRecords.ToListAsync(cancellationToken);
         if (attendanceRecords.Count > 0) _context.AttendanceRecords.RemoveRange(attendanceRecords);

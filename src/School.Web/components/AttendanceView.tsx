@@ -8,6 +8,7 @@ import {
   AttendanceRecord,
   AttendanceSubmissionNotification,
   AttendanceSubmissionStatus,
+  StudentAttendanceCount,
   SchoolClass,
   Student,
   Teacher
@@ -62,6 +63,7 @@ export default function AttendanceView({ initialTarget }: AttendanceViewProps = 
   const [submissions, setSubmissions] = useState<AttendanceSubmissionNotification[]>([]);
   const [dismissingId, setDismissingId] = useState<number | null>(null);
   const [submissionStatus, setSubmissionStatus] = useState<AttendanceSubmissionStatus | null>(null);
+  const [studentCounts, setStudentCounts] = useState<Record<number, StudentAttendanceCount>>({});
 
   const isTeacher = user?.role === 'Teacher';
   const isAdminReviewer =
@@ -154,10 +156,11 @@ export default function AttendanceView({ initialTarget }: AttendanceViewProps = 
       setLoading(false);
     }
 
-    const [studentsRes, attendanceRes, statusRes] = await Promise.all([
+    const [studentsRes, attendanceRes, statusRes, countsRes] = await Promise.all([
       api.getStudents('', classId),
       api.getAttendance(classId, date),
-      api.getAttendanceSubmissionStatus(classId, date)
+      api.getAttendanceSubmissionStatus(classId, date),
+      api.getStudentAttendanceCounts(classId)
     ]);
 
     const students = studentsRes.success && studentsRes.data ? studentsRes.data.items : [];
@@ -168,6 +171,13 @@ export default function AttendanceView({ initialTarget }: AttendanceViewProps = 
       setSubmissionStatus(statusRes.data);
     } else {
       setSubmissionStatus(null);
+    }
+    if (countsRes.success && countsRes.data) {
+      const mapped: Record<number, StudentAttendanceCount> = {};
+      for (const item of countsRes.data) {
+        mapped[item.studentId] = item;
+      }
+      setStudentCounts(mapped);
     }
     setLoading(false);
   }, []);
@@ -224,13 +234,46 @@ export default function AttendanceView({ initialTarget }: AttendanceViewProps = 
                   : `Saved attendance for ${rows.length} student(s) to database!`))
       });
       if (isTeacher) {
-        setRows(prev => prev.map(r => ({ ...r, status: 'Present', remarks: '' })));
-        if (!res.offlineQueued) {
-          const statusRes = await api.getAttendanceSubmissionStatus(activeClassId, attendanceDate);
+        if (res.offlineQueued) {
+          setStudentCounts(prev => {
+            const next = { ...prev };
+            for (const r of rows) {
+              const curr = next[r.studentId] || {
+                studentId: r.studentId,
+                presentCount: 0,
+                lateCount: 0,
+                absentCount: 0,
+                excusedCount: 0,
+                totalCount: 0
+              };
+              next[r.studentId] = {
+                ...curr,
+                presentCount: curr.presentCount + (r.status === 'Present' ? 1 : 0),
+                lateCount: curr.lateCount + (r.status === 'Late' ? 1 : 0),
+                absentCount: curr.absentCount + (r.status === 'Absent' ? 1 : 0),
+                excusedCount: curr.excusedCount + (r.status === 'Excused' ? 1 : 0),
+                totalCount: curr.totalCount + 1
+              };
+            }
+            return next;
+          });
+        } else {
+          const [statusRes, countsRes] = await Promise.all([
+            api.getAttendanceSubmissionStatus(activeClassId, attendanceDate),
+            api.getStudentAttendanceCounts(activeClassId)
+          ]);
           if (statusRes.success && statusRes.data) {
             setSubmissionStatus(statusRes.data);
           }
+          if (countsRes.success && countsRes.data) {
+            const mapped: Record<number, StudentAttendanceCount> = {};
+            for (const item of countsRes.data) {
+              mapped[item.studentId] = item;
+            }
+            setStudentCounts(mapped);
+          }
         }
+        setRows(prev => prev.map(r => ({ ...r, status: 'Present', remarks: '' })));
       } else {
         await loadAttendanceSheet(activeClassId, attendanceDate);
         if (isAdminReviewer) {
@@ -288,7 +331,10 @@ export default function AttendanceView({ initialTarget }: AttendanceViewProps = 
       'ថ្នាក់រៀន',
       'កាលបរិច្ឆេទ',
       'ស្ថានភាពវត្តមាន',
-      'ចំណាំ/មូលហេតុ'
+      'វត្តមានសរុប',
+      'អវត្តមានសរុប',
+      'មានច្បាប់សរុប',
+      'យឺតសរុប'
     ];
     csv += headers.map(h => `"${h}"`).join(',') + '\n';
 
@@ -303,6 +349,7 @@ export default function AttendanceView({ initialTarget }: AttendanceViewProps = 
     };
 
     rows.forEach((r, idx) => {
+      const c = studentCounts[r.studentId];
       const rowCols = [
         (idx + 1).toString(),
         `"${r.admissionNo}"`,
@@ -312,7 +359,10 @@ export default function AttendanceView({ initialTarget }: AttendanceViewProps = 
         `"${className}"`,
         `"${attendanceDate}"`,
         `"${getStatusTextKhmer(r.status)}"`,
-        `"${(r.remarks || '').replace(/"/g, '""')}"`
+        (c?.presentCount ?? 0).toString(),
+        (c?.absentCount ?? 0).toString(),
+        (c?.excusedCount ?? 0).toString(),
+        (c?.lateCount ?? 0).toString()
       ];
       csv += rowCols.join(',') + '\n';
     });
@@ -556,7 +606,7 @@ export default function AttendanceView({ initialTarget }: AttendanceViewProps = 
                 <th className="px-3 py-2.5 whitespace-nowrap">{locale === 'km' ? 'អត្តលេខ' : 'ID'}</th>
                 <th className="px-3 py-2.5 whitespace-nowrap">{locale === 'km' ? 'ឈ្មោះសិស្ស' : 'Student Name'}</th>
                 <th className="px-3 py-2.5 text-center whitespace-nowrap">{locale === 'km' ? 'ស្ថានភាពវត្តមាន' : 'Status'}</th>
-                <th className="px-3 py-2.5 whitespace-nowrap">{locale === 'km' ? 'ចំណាំ' : 'Remarks'}</th>
+                <th className="px-3 py-2.5 whitespace-nowrap">{locale === 'km' ? 'រាប់ចំនួន (វត្តមាន / អវត្តមាន / មានច្បាប់)' : 'Attendance Counts'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -626,17 +676,35 @@ export default function AttendanceView({ initialTarget }: AttendanceViewProps = 
                         </button>
                       </div>
                     </td>
-                    <td className="px-3 py-2 min-w-[120px]">
-                      <input
-                        type="text"
-                        placeholder={locale === 'km' ? 'ចំណាំ...' : 'Note...'}
-                        value={row.remarks}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setRows(prev => prev.map(r => (r.studentId === row.studentId ? { ...r, remarks: val } : r)));
-                        }}
-                        className="w-full rounded-lg border border-slate-200 px-2.5 py-1 text-xs focus:border-blue-500 focus:outline-none"
-                      />
+                    <td className="px-3 py-2 min-w-[220px]">
+                      {(() => {
+                        const c = studentCounts[row.studentId] || {
+                          studentId: row.studentId,
+                          presentCount: 0,
+                          lateCount: 0,
+                          absentCount: 0,
+                          excusedCount: 0,
+                          totalCount: 0
+                        };
+                        return (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 whitespace-nowrap">
+                              {t.present}: <span className="font-black">{c.presentCount}</span>
+                            </span>
+                            <span className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-bold text-red-700 whitespace-nowrap">
+                              {t.absent}: <span className="font-black">{c.absentCount}</span>
+                            </span>
+                            <span className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-bold text-sky-700 whitespace-nowrap">
+                              {t.excused}: <span className="font-black">{c.excusedCount}</span>
+                            </span>
+                            {c.lateCount > 0 && (
+                              <span className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-700 whitespace-nowrap">
+                                {t.late}: <span className="font-black">{c.lateCount}</span>
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
                   </tr>
                 ))
@@ -749,7 +817,7 @@ export default function AttendanceView({ initialTarget }: AttendanceViewProps = 
                       <th className="p-2.5 border-r border-slate-700 min-w-[120px]">ឈ្មោះឡាតាំង</th>
                       <th className="p-2.5 text-center border-r border-slate-700 w-16">ភេទ</th>
                       <th className="p-2.5 text-center border-r border-slate-700 min-w-[110px]">ស្ថានភាពវត្តមាន</th>
-                      <th className="p-2.5 min-w-[140px]">ចំណាំ/មូលហេតុ</th>
+                      <th className="p-2.5 min-w-[170px]">សរុប (វត្តមាន / អវត្តមាន / មានច្បាប់)</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
@@ -778,8 +846,15 @@ export default function AttendanceView({ initialTarget }: AttendanceViewProps = 
                                 {statusConfig.label}
                               </span>
                             </td>
-                            <td className="p-2 text-slate-600 italic">
-                              {row.remarks || '—'}
+                            <td className="p-2 text-slate-700 font-semibold whitespace-nowrap">
+                              {(() => {
+                                const c = studentCounts[row.studentId];
+                                const p = c?.presentCount ?? 0;
+                                const a = c?.absentCount ?? 0;
+                                const ex = c?.excusedCount ?? 0;
+                                const lt = c?.lateCount ?? 0;
+                                return `មក ${p} • អវត្តមាន ${a} • ច្បាប់ ${ex}${lt > 0 ? ` • យឺត ${lt}` : ''}`;
+                              })()}
                             </td>
                           </tr>
                         );

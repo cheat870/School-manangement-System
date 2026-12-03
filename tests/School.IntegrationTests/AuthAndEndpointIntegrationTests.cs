@@ -1040,6 +1040,20 @@ public class AuthAndEndpointIntegrationTests : IClassFixture<WebApplicationFacto
             Assert.Equal(1, updatedMatch.ExcusedCount);
             Assert.Equal(0, updatedMatch.AbsentCount);
 
+            // 7. Cumulative roll-call counts track multi-hour submissions accurately per student
+            var countsRes = await teacherClient.GetAsync($"/api/v1/attendance/student-counts?classId={classId}");
+            Assert.Equal(HttpStatusCode.OK, countsRes.StatusCode);
+            var counts = (await countsRes.Content.ReadFromJsonAsync<ApiResponse<List<StudentAttendanceCountDto>>>())!.Data!;
+            var c1 = counts.FirstOrDefault(c => c.StudentId == student1Id);
+            var c2 = counts.FirstOrDefault(c => c.StudentId == student2Id);
+            Assert.NotNull(c1);
+            Assert.NotNull(c2);
+            Assert.Equal(2, c1.PresentCount);
+            Assert.Equal(0, c1.AbsentCount);
+            Assert.Equal(0, c2.PresentCount);
+            Assert.Equal(1, c2.AbsentCount);
+            Assert.Equal(1, c2.ExcusedCount);
+
             // Clean up notification read state so inbox stays clean
             await adminClient.PostAsync($"/api/v1/attendance/submissions/{updatedMatch.NotificationId}/dismiss", null);
         }
