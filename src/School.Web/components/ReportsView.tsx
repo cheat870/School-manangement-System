@@ -11,7 +11,6 @@ import StudentFollowUpBook from './StudentFollowUpBook';
 import {
   AttendanceRecord,
   ClassScoreSheet,
-  FeeCategory,
   SchoolClass,
   Student,
   StudentAttendanceCount,
@@ -26,7 +25,6 @@ import {
   Calendar,
   CalendarCheck,
   CheckCircle2,
-  DollarSign,
   FileSpreadsheet,
   GraduationCap,
   Printer,
@@ -38,7 +36,7 @@ import {
 } from 'lucide-react';
 
 type ReportSubTab = 'overview' | 'honor' | 'transcript' | 'followup';
-type ReportType = 'students' | 'teachers' | 'finance' | 'attendance' | 'grades';
+type ReportType = 'students' | 'teachers' | 'attendance' | 'grades';
 
 const REPORTS_TABS: readonly ReportSubTab[] = ['overview', 'honor', 'transcript', 'followup'];
 
@@ -91,7 +89,6 @@ export default function ReportsView() {
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewStudents, setPreviewStudents] = useState<Student[]>([]);
   const [previewTeachers, setPreviewTeachers] = useState<Teacher[]>([]);
-  const [previewFinance, setPreviewFinance] = useState<FeeCategory[]>([]);
   const [previewAttendance, setPreviewAttendance] = useState<AttendanceRecord[]>([]);
   const [previewGrades, setPreviewGrades] = useState<ClassScoreSheet | null>(null);
   const [reportSortBy, setReportSortBy] = useState<'name' | 'rank'>('name');
@@ -319,7 +316,6 @@ export default function ReportsView() {
       const msgKm: Record<ReportType, string> = {
         students: `ទាញយកបញ្ជីរាយនាមសិស្សជា Excel ជោគជ័យ!${offlineNote}`,
         teachers: `ទាញយកបញ្ជីគ្រូបង្រៀនជា Excel ជោគជ័យ!${offlineNote}`,
-        finance: `ទាញយករបាយការណ៍ថវិកាសាលាជា Excel ជោគជ័យ!${offlineNote}`,
         attendance: `ទាញយករបាយការណ៍វត្តមានសិស្សជា Excel ជោគជ័យ!${offlineNote}`,
         grades: `ទាញយកតារាងពិន្ទុតាមថ្នាក់ជា Excel ជោគជ័យ!${offlineNote}`
       };
@@ -346,9 +342,6 @@ export default function ReportsView() {
       } else if (type === 'teachers') {
         const res = await api.getTeachers();
         setPreviewTeachers(res.data || []);
-      } else if (type === 'finance') {
-        const res = await api.getFeeCategories();
-        setPreviewFinance(res.data || []);
       } else if (type === 'attendance') {
         const [attRes, cntRes] = await Promise.all([
           api.getAttendance(
@@ -379,7 +372,6 @@ export default function ReportsView() {
     switch (type) {
       case 'students': return 'របាយការណ៍បញ្ជីរាយនាមសិស្សសរុប (ថ្នាក់ទី៧-១២)';
       case 'teachers': return 'របាយការណ៍បញ្ជីគ្រូបង្រៀន និងបន្ទុកម៉ោងបង្រៀន';
-      case 'finance': return 'របាយការណ៍ថវិកាកម្មវិធីដំណើរការសាលា (MoEYS PB)';
       case 'attendance': return `របាយការណ៍ស្រង់វត្តមានសិស្សប្រចាំថ្ងៃ (${attendanceDate || 'ទាំងអស់'})`;
       case 'grades': return `តារាងស្រង់ពិន្ទុ និងចំណាត់ថ្នាក់សិស្ស (${currentPeriodLabelKm})`;
     }
@@ -460,9 +452,9 @@ export default function ReportsView() {
         </div>
       )}
 
-      {/* TAB 1: OVERVIEW (5 Institutional Report Cards) */}
+      {/* TAB 1: OVERVIEW (4 Institutional Report Cards) */}
       {activeTab === 'overview' && (
-        <div className="no-print grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+        <div className="no-print grid grid-cols-1 gap-5 md:grid-cols-2">
           {/* 1. Student Enrollment Report */}
           <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between">
             <div>
@@ -529,40 +521,7 @@ export default function ReportsView() {
             </div>
           </div>
 
-          {/* 3. Public School Budget Report */}
-          <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between">
-            <div>
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 mb-4">
-                <DollarSign className="h-6 w-6" />
-              </div>
-              <h3 className="text-base font-bold text-slate-900">
-                {locale === 'km' ? 'របាយការណ៍ថវិកាកម្មវិធីសាលា (MoEYS PB)' : 'School Budget & Grants Report'}
-              </h3>
-              <p className="mt-2 text-xs text-slate-500 leading-relaxed">
-                {locale === 'km'
-                  ? 'ទិន្នន័យកញ្ចប់ថវិកាដំណើរការសាលារដ្ឋ និងអាហារូបករណ៍ផ្ទាល់ពី Database។'
-                  : 'Live operational grant and free public education budget report from database.'}
-              </p>
-            </div>
-            <div className="mt-6 flex items-center gap-2.5">
-              <button
-                onClick={() => handleDownload('finance')}
-                className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 active:scale-95"
-              >
-                <FileSpreadsheet className="h-4 w-4" />
-                <span>{locale === 'km' ? 'ទាញយកជា Excel' : 'Export Excel'}</span>
-              </button>
-              <button
-                onClick={() => openPrintPreview('finance')}
-                className="flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
-              >
-                <Printer className="h-4 w-4" />
-                <span>{locale === 'km' ? 'បោះពុម្ព' : 'Print'}</span>
-              </button>
-            </div>
-          </div>
-
-          {/* 4. Attendance Analytics & Official Daily Report */}
+          {/* 3. Attendance Analytics & Official Daily Report */}
           <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between">
             <div>
               <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600 mb-4">
@@ -1216,31 +1175,6 @@ export default function ReportsView() {
                           <td className="p-2 border-r border-slate-200">{(tc.assignedClasses || []).join(', ') || '—'}</td>
                           <td className="p-2 text-center font-bold border-r border-slate-200">{tc.activeWorkloadHours}h</td>
                           <td className="p-2 text-slate-600">{tc.phone || '—'} • {tc.email || '—'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : previewType === 'finance' ? (
-                <div className="overflow-x-auto border border-slate-300 rounded-xl">
-                  <table className="w-full text-xs text-left border-collapse">
-                    <thead className="bg-slate-900 text-white font-bold">
-                      <tr>
-                        <th className="p-2.5 text-center border-r border-slate-700">ល.រ</th>
-                        <th className="p-2.5 border-r border-slate-700">ប្រភេទថវិកា / ជំនួយ</th>
-                        <th className="p-2.5 border-r border-slate-700">បរិយាយ</th>
-                        <th className="p-2.5 text-right border-r border-slate-700">ទឹកប្រាក់ (USD)</th>
-                        <th className="p-2.5 text-center">ស្ថានភាព</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200">
-                      {previewFinance.map((fc, i) => (
-                        <tr key={fc.id} className={i % 2 === 0 ? 'bg-white' : 'bg-slate-50/50'}>
-                          <td className="p-2 text-center font-mono border-r border-slate-200">{i + 1}</td>
-                          <td className="p-2 font-bold border-r border-slate-200">{fc.name}</td>
-                          <td className="p-2 text-slate-600 border-r border-slate-200">{fc.description || '—'}</td>
-                          <td className="p-2 text-right font-mono font-bold text-emerald-700 border-r border-slate-200">${fc.defaultAmount.toFixed(2)}</td>
-                          <td className="p-2 text-center font-semibold text-emerald-700">{fc.isActive ? 'សកម្ម' : 'ផ្អាក'}</td>
                         </tr>
                       ))}
                     </tbody>
