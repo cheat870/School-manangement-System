@@ -765,6 +765,155 @@ public class AcademicService
         return ApiResponse<int>.Ok(generated.Count, $"Generated {generated.Count} MoEYS timetable slots.");
     }
 
+    public async Task<ApiResponse<BulkPromoteResultDto>> BulkPromoteStudentsAsync(BulkPromoteRequestDto request, CancellationToken cancellationToken = default)
+    {
+        if (request.Students == null || request.Students.Count == 0)
+        {
+            return ApiResponse<BulkPromoteResultDto>.Fail("VALIDATION_ERROR", "No students selected for year-end promotion.");
+        }
+
+        var studentIds = request.Students.Select(s => s.StudentId).Distinct().ToList();
+        var studentsById = await _context.Students
+            .Include(s => s.Enrollments)
+            .Where(s => studentIds.Contains(s.Id))
+            .ToDictionaryAsync(s => s.Id, cancellationToken);
+
+        var targetClassIds = request.Students
+            .Where(s => s.TargetClassId.HasValue && s.TargetClassId.Value > 0)
+            .Select(s => s.TargetClassId!.Value)
+            .Distinct()
+            .ToList();
+
+        var classesById = await _context.SchoolClasses
+            .Where(c => targetClassIds.Contains(c.Id) || c.Id == request.SourceClassId)
+            .ToDictionaryAsync(c => c.Id, cancellationToken);
+
+        int promotedCount = 0;
+        int repeatedCount = 0;
+        int graduatedCount = 0;
+        int skippedCount = 0;
+        var now = DateTime.UtcNow;
+
+        foreach (var item in request.Students)
+        {
+            if (!studentsById.TryGetValue(item.StudentId, out var student))
+            {
+                skippedCount++;
+                continue;
+            }
+
+            var action = (item.Action ?? "Promote").Trim().ToLowerInvariant();
+            var activeEnrollments = student.Enrollments.Where(e => e.Status == EnrollmentStatus.Active).ToList();
+
+            if (action == "graduate")
+            {
+                foreach (var enr in activeEnrollments)
+                {
+                    enr.Status = EnrollmentStatus.Completed;
+                }
+                student.Status = StudentStatus.Graduated;
+                student.UpdatedAtUtc = now;
+                graduatedCount++;
+                continue;
+            }
+
+            if (action == "repeat")
+            {
+                var targetId = item.TargetClassId.HasValue && item.TargetClassId.Value > 0
+                    ? item.TargetClassId.Value
+                    : activeEnrollments.FirstOrDefault()?.ClassId ?? request.SourceClassId;
+
+                if (!classesById.TryGetValue(targetId, out var repeatClass))
+                {
+                    skippedCount++;
+                    continue;
+                }
+
+                var repeatYearId = request.TargetAcademicYearId.HasValue && request.TargetAcademicYearId.Value > 0
+                    ? request.TargetAcademicYearId.Value
+                    : repeatClass.AcademicYearId;
+
+                var existingSame = activeEnrollments.FirstOrDefault(e => e.ClassId == repeatClass.Id && e.AcademicYearId == repeatYearId);
+                if (existingSame != null && activeEnrollments.Count == 1)
+                {
+                    student.Status = StudentStatus.Active;
+                    student.UpdatedAtUtc = now;
+                    repeatedCount++;
+                    continue;
+                }
+
+                foreach (var enr in activeEnrollments)
+                {
+                    enr.Status = EnrollmentStatus.Completed;
+                }
+                _context.Enrollments.Add(new Enrollment
+                {
+                    StudentId = student.Id,
+                    ClassId = repeatClass.Id,
+                    AcademicYearId = repeatYearId,
+                    EnrolledAt = now,
+                    Status = EnrollmentStatus.Active
+                });
+                student.Status = StudentStatus.Active;
+                student.UpdatedAtUtc = now;
+                repeatedCount++;
+                continue;
+            }
+
+            // Default: Promote to target class
+            if (!item.TargetClassId.HasValue || !classesById.TryGetValue(item.TargetClassId.Value, out var targetClass))
+            {
+                return ApiResponse<BulkPromoteResultDto>.Fail("VALIDATION_ERROR", $"សូមជ្រើសរើសថ្នាក់គោលដៅសម្រាប់សិស្ស {student.KhmerName}។");
+            }
+
+            var nextYearId = request.TargetAcademicYearId.HasValue && request.TargetAcademicYearId.Value > 0
+                ? request.TargetAcademicYearId.Value
+                : targetClass.AcademicYearId;
+
+            if (activeEnrollments.Count == 1 && activeEnrollments[0].ClassId == targetClass.Id && activeEnrollments[0].AcademicYearId == nextYearId && student.Status == StudentStatus.Active)
+            {
+                skippedCount++;
+                continue;
+            }
+
+            foreach (var enr in activeEnrollments)
+            {
+                enr.Status = EnrollmentStatus.Completed;
+            }
+
+            _context.Enrollments.Add(new Enrollment
+            {
+                StudentId = student.Id,
+                ClassId = targetClass.Id,
+                AcademicYearId = nextYearId,
+                EnrolledAt = now,
+                Status = EnrollmentStatus.Active
+            });
+            student.Status = StudentStatus.Active;
+            student.UpdatedAtUtc = now;
+            promotedCount++;
+        }
+
+        await _context.SaveChangesAsync(cancellationToken);
+
+        var summary = $"ឡើងថ្នាក់ {promotedCount} នាក់ • ត្រួតថ្នាក់ {repeatedCount} នាក់ • បញ្ចប់ការសិក្សា {graduatedCount} នាក់";
+        await _auditService.LogAsync(
+            "Promote",
+            "Enrollment",
+            request.SourceClassId.ToString(),
+            $"Year-end promotion from class {request.SourceClassId}: {promotedCount} promoted, {repeatedCount} repeated, {graduatedCount} graduated.",
+            cancellationToken);
+
+        return ApiResponse<BulkPromoteResultDto>.Ok(new BulkPromoteResultDto
+        {
+            PromotedCount = promotedCount,
+            RepeatedCount = repeatedCount,
+            GraduatedCount = graduatedCount,
+            SkippedCount = skippedCount,
+            SummaryMessage = summary
+        }, summary);
+    }
+
     private async Task<ApiResponse<TimetableDto>> GetTimetableSlotByIdAsync(long id, CancellationToken cancellationToken)
     {
         var t = await _context.Timetables

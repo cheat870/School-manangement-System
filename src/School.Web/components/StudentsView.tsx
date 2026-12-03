@@ -5,6 +5,7 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/context/AuthContext';
 import { api } from '@/lib/api';
 import { Student, SchoolClass } from '@/lib/types';
+import StudentPromotionModal from './StudentPromotionModal';
 import {
   CAMBODIA_PROVINCES,
   COMMON_VILLAGES,
@@ -44,7 +45,8 @@ export default function StudentsView() {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
-  const [levelFilter, setLevelFilter] = useState<'ALL' | 'LOWER_SEC' | 'UPPER_SEC' | 'GRADE_12_SC' | 'GRADE_12_SOC'>('ALL');
+  const [levelFilter, setLevelFilter] = useState<'ALL' | 'LOWER_SEC' | 'UPPER_SEC' | 'GRADE_12_SC' | 'GRADE_12_SOC' | 'GRADUATED'>('ALL');
+  const [showPromotionModal, setShowPromotionModal] = useState(false);
 
   // File upload refs
   const addFileInputRef = useRef<HTMLInputElement>(null);
@@ -341,6 +343,9 @@ export default function StudentsView() {
   };
 
   const filteredStudents = students.filter(student => {
+    if (levelFilter === 'GRADUATED') {
+      return student.status === 'Graduated';
+    }
     const label = `${student.currentClassName || ''} ${student.currentGradeLevel || ''}`;
     if (levelFilter === 'LOWER_SEC') {
       return (
@@ -393,13 +398,23 @@ export default function StudentsView() {
         </div>
 
         {canManageStudents && (
-          <button
-            onClick={openAddModal}
-            className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-600/20 hover:bg-blue-700 transition-all active:scale-95"
-          >
-            <Plus className="h-4 w-4" />
-            <span>{locale === 'km' ? 'ចុះឈ្មោះសិស្សថ្មី' : 'Enroll New Student'}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setShowPromotionModal(true)}
+              className="flex items-center justify-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-800 shadow-xs hover:bg-emerald-100 transition-all active:scale-95"
+            >
+              <GraduationCap className="h-4 w-4 text-emerald-700" />
+              <span>{locale === 'km' ? 'តម្លើងថ្នាក់ប្រចាំឆ្នាំ' : 'Promote Students'}</span>
+            </button>
+            <button
+              onClick={openAddModal}
+              className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-600/20 hover:bg-blue-700 transition-all active:scale-95"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{locale === 'km' ? 'ចុះឈ្មោះសិស្សថ្មី' : 'Enroll New Student'}</span>
+            </button>
+          </div>
         )}
       </div>
 
@@ -454,6 +469,16 @@ export default function StudentsView() {
           }`}
         >
           {locale === 'km' ? '📚 ថ្នាក់ទី១២ សង្គម (បាក់ឌុប)' : '📚 Grade 12 Social (BACII)'}
+        </button>
+        <button
+          onClick={() => setLevelFilter('GRADUATED')}
+          className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all ${
+            levelFilter === 'GRADUATED'
+              ? 'bg-purple-600 text-white shadow-sm'
+              : 'bg-purple-50 text-purple-800 hover:bg-purple-100'
+          }`}
+        >
+          {locale === 'km' ? '🎓 បញ្ចប់ការសិក្សា (Graduated)' : '🎓 Graduated'}
         </button>
       </div>
 
@@ -547,10 +572,16 @@ export default function StudentsView() {
                       {student.phone || '—'}
                     </td>
                     <td className="px-6 py-4">
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700">
-                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                        {student.status}
-                      </span>
+                      {student.status === 'Graduated' ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-purple-50 px-2.5 py-0.5 text-xs font-bold text-purple-700 border border-purple-200">
+                          🎓 {locale === 'km' ? 'បញ្ចប់ការសិក្សា' : 'Graduated'}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700">
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                          {student.status}
+                        </span>
+                      )}
                     </td>
                     <td className="px-6 py-4 text-right">
                       <div className="inline-flex items-center gap-1.5">
@@ -1184,6 +1215,19 @@ export default function StudentsView() {
           </div>
         </div>
       )}
+
+      <StudentPromotionModal
+        isOpen={showPromotionModal}
+        onClose={() => setShowPromotionModal(false)}
+        initialClassId={classes[0]?.id}
+        locale={locale}
+        onPromoted={(summary) => {
+          setUploadSuccessToast(`បានតម្លើងថ្នាក់សិស្សជោគជ័យ៖ ${summary}`);
+          setTimeout(() => setUploadSuccessToast(''), 5000);
+          loadClasses();
+          loadStudents();
+        }}
+      />
     </div>
   );
 }

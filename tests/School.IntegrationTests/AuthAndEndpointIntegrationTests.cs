@@ -73,4 +73,104 @@ public class AuthAndEndpointIntegrationTests : IClassFixture<WebApplicationFacto
         Assert.False(result.Success);
         Assert.Equal("INVALID_CREDENTIALS", result.Error?.Code);
     }
+
+    [Fact]
+    public async Task BulkPromoteStudents_PromoteRepeatGraduate_UpdatesStatusesCorrectly()
+    {
+        var loginResp = await _client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequestDto
+        {
+            Username = "admin",
+            Password = "Admin@123"
+        });
+        Assert.Equal(HttpStatusCode.OK, loginResp.StatusCode);
+        var loginBody = await loginResp.Content.ReadFromJsonAsync<ApiResponse<LoginResponseDto>>();
+        Assert.NotNull(loginBody?.Data?.AccessToken);
+        _client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", loginBody.Data.AccessToken);
+
+        long srcClassId = 0;
+        long dstClassId = 0;
+        var createdStudentIds = new List<long>();
+
+        try
+        {
+            var srcClassResp = await _client.PostAsJsonAsync("/api/v1/academics/classes", new CreateSchoolClassDto
+            {
+                Name = $"PROMO-SRC-{Guid.NewGuid():N}".Substring(0, 14),
+                GradeLevel = "ថ្នាក់ទី១០ (Test)",
+                AcademicYearId = 0,
+                Capacity = 40
+            });
+            srcClassResp.EnsureSuccessStatusCode();
+            srcClassId = (await srcClassResp.Content.ReadFromJsonAsync<ApiResponse<SchoolClassDto>>())!.Data!.Id;
+
+            var dstClassResp = await _client.PostAsJsonAsync("/api/v1/academics/classes", new CreateSchoolClassDto
+            {
+                Name = $"PROMO-DST-{Guid.NewGuid():N}".Substring(0, 14),
+                GradeLevel = "ថ្នាក់ទី១១ (Test)",
+                AcademicYearId = 0,
+                Capacity = 40
+            });
+            dstClassResp.EnsureSuccessStatusCode();
+            dstClassId = (await dstClassResp.Content.ReadFromJsonAsync<ApiResponse<SchoolClassDto>>())!.Data!.Id;
+
+            async Task<long> CreateTestStudentAsync(string name)
+            {
+                var stResp = await _client.PostAsJsonAsync("/api/v1/students", new CreateStudentDto
+                {
+                    KhmerName = name,
+                    ClassId = srcClassId
+                });
+                stResp.EnsureSuccessStatusCode();
+                var stId = (await stResp.Content.ReadFromJsonAsync<ApiResponse<StudentDto>>())!.Data!.Id;
+                createdStudentIds.Add(stId);
+                return stId;
+            }
+
+            var promoId = await CreateTestStudentAsync("សិស្សឡើងថ្នាក់");
+            var repeatId = await CreateTestStudentAsync("សិស្សត្រួតថ្នាក់");
+            var gradId = await CreateTestStudentAsync("សិស្សបញ្ចប់ការសិក្សា");
+
+            var bulkResp = await _client.PostAsJsonAsync("/api/v1/academics/promotions/bulk", new BulkPromoteRequestDto
+            {
+                SourceClassId = srcClassId,
+                Students = new List<PromoteStudentItemDto>
+                {
+                    new() { StudentId = promoId, Action = "Promote", TargetClassId = dstClassId },
+                    new() { StudentId = repeatId, Action = "Repeat", TargetClassId = srcClassId },
+                    new() { StudentId = gradId, Action = "Graduate" }
+                }
+            });
+            Assert.Equal(HttpStatusCode.OK, bulkResp.StatusCode);
+
+            var promoResult = await bulkResp.Content.ReadFromJsonAsync<ApiResponse<BulkPromoteResultDto>>();
+            Assert.NotNull(promoResult?.Data);
+            Assert.True(promoResult.Success);
+            Assert.Equal(1, promoResult.Data.PromotedCount);
+            Assert.Equal(1, promoResult.Data.RepeatedCount);
+            Assert.Equal(1, promoResult.Data.GraduatedCount);
+
+            var promotedStudent = (await (await _client.GetAsync($"/api/v1/students/{promoId}"))
+                .Content.ReadFromJsonAsync<ApiResponse<StudentDto>>())!.Data!;
+            Assert.Equal(dstClassId, promotedStudent.CurrentClassId);
+
+            var repeatedStudent = (await (await _client.GetAsync($"/api/v1/students/{repeatId}"))
+                .Content.ReadFromJsonAsync<ApiResponse<StudentDto>>())!.Data!;
+            Assert.Equal(srcClassId, repeatedStudent.CurrentClassId);
+
+            var graduatedStudent = (await (await _client.GetAsync($"/api/v1/students/{gradId}"))
+                .Content.ReadFromJsonAsync<ApiResponse<StudentDto>>())!.Data!;
+            Assert.Equal("Graduated", graduatedStudent.StatusName);
+            Assert.Null(graduatedStudent.CurrentClassId);
+        }
+        finally
+        {
+            foreach (var stId in createdStudentIds)
+            {
+                await _client.DeleteAsync($"/api/v1/students/{stId}");
+            }
+            if (dstClassId > 0) await _client.DeleteAsync($"/api/v1/academics/classes/{dstClassId}");
+            if (srcClassId > 0) await _client.DeleteAsync($"/api/v1/academics/classes/{srcClassId}");
+        }
+    }
 }

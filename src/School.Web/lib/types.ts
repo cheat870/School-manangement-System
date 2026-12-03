@@ -303,3 +303,25 @@ export interface DashboardStats {
   gradeDistribution: { className: string; gradeLevel: string; studentCount: number; percent: number }[];
   recentActivities: { title: string; description: string; timeAgo: string; type: string }[];
 }
+
+export type PromoteAction = 'Promote' | 'Repeat' | 'Graduate';
+
+export interface PromoteStudentItem {
+  studentId: number;
+  action: PromoteAction;
+  targetClassId?: number | null;
+}
+
+export interface BulkPromoteRequest {
+  sourceClassId: number;
+  targetAcademicYearId?: number | null;
+  students: PromoteStudentItem[];
+}
+
+export interface BulkPromoteResult {
+  promotedCount: number;
+  repeatedCount: number;
+  graduatedCount: number;
+  skippedCount: number;
+  summaryMessage: string;
+}

@@ -132,3 +132,26 @@ public class CreateTimetableDto
     public string EndTime { get; set; } = "09:30";
     public string? Room { get; set; }
 }
+
+public class PromoteStudentItemDto
+{
+    public long StudentId { get; set; }
+    public string Action { get; set; } = "Promote"; // Promote | Repeat | Graduate
+    public long? TargetClassId { get; set; }
+}
+
+public class BulkPromoteRequestDto
+{
+    public long SourceClassId { get; set; }
+    public long? TargetAcademicYearId { get; set; }
+    public List<PromoteStudentItemDto> Students { get; set; } = new();
+}
+
+public class BulkPromoteResultDto
+{
+    public int PromotedCount { get; set; }
+    public int RepeatedCount { get; set; }
+    public int GraduatedCount { get; set; }
+    public int SkippedCount { get; set; }
+    public string SummaryMessage { get; set; } = string.Empty;
+}

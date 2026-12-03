@@ -94,6 +94,15 @@ public class AcademicsController : ControllerBase
         return Ok(result);
     }
 
+    [HttpPost("promotions/bulk")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal,Registrar")]
+    public async Task<ActionResult<ApiResponse<BulkPromoteResultDto>>> BulkPromoteStudents([FromBody] BulkPromoteRequestDto request, CancellationToken cancellationToken)
+    {
+        var result = await _academicService.BulkPromoteStudentsAsync(request, cancellationToken);
+        if (!result.Success) return BadRequest(result);
+        return Ok(result);
+    }
+
     [HttpGet("classes/{classId:long}/timetable")]
     public async Task<ActionResult<ApiResponse<List<TimetableDto>>>> GetTimetable(long classId, CancellationToken cancellationToken)
     {

@@ -16,6 +16,8 @@ import {
   Announcement,
   DashboardStats,
   AcademicYear,
+  BulkPromoteRequest,
+  BulkPromoteResult,
   User,
   UserRole
 } from './types';
@@ -706,6 +708,25 @@ export const api = {
   // --- Academics ---
   async getAcademicYears(): Promise<ApiResult<AcademicYear[]>> {
     return apiFetch<AcademicYear[]>('/academics/years');
+  },
+
+  async createAcademicYear(data: { name: string; startDate: string; endDate: string; isActive?: boolean }): Promise<ApiResult<AcademicYear>> {
+    return apiFetch<AcademicYear>('/academics/years', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: data.name,
+        startDate: data.startDate,
+        endDate: data.endDate,
+        isActive: data.isActive ?? false
+      })
+    });
+  },
+
+  async bulkPromoteStudents(data: BulkPromoteRequest): Promise<ApiResult<BulkPromoteResult>> {
+    return apiFetch<BulkPromoteResult>('/academics/promotions/bulk', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    });
   },
 
   async getClasses(): Promise<ApiResult<SchoolClass[]>> {

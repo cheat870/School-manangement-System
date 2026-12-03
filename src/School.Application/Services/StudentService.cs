@@ -257,6 +257,8 @@ public class StudentService
     private static StudentDto MapToStudentDto(Student student)
     {
         var activeEnrollment = student.Enrollments.FirstOrDefault(e => e.Status == EnrollmentStatus.Active);
+        var displayEnrollment = activeEnrollment
+            ?? student.Enrollments.OrderByDescending(e => e.EnrolledAt).FirstOrDefault();
         return new StudentDto
         {
             Id = student.Id,
@@ -273,8 +275,8 @@ public class StudentService
             GuardianRelationship = student.GuardianRelationship,
             PhotoUrl = student.PhotoUrl,
             Status = student.Status,
-            CurrentClassName = activeEnrollment?.Class?.Name,
-            CurrentGradeLevel = activeEnrollment?.Class?.GradeLevel,
+            CurrentClassName = displayEnrollment?.Class?.Name,
+            CurrentGradeLevel = displayEnrollment?.Class?.GradeLevel,
             CurrentClassId = activeEnrollment?.ClassId,
             CreatedAtUtc = student.CreatedAtUtc
         };
