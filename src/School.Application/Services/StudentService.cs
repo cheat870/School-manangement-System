@@ -457,6 +457,56 @@ public class StudentService
         return ApiResponse<bool>.Ok(true, "Student deleted successfully.");
     }
 
+    /// <summary>
+    /// Removes all students and their dependent enrollments, attendance, grade, and billing records in FK-safe order.
+    /// </summary>
+    public async Task<ApiResponse<int>> DeleteAllStudentsAsync(CancellationToken cancellationToken = default)
+    {
+        var allStudents = await _context.Students.ToListAsync(cancellationToken);
+        if (allStudents.Count == 0)
+        {
+            return ApiResponse<int>.Ok(0, "មិនមានទិន្នន័យសិស្សសម្រាប់លុបទេ (No students to delete).");
+        }
+
+        var count = allStudents.Count;
+
+        var gradeRecords = await _context.GradeRecords.ToListAsync(cancellationToken);
+        if (gradeRecords.Count > 0) _context.GradeRecords.RemoveRange(gradeRecords);
+
+        var attendanceRecords = await _context.AttendanceRecords.ToListAsync(cancellationToken);
+        if (attendanceRecords.Count > 0) _context.AttendanceRecords.RemoveRange(attendanceRecords);
+
+        var subjectEnrollments = await _context.StudentSubjectEnrollments.ToListAsync(cancellationToken);
+        if (subjectEnrollments.Count > 0) _context.StudentSubjectEnrollments.RemoveRange(subjectEnrollments);
+
+        var enrollments = await _context.Enrollments.ToListAsync(cancellationToken);
+        if (enrollments.Count > 0) _context.Enrollments.RemoveRange(enrollments);
+
+        var payments = await _context.Payments.ToListAsync(cancellationToken);
+        if (payments.Count > 0) _context.Payments.RemoveRange(payments);
+
+        var invoiceItems = await _context.InvoiceItems.ToListAsync(cancellationToken);
+        if (invoiceItems.Count > 0) _context.InvoiceItems.RemoveRange(invoiceItems);
+
+        var invoices = await _context.StudentInvoices.ToListAsync(cancellationToken);
+        if (invoices.Count > 0) _context.StudentInvoices.RemoveRange(invoices);
+
+        var studentParents = await _context.StudentParents.ToListAsync(cancellationToken);
+        if (studentParents.Count > 0) _context.StudentParents.RemoveRange(studentParents);
+
+        var linkedUsers = await _context.Users.Where(u => u.StudentId != null).ToListAsync(cancellationToken);
+        foreach (var u in linkedUsers)
+        {
+            u.StudentId = null;
+        }
+
+        _context.Students.RemoveRange(allStudents);
+        await _context.SaveChangesAsync(cancellationToken);
+
+        await _auditService.LogAsync("DeleteAll", "Student", "All", $"Deleted all {count} student(s).", cancellationToken);
+        return ApiResponse<int>.Ok(count, $"បានលុបសិស្សទាំងអស់ចំនួន {count} នាក់ដោយជោគជ័យ។");
+    }
+
     private async Task<string> GenerateAdmissionNumberAsync(CancellationToken cancellationToken)
     {
         var year = DateTime.UtcNow.Year;

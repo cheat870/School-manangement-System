@@ -692,4 +692,88 @@ public class AuthAndEndpointIntegrationTests : IClassFixture<WebApplicationFacto
             if (teacherId > 0) await adminClient.DeleteAsync($"/api/v1/teachers/{teacherId}");
         }
     }
+
+    [Fact]
+    public async Task DeleteAllStudents_ForbiddenForTeacher_AndDeletesAllStudentsForAdmin()
+    {
+        using var adminClient = _factory.CreateClient();
+        var adminLogin = await adminClient.PostAsJsonAsync("/api/v1/auth/login", new LoginRequestDto
+        {
+            Username = "admin",
+            Password = "Admin@123"
+        });
+        adminLogin.EnsureSuccessStatusCode();
+        var adminToken = (await adminLogin.Content.ReadFromJsonAsync<ApiResponse<LoginResponseDto>>())!.Data!.AccessToken;
+        adminClient.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", adminToken);
+
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        long teacherId = 0;
+        long classId = 0;
+
+        try
+        {
+            var tchResp = await adminClient.PostAsJsonAsync("/api/v1/teachers", new CreateTeacherDto
+            {
+                EmployeeNumber = $"DEL-{tag}",
+                KhmerName = $"គ្រូសាកល្បង {tag}",
+                Email = $"del.{tag}@school.local",
+                Password = "Password123!"
+            });
+            tchResp.EnsureSuccessStatusCode();
+            teacherId = (await tchResp.Content.ReadFromJsonAsync<ApiResponse<TeacherDto>>())!.Data!.Id;
+
+            using var teacherClient = _factory.CreateClient();
+            var tchLogin = await teacherClient.PostAsJsonAsync("/api/v1/auth/login", new LoginRequestDto
+            {
+                Username = $"del.{tag}@school.local",
+                Password = "Password123!"
+            });
+            tchLogin.EnsureSuccessStatusCode();
+            var tchToken = (await tchLogin.Content.ReadFromJsonAsync<ApiResponse<LoginResponseDto>>())!.Data!.AccessToken;
+            teacherClient.DefaultRequestHeaders.Authorization =
+                new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", tchToken);
+
+            // Non-admin teachers must not be able to delete all students
+            var forbiddenRes = await teacherClient.DeleteAsync("/api/v1/students/all");
+            Assert.Equal(HttpStatusCode.Forbidden, forbiddenRes.StatusCode);
+
+            var clsResp = await adminClient.PostAsJsonAsync("/api/v1/academics/classes", new CreateSchoolClassDto
+            {
+                Name = $"DEL-CLS-{tag}",
+                GradeLevel = "ថ្នាក់ទី១០ (Test)",
+                Capacity = 40
+            });
+            clsResp.EnsureSuccessStatusCode();
+            classId = (await clsResp.Content.ReadFromJsonAsync<ApiResponse<SchoolClassDto>>())!.Data!.Id;
+
+            await adminClient.PostAsJsonAsync("/api/v1/students/bulk", new BulkStudentImportRequestDto
+            {
+                DefaultClassId = classId,
+                Students = new List<BulkStudentImportItemDto>
+                {
+                    new() { KhmerName = $"សិស្សលុប ១ {tag}", Gender = School.Domain.Enums.Gender.Male },
+                    new() { KhmerName = $"សិស្សលុប ២ {tag}", Gender = School.Domain.Enums.Gender.Female }
+                }
+            });
+
+            var deleteAllRes = await adminClient.DeleteAsync("/api/v1/students/all");
+            Assert.Equal(HttpStatusCode.OK, deleteAllRes.StatusCode);
+            var delBody = await deleteAllRes.Content.ReadFromJsonAsync<ApiResponse<int>>();
+            Assert.NotNull(delBody);
+            Assert.True(delBody.Success);
+            Assert.True(delBody.Data >= 2);
+
+            var remainingRes = await adminClient.GetAsync("/api/v1/students?pageNumber=1&pageSize=20");
+            var remainingBody = await remainingRes.Content.ReadFromJsonAsync<ApiResponse<PagedResult<StudentDto>>>();
+            Assert.NotNull(remainingBody?.Data);
+            Assert.Empty(remainingBody.Data.Items);
+        }
+        finally
+        {
+            await adminClient.DeleteAsync("/api/v1/students/all");
+            if (classId > 0) await adminClient.DeleteAsync($"/api/v1/academics/classes/{classId}");
+            if (teacherId > 0) await adminClient.DeleteAsync($"/api/v1/teachers/{teacherId}");
+        }
+    }
 }

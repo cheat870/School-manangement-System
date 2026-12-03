@@ -685,6 +685,26 @@ export const api = {
     return apiFetch<boolean>(`/students/${id}`, { method: 'DELETE' });
   },
 
+  async deleteAllStudents(fallbackIds: number[] = []): Promise<ApiResult<number>> {
+    const res = await apiFetch<number>('/students/all', { method: 'DELETE' });
+    if (res.success || (res.error?.code !== 'HTTP_404' && res.error?.code !== 'HTTP_405')) {
+      return res;
+    }
+
+    let deletedCount = 0;
+    for (let i = 0; i < fallbackIds.length; i += 10) {
+      const batch = fallbackIds.slice(i, i + 10);
+      const batchResults = await Promise.all(batch.map((id) => this.deleteStudent(id)));
+      deletedCount += batchResults.filter((r) => r.success).length;
+    }
+    invalidateRelatedCaches('/students');
+    return {
+      success: deletedCount > 0 || fallbackIds.length === 0,
+      data: deletedCount,
+      message: `បានលុបសិស្សចំនួន ${deletedCount} នាក់ដោយជោគជ័យ។`
+    };
+  },
+
   async uploadStudentPhoto(studentId: number, photoUrl: string): Promise<ApiResult<Student>> {
     const res = await apiFetch<any>(`/students/${studentId}/photo`, {
       method: 'POST',

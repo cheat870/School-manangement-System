@@ -40,13 +40,17 @@ export default function StudentsView() {
   const { t, locale } = useLanguage();
   const { user } = useAuth();
   const canManageStudents = user?.role !== 'Teacher';
+  const canDeleteAllStudents = user?.role === 'SuperAdmin' || user?.role === 'SchoolAdmin';
   const [students, setStudents] = useState<Student[]>([]);
+  const [totalStudentCount, setTotalStudentCount] = useState<number>(0);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [selectedHomeroomClassId, setSelectedHomeroomClassId] = useState<number>(0);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [deletingAll, setDeletingAll] = useState(false);
+  const [showDeleteAllModal, setShowDeleteAllModal] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
@@ -172,6 +176,7 @@ export default function StudentsView() {
     const cached = api.cached.getStudents(search);
     if (cached?.success && cached.data) {
       setStudents(cached.data.items);
+      setTotalStudentCount(cached.data.totalCount ?? cached.data.items.length);
       setLoading(false);
     } else if (students.length === 0) {
       setLoading(true);
@@ -179,6 +184,7 @@ export default function StudentsView() {
     const res = await api.getStudents(search);
     if (res.success && res.data) {
       setStudents(res.data.items);
+      setTotalStudentCount(res.data.totalCount ?? res.data.items.length);
     } else if (!cached?.data) {
       showError(res.message || 'មិនអាចទាញយកបញ្ជីសិស្សពីមូលដ្ឋានទិន្នន័យ (Failed to load students from DB)');
     }
@@ -354,6 +360,36 @@ export default function StudentsView() {
     }
   };
 
+  const handleConfirmDeleteAllStudents = async () => {
+    setDeletingAll(true);
+    let fallbackIds = students.map((s) => s.id);
+    if (search.trim()) {
+      const allRes = await api.getStudents('');
+      if (allRes.success && allRes.data) {
+        fallbackIds = allRes.data.items.map((s) => s.id);
+      }
+    }
+
+    const res = await api.deleteAllStudents(fallbackIds);
+    setDeletingAll(false);
+    setShowDeleteAllModal(false);
+
+    if (res.success) {
+      setStudents([]);
+      setTotalStudentCount(0);
+      setUploadSuccessToast(
+        res.message ||
+          (locale === 'km'
+            ? `បានលុបសិស្សទាំងអស់ (${res.data ?? 0} នាក់) ចេញពីប្រព័ន្ធដោយជោគជ័យ!`
+            : `Deleted all ${res.data ?? 0} student(s) successfully!`)
+      );
+      setTimeout(() => setUploadSuccessToast(''), 4500);
+      await loadStudents();
+    } else {
+      showError(res.error?.message || res.message || 'មិនអាចលុបសិស្សទាំងអស់បានទេ');
+    }
+  };
+
   const homeroomClasses = getHomeroomClassesForUser(classes, user, teachers);
   const isHomeroomScoped = user?.role === 'Teacher' && homeroomClasses.length > 0;
   const activeHomeroomScopeClasses =
@@ -444,6 +480,18 @@ export default function StudentsView() {
               <Plus className="h-4 w-4" />
               <span>{locale === 'km' ? 'ចុះឈ្មោះសិស្សថ្មី' : 'Enroll Student'}</span>
             </button>
+            {canDeleteAllStudents && (
+              <button
+                type="button"
+                disabled={deletingAll || (students.length === 0 && totalStudentCount === 0)}
+                onClick={() => setShowDeleteAllModal(true)}
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 shadow-xs hover:bg-rose-100 transition-all active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed"
+                title={locale === 'km' ? 'លុបសិស្សទាំងអស់ចេញពីប្រព័ន្ធ' : 'Delete all students'}
+              >
+                <Trash2 className="h-4 w-4 text-rose-600" />
+                <span>{locale === 'km' ? 'លុបសិស្សទាំងអស់' : 'Delete All'}</span>
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -1334,6 +1382,74 @@ export default function StudentsView() {
           loadStudents();
         }}
       />
+
+      {/* DELETE ALL STUDENTS CONFIRMATION MODAL */}
+      {showDeleteAllModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+          <div className="relative w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl border border-rose-200">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-rose-100 text-rose-600">
+                  <AlertCircle className="h-6 w-6" />
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-slate-900">
+                    {locale === 'km' ? 'បញ្ជាក់ការលុបសិស្សទាំងអស់' : 'Delete All Students'}
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    {locale === 'km' ? 'សកម្មភាពនេះមិនអាចត្រឡប់ក្រោយបានទេ' : 'This action cannot be undone'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={deletingAll}
+                onClick={() => setShowDeleteAllModal(false)}
+                className="rounded-xl p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="mt-4 rounded-2xl border border-rose-200 bg-rose-50/80 p-3.5 text-xs text-rose-900 space-y-1.5">
+              <p className="font-bold">
+                {locale === 'km'
+                  ? `តើអ្នកពិតជាចង់លុបសិស្សទាំងអស់ (ប្រមាណ ${Math.max(students.length, totalStudentCount)} នាក់) ចេញពីប្រព័ន្ធមែនទេ?`
+                  : `Are you sure you want to delete all ${Math.max(students.length, totalStudentCount)} student(s) from the system?`}
+              </p>
+              <p className="text-[11px] text-rose-700 leading-relaxed">
+                {locale === 'km'
+                  ? 'ទិន្នន័យសិស្សទាំងអស់ រួមទាំងការចុះឈ្មោះថ្នាក់ វត្តមាន ពិន្ទុប្រឡង និងវិក្កយបត្រពាក់ព័ន្ធ នឹងត្រូវលុបចេញពីមូលដ្ឋានទិន្នន័យទាំងស្រុង។'
+                  : 'All student profiles along with their enrollments, attendance, grades, and billing records will be permanently removed.'}
+              </p>
+            </div>
+
+            <div className="mt-5 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={deletingAll}
+                onClick={() => setShowDeleteAllModal(false)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+              >
+                {locale === 'km' ? 'បោះបង់' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                disabled={deletingAll}
+                onClick={handleConfirmDeleteAllStudents}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white shadow-md shadow-rose-600/20 hover:bg-rose-700 disabled:opacity-50 active:scale-95 transition-all"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>
+                  {deletingAll
+                    ? (locale === 'km' ? 'កំពុងលុបសិស្សទាំងអស់...' : 'Deleting all...')
+                    : (locale === 'km' ? 'បាទ/ចាស លុបទាំងអស់' : 'Yes, Delete All')}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -100,6 +100,14 @@ public class StudentsController : ControllerBase
         return Ok(result);
     }
 
+    [HttpDelete("all")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin")]
+    public async Task<ActionResult<ApiResponse<int>>> DeleteAllStudents(CancellationToken cancellationToken)
+    {
+        var result = await _studentService.DeleteAllStudentsAsync(cancellationToken);
+        return Ok(result);
+    }
+
     [HttpPost("{id:long}/photo")]
     [Authorize(Roles = "SuperAdmin,SchoolAdmin,Registrar")]
     public async Task<ActionResult<ApiResponse<StudentDto>>> UploadStudentPhoto(long id, [FromBody] PhotoUploadDto request, CancellationToken cancellationToken)
