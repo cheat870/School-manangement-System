@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { Inter, Kantumruy_Pro } from 'next/font/google';
+import { Inter, Kantumruy_Pro, Moul, Noto_Serif_Khmer } from 'next/font/google';
 import './globals.css';
 import { LanguageProvider } from '@/context/LanguageContext';
 import { AuthProvider } from '@/context/AuthContext';
@@ -17,6 +17,20 @@ const khmerFont = Kantumruy_Pro({
   display: 'swap',
 });
 
+const moulFont = Moul({
+  weight: '400',
+  subsets: ['khmer'],
+  variable: '--font-moul',
+  display: 'swap',
+});
+
+const notoSerifKhmerFont = Noto_Serif_Khmer({
+  weight: ['400', '600', '700'],
+  subsets: ['khmer'],
+  variable: '--font-serif-kh',
+  display: 'swap',
+});
+
 export const metadata: Metadata = {
   title: 'Secondary School Management System | ប្រព័ន្ធគ្រប់គ្រងអនុវិទ្យាល័យ និងវិទ្យាល័យ',
   description: 'ប្រព័ន្ធគ្រប់គ្រងសាលាចំណេះទូទៅ (ថ្នាក់ទី៧ ដល់ ទី១២) - អនុវិទ្យាល័យ (ឌីប្លូម) និងវិទ្យាល័យ (បាក់ឌុប ផ្នែកវិទ្យាសាស្ត្រ និងសង្គម)',
@@ -30,7 +44,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="km" className={`${inter.variable} ${khmerFont.variable}`}>
+    <html lang="km" className={`${inter.variable} ${khmerFont.variable} ${moulFont.variable} ${notoSerifKhmerFont.variable}`}>
       <head>
         <link rel="preconnect" href="https://school-api-jpx1.onrender.com" crossOrigin="anonymous" />
         <link rel="dns-prefetch" href="https://school-api-jpx1.onrender.com" />
