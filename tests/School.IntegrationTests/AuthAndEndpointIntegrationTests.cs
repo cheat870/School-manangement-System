@@ -776,4 +776,31 @@ public class AuthAndEndpointIntegrationTests : IClassFixture<WebApplicationFacto
             if (teacherId > 0) await adminClient.DeleteAsync($"/api/v1/teachers/{teacherId}");
         }
     }
+
+    [Fact]
+    public async Task GetDashboardStats_ReturnsAllRecentActivitiesBeyondFive()
+    {
+        using var adminClient = _factory.CreateClient();
+        for (int i = 0; i < 6; i++)
+        {
+            var loginRes = await adminClient.PostAsJsonAsync("/api/v1/auth/login", new LoginRequestDto
+            {
+                Username = "admin",
+                Password = "Admin@123"
+            });
+            loginRes.EnsureSuccessStatusCode();
+            if (i == 5)
+            {
+                var token = (await loginRes.Content.ReadFromJsonAsync<ApiResponse<LoginResponseDto>>())!.Data!.AccessToken;
+                adminClient.DefaultRequestHeaders.Authorization =
+                    new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+            }
+        }
+
+        var statsRes = await adminClient.GetAsync("/api/v1/dashboard/stats");
+        Assert.Equal(HttpStatusCode.OK, statsRes.StatusCode);
+        var statsBody = await statsRes.Content.ReadFromJsonAsync<ApiResponse<DashboardStatsDto>>();
+        Assert.NotNull(statsBody?.Data?.RecentActivities);
+        Assert.True(statsBody.Data.RecentActivities.Count > 5, $"Expected > 5 recent activities, got {statsBody.Data.RecentActivities.Count}");
+    }
 }

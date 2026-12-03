@@ -293,8 +293,17 @@ export default function DashboardView() {
 
         {/* Recent School Activities */}
         <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm">
-          <h3 className="text-base font-bold text-slate-900 mb-4">{t.recentActivities}</h3>
-          <div className="space-y-4">
+          <div className="flex items-center justify-between gap-2 mb-4">
+            <h3 className="text-base font-bold text-slate-900">{t.recentActivities}</h3>
+            {stats?.recentActivities && stats.recentActivities.length > 0 && (
+              <span className="inline-flex items-center rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-bold text-blue-700 border border-blue-200">
+                {locale === 'km'
+                  ? `ទាំងអស់ ${stats.recentActivities.length}`
+                  : `All (${stats.recentActivities.length})`}
+              </span>
+            )}
+          </div>
+          <div className="max-h-[460px] overflow-y-auto pr-2 space-y-4">
             {(stats?.recentActivities && stats.recentActivities.length > 0
               ? stats.recentActivities
               : [
@@ -302,12 +311,12 @@ export default function DashboardView() {
                 ]
             ).map((act, i) => (
               <div key={i} className="flex items-start gap-3.5 pb-3 border-b border-slate-100 last:border-0 last:pb-0">
-                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-blue-600 mt-0.5">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 mt-0.5">
                   <TrendingUp className="h-4 w-4" />
                 </div>
-                <div className="flex-1">
+                <div className="flex-1 min-w-0">
                   <div className="text-xs font-bold text-slate-900">{act.title}</div>
-                  <div className="text-[11px] text-slate-500">{act.description}</div>
+                  <div className="text-[11px] text-slate-500 break-words">{act.description}</div>
                 </div>
                 <span className="text-[10px] text-slate-400 font-medium whitespace-nowrap">{act.timeAgo}</span>
               </div>

@@ -60,10 +60,10 @@ public class DashboardService
             };
         }).ToList();
 
-        // Recent activities
+        // Return all recorded school audit activities ordered newest-first
         var recentAudit = await _context.AuditLogs
+            .AsNoTracking()
             .OrderByDescending(a => a.CreatedAtUtc)
-            .Take(5)
             .ToListAsync(cancellationToken);
 
         var activities = recentAudit.Select(a => new RecentActivityDto
