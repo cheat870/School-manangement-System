@@ -217,7 +217,7 @@ export default function Home() {
           onNavigateTab={setCurrentTab}
         />
 
-        <main className="flex-1 p-6 sm:p-8 max-w-7xl w-full mx-auto">
+        <main className="flex-1 p-4 sm:p-5 max-w-7xl w-full mx-auto">
           {currentTab === 'dashboard' && (isTeacher ? <TeacherPortalView onNavigate={setCurrentTab} /> : <DashboardView />)}
           {currentTab === 'students' && <StudentsView />}
           {currentTab === 'teachers' && <TeachersView />}

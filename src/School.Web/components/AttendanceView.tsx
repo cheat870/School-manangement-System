@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
 import { api } from '@/lib/api';
-import { AttendanceRecord, SchoolClass } from '@/lib/types';
+import { AttendanceRecord, SchoolClass, Student } from '@/lib/types';
 import { Save, CheckCircle2, AlertCircle, FileSpreadsheet, Printer, X } from 'lucide-react';
 
 interface AttendanceRow {
@@ -14,6 +14,22 @@ interface AttendanceRow {
   gender?: string;
   status: AttendanceRecord['status'];
   remarks: string;
+}
+
+function buildAttendanceRows(students: Student[], existing: AttendanceRecord[]): AttendanceRow[] {
+  const existingMap = new Map(existing.map(rec => [rec.studentId, rec]));
+  return students.map(st => {
+    const saved = existingMap.get(st.id);
+    return {
+      studentId: st.id,
+      admissionNo: st.admissionNumber,
+      nameKhmer: st.khmerName,
+      nameEnglish: st.englishName || '',
+      gender: st.gender === 'Female' ? 'ស្រី' : (st.gender === 'Male' ? 'ប្រុស' : '—'),
+      status: saved ? saved.status : 'Present',
+      remarks: saved?.remarks || ''
+    };
+  });
 }
 
 export default function AttendanceView() {
@@ -28,13 +44,19 @@ export default function AttendanceView() {
   const [showAttendanceReportModal, setShowAttendanceReportModal] = useState(false);
 
   useEffect(() => {
+    let active = true;
     const cachedClasses = api.cached.getClasses();
-    if (cachedClasses?.success && cachedClasses.data && cachedClasses.data.length > 0) {
-      setClasses(cachedClasses.data);
-      setSelectedClassId(cachedClasses.data[0].id);
-    }
+    Promise.resolve().then(() => {
+      if (!active) return;
+      if (cachedClasses?.success && cachedClasses.data && cachedClasses.data.length > 0) {
+        setClasses(cachedClasses.data);
+        setSelectedClassId(cachedClasses.data[0].id);
+      }
+    });
+
     async function loadClasses() {
       const res = await api.getClasses();
+      if (!active) return;
       if (res.success && res.data && res.data.length > 0) {
         setClasses(res.data);
         setSelectedClassId(prev => (prev > 0 ? prev : res.data![0].id));
@@ -43,33 +65,18 @@ export default function AttendanceView() {
       }
     }
     loadClasses();
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const buildRows = (students: any[], existing: AttendanceRecord[]): AttendanceRow[] => {
-    const existingMap = new Map(existing.map(rec => [rec.studentId, rec]));
-    return students.map(st => {
-      const saved = existingMap.get(st.id);
-      return {
-        studentId: st.id,
-        admissionNo: st.admissionNumber,
-        nameKhmer: st.khmerName,
-        nameEnglish: st.englishName || '',
-        gender: st.gender === 'Female' ? 'ស្រី' : (st.gender === 'Male' ? 'ប្រុស' : '—'),
-        status: saved ? saved.status : 'Present',
-        remarks: saved?.remarks || ''
-      };
-    });
-  };
-
-  const loadAttendanceSheet = async (classId: number, date: string) => {
+  const loadAttendanceSheet = useCallback(async (classId: number, date: string) => {
     if (!classId) return;
     const cachedStudents = api.cached.getStudents('', classId);
     const cachedAtt = api.cached.getAttendance(classId, date);
     if (cachedStudents?.success && cachedStudents.data) {
-      setRows(buildRows(cachedStudents.data.items, cachedAtt?.data || []));
+      setRows(buildAttendanceRows(cachedStudents.data.items, cachedAtt?.data || []));
       setLoading(false);
-    } else if (rows.length === 0) {
-      setLoading(true);
     }
 
     const [studentsRes, attendanceRes] = await Promise.all([
@@ -80,15 +87,16 @@ export default function AttendanceView() {
     const students = studentsRes.success && studentsRes.data ? studentsRes.data.items : [];
     const existing = attendanceRes.success && attendanceRes.data ? attendanceRes.data : [];
 
-    setRows(buildRows(students, existing));
+    setRows(buildAttendanceRows(students, existing));
     setLoading(false);
-  };
+  }, []);
 
   useEffect(() => {
-    if (selectedClassId) {
+    if (!selectedClassId) return;
+    Promise.resolve().then(() => {
       loadAttendanceSheet(selectedClassId, attendanceDate);
-    }
-  }, [selectedClassId, attendanceDate]);
+    });
+  }, [selectedClassId, attendanceDate, loadAttendanceSheet]);
 
   const setStatus = (studentId: number, status: AttendanceRow['status']) => {
     setRows(prev => prev.map(r => (r.studentId === studentId ? { ...r, status } : r)));
@@ -209,148 +217,152 @@ export default function AttendanceView() {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Top Filter and Actions */}
-      <div className="flex flex-col gap-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-wrap items-center gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-500 mb-1">{t.selectClass}</label>
-            <select
-              value={selectedClassId}
-              onChange={(e) => setSelectedClassId(Number(e.target.value))}
-              className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-bold text-slate-800 shadow-sm focus:border-blue-500 focus:outline-none"
+    <div className="space-y-3.5">
+      {/* Compact Top Filter, Actions & KPI Strip */}
+      <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-sm space-y-3">
+        <div className="flex flex-col gap-2.5 xl:flex-row xl:items-end xl:justify-between">
+          <div className="flex flex-wrap items-end gap-2.5">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-500 mb-1">{t.selectClass}</label>
+              <select
+                value={selectedClassId}
+                onChange={(e) => setSelectedClassId(Number(e.target.value))}
+                className="max-w-[260px] sm:max-w-[320px] rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 shadow-xs focus:border-blue-500 focus:outline-none"
+              >
+                {classes.map(cls => (
+                  <option key={cls.id} value={cls.id}>
+                    {cls.name} — {cls.roomNumber || 'Room'}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-500 mb-1">{t.selectDate}</label>
+              <input
+                type="date"
+                value={attendanceDate}
+                onChange={(e) => setAttendanceDate(e.target.value)}
+                className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 shadow-xs focus:border-blue-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={markAllPresent}
+              disabled={rows.length === 0}
+              className="whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 shadow-xs hover:bg-slate-50 disabled:opacity-50"
             >
-              {classes.map(cls => (
-                <option key={cls.id} value={cls.id}>
-                  {cls.name} — {cls.gradeLevel} ({cls.roomNumber || 'Room'})
-                </option>
-              ))}
-            </select>
+              ✓ {locale === 'km' ? 'មកទាំងអស់' : 'All Present'}
+            </button>
+            <button
+              type="button"
+              onClick={handleExportExcel}
+              disabled={rows.length === 0}
+              className="whitespace-nowrap flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 shadow-xs hover:bg-emerald-100 transition-all active:scale-95 disabled:opacity-50"
+              title="ទាញយកតារាងវត្តមានជា Excel"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" />
+              <span>Excel</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowAttendanceReportModal(true)}
+              disabled={rows.length === 0}
+              className="whitespace-nowrap flex items-center gap-1.5 rounded-xl border border-indigo-300 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-800 shadow-xs hover:bg-indigo-100 transition-all active:scale-95 disabled:opacity-50"
+              title="ទាញយករបាយការណ៍វត្តមានផ្លូវការ / បោះពុម្ព"
+            >
+              <Printer className="h-3.5 w-3.5 text-indigo-700" />
+              <span>Report</span>
+            </button>
+            <button
+              onClick={handleSave}
+              disabled={saving || rows.length === 0}
+              className="whitespace-nowrap flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm shadow-blue-600/20 hover:bg-blue-700 transition-all active:scale-95 disabled:opacity-50"
+            >
+              <Save className="h-3.5 w-3.5" />
+              <span>{saving ? '...' : t.saveAttendance}</span>
+            </button>
           </div>
+        </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-500 mb-1">{t.selectDate}</label>
-            <input
-              type="date"
-              value={attendanceDate}
-              onChange={(e) => setAttendanceDate(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 shadow-sm focus:border-blue-500 focus:outline-none"
-            />
+        {/* Compact Inline KPI Pills */}
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-2 border-t border-slate-100">
+          <div className="flex items-center justify-between rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-1.5 text-xs">
+            <span className="font-semibold text-slate-500">{locale === 'km' ? 'អត្រាវត្តមាន' : 'Rate'}</span>
+            <span className="font-black text-blue-600 text-sm">{rate}%</span>
           </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            onClick={markAllPresent}
-            disabled={rows.length === 0}
-            className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-50"
-          >
-            ✓ Mark All Present
-          </button>
-          <button
-            type="button"
-            onClick={handleExportExcel}
-            disabled={rows.length === 0}
-            className="flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 shadow-sm hover:bg-emerald-100 transition-all active:scale-95 disabled:opacity-50"
-            title="ទាញយកតារាងវត្តមានជា Excel"
-          >
-            <FileSpreadsheet className="h-4 w-4 text-emerald-700" />
-            <span>{locale === 'km' ? 'ទាញយកជា Excel' : 'Export Excel'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowAttendanceReportModal(true)}
-            disabled={rows.length === 0}
-            className="flex items-center gap-1.5 rounded-xl border border-indigo-300 bg-indigo-50 px-3.5 py-2 text-xs font-bold text-indigo-800 shadow-sm hover:bg-indigo-100 transition-all active:scale-95 disabled:opacity-50"
-            title="ទាញយករបាយការណ៍វត្តមានផ្លូវការ / បោះពុម្ព"
-          >
-            <Printer className="h-4 w-4 text-indigo-700" />
-            <span>{locale === 'km' ? 'ទាញយក Report' : 'Attendance Report'}</span>
-          </button>
-          <button
-            onClick={handleSave}
-            disabled={saving || rows.length === 0}
-            className="flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-md shadow-blue-600/20 hover:bg-blue-700 transition-all active:scale-95 disabled:opacity-50"
-          >
-            <Save className="h-4 w-4" />
-            <span>{saving ? '...' : t.saveAttendance}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Summary KPI Badges */}
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-5">
-        <div className="rounded-xl bg-white border border-slate-200/80 p-3.5 shadow-sm text-center">
-          <span className="text-xs font-semibold text-slate-500">Attendance Rate</span>
-          <div className="text-xl font-bold text-blue-600 mt-1">{rate}%</div>
-        </div>
-        <div className="rounded-xl bg-emerald-50 border border-emerald-100 p-3.5 text-center">
-          <span className="text-xs font-semibold text-emerald-700">{t.present}</span>
-          <div className="text-xl font-bold text-emerald-800 mt-1">{presentCount}</div>
-        </div>
-        <div className="rounded-xl bg-amber-50 border border-amber-100 p-3.5 text-center">
-          <span className="text-xs font-semibold text-amber-700">{t.late}</span>
-          <div className="text-xl font-bold text-amber-800 mt-1">{lateCount}</div>
-        </div>
-        <div className="rounded-xl bg-red-50 border border-red-100 p-3.5 text-center">
-          <span className="text-xs font-semibold text-red-700">{t.absent}</span>
-          <div className="text-xl font-bold text-red-800 mt-1">{absentCount}</div>
-        </div>
-        <div className="rounded-xl bg-sky-50 border border-sky-100 p-3.5 text-center">
-          <span className="text-xs font-semibold text-sky-700">{t.excused}</span>
-          <div className="text-xl font-bold text-sky-800 mt-1">{excusedCount}</div>
+          <div className="flex items-center justify-between rounded-xl bg-emerald-50 border border-emerald-100 px-3 py-1.5 text-xs">
+            <span className="font-semibold text-emerald-700">{t.present}</span>
+            <span className="font-black text-emerald-800 text-sm">{presentCount}</span>
+          </div>
+          <div className="flex items-center justify-between rounded-xl bg-amber-50 border border-amber-100 px-3 py-1.5 text-xs">
+            <span className="font-semibold text-amber-700">{t.late}</span>
+            <span className="font-black text-amber-800 text-sm">{lateCount}</span>
+          </div>
+          <div className="flex items-center justify-between rounded-xl bg-red-50 border border-red-100 px-3 py-1.5 text-xs">
+            <span className="font-semibold text-red-700">{t.absent}</span>
+            <span className="font-black text-red-800 text-sm">{absentCount}</span>
+          </div>
+          <div className="flex items-center justify-between rounded-xl bg-sky-50 border border-sky-100 px-3 py-1.5 text-xs col-span-2 sm:col-span-1">
+            <span className="font-semibold text-sky-700">{t.excused}</span>
+            <span className="font-black text-sky-800 text-sm">{excusedCount}</span>
+          </div>
         </div>
       </div>
 
       {feedback && (
-        <div className={`flex items-center gap-2 rounded-xl border p-4 text-sm font-semibold animate-fade-in ${
+        <div className={`flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-bold animate-fade-in ${
           feedback.type === 'success' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-red-50 border-red-200 text-red-800'
         }`}>
-          {feedback.type === 'success' ? <CheckCircle2 className="h-5 w-5 text-emerald-600" /> : <AlertCircle className="h-5 w-5 text-red-600" />}
+          {feedback.type === 'success' ? <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" /> : <AlertCircle className="h-4 w-4 text-red-600 shrink-0" />}
           <span>{feedback.text}</span>
         </div>
       )}
 
-      {/* Attendance Sheet Table */}
+      {/* Compact Attendance Sheet Table */}
       <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm text-slate-600">
-            <thead className="border-b border-slate-100 bg-slate-50 text-xs font-semibold text-slate-500 uppercase tracking-wider">
+          <table className="w-full text-left text-xs text-slate-600">
+            <thead className="border-b border-slate-200 bg-slate-50/90 text-[11px] font-bold text-slate-500">
               <tr>
-                <th className="px-6 py-4">{t.admissionNumber}</th>
-                <th className="px-6 py-4">{t.khmerName}</th>
-                <th className="px-6 py-4 text-center">Status Selection</th>
-                <th className="px-6 py-4">Remarks</th>
+                <th className="px-3 py-2.5 whitespace-nowrap">{locale === 'km' ? 'អត្តលេខ' : 'ID'}</th>
+                <th className="px-3 py-2.5 whitespace-nowrap">{locale === 'km' ? 'ឈ្មោះសិស្ស' : 'Student Name'}</th>
+                <th className="px-3 py-2.5 text-center whitespace-nowrap">{locale === 'km' ? 'ស្ថានភាពវត្តមាន' : 'Status'}</th>
+                <th className="px-3 py-2.5 whitespace-nowrap">{locale === 'km' ? 'ចំណាំ' : 'Remarks'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={4} className="py-12 text-center text-slate-400">Loading class roster & saved attendance...</td>
+                  <td colSpan={4} className="py-10 text-center text-slate-400">Loading class roster & saved attendance...</td>
                 </tr>
               ) : rows.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-12 text-center text-slate-400">
+                  <td colSpan={4} className="py-10 text-center text-slate-400">
                     {locale === 'km' ? 'មិនទាន់មានសិស្សចុះឈ្មោះក្នុងថ្នាក់នេះទេ។' : 'No enrolled students in this class yet.'}
                   </td>
                 </tr>
               ) : (
                 rows.map((row) => (
-                  <tr key={row.studentId} className="hover:bg-slate-50">
-                    <td className="px-6 py-4 font-mono font-bold text-blue-600 text-xs">
+                  <tr key={row.studentId} className="hover:bg-slate-50/80">
+                    <td className="px-3 py-2 font-mono font-bold text-blue-600 text-[11px] whitespace-nowrap">
                       {row.admissionNo}
                     </td>
-                    <td className="px-6 py-4">
-                      <div className="font-bold text-slate-900">{row.nameKhmer}</div>
-                      <div className="text-xs text-slate-400">{row.nameEnglish}</div>
+                    <td className="px-3 py-2">
+                      <div className="font-bold text-[13px] text-slate-900 leading-tight whitespace-nowrap">{row.nameKhmer}</div>
+                      {row.nameEnglish && (
+                        <div className="text-[11px] text-slate-400 truncate max-w-[160px]">{row.nameEnglish}</div>
+                      )}
                     </td>
-                    <td className="px-6 py-4">
-                      <div className="flex items-center justify-center gap-2">
+                    <td className="px-2.5 py-2">
+                      <div className="flex items-center justify-center gap-1.5">
                         <button
                           onClick={() => setStatus(row.studentId, 'Present')}
-                          className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
+                          className={`whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-bold transition-all ${
                             row.status === 'Present'
-                              ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30 ring-2 ring-emerald-600 ring-offset-1'
+                              ? 'bg-emerald-600 text-white shadow-sm ring-2 ring-emerald-600 ring-offset-1'
                               : 'bg-slate-100 text-slate-600 hover:bg-emerald-100 hover:text-emerald-700'
                           }`}
                         >
@@ -358,9 +370,9 @@ export default function AttendanceView() {
                         </button>
                         <button
                           onClick={() => setStatus(row.studentId, 'Late')}
-                          className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
+                          className={`whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-bold transition-all ${
                             row.status === 'Late'
-                              ? 'bg-amber-500 text-white shadow-md shadow-amber-500/30 ring-2 ring-amber-500 ring-offset-1'
+                              ? 'bg-amber-500 text-white shadow-sm ring-2 ring-amber-500 ring-offset-1'
                               : 'bg-slate-100 text-slate-600 hover:bg-amber-100 hover:text-amber-700'
                           }`}
                         >
@@ -368,9 +380,9 @@ export default function AttendanceView() {
                         </button>
                         <button
                           onClick={() => setStatus(row.studentId, 'Absent')}
-                          className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
+                          className={`whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-bold transition-all ${
                             row.status === 'Absent'
-                              ? 'bg-red-600 text-white shadow-md shadow-red-600/30 ring-2 ring-red-600 ring-offset-1'
+                              ? 'bg-red-600 text-white shadow-sm ring-2 ring-red-600 ring-offset-1'
                               : 'bg-slate-100 text-slate-600 hover:bg-red-100 hover:text-red-700'
                           }`}
                         >
@@ -378,9 +390,9 @@ export default function AttendanceView() {
                         </button>
                         <button
                           onClick={() => setStatus(row.studentId, 'Excused')}
-                          className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
+                          className={`whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-bold transition-all ${
                             row.status === 'Excused'
-                              ? 'bg-sky-600 text-white shadow-md shadow-sky-600/30 ring-2 ring-sky-600 ring-offset-1'
+                              ? 'bg-sky-600 text-white shadow-sm ring-2 ring-sky-600 ring-offset-1'
                               : 'bg-slate-100 text-slate-600 hover:bg-sky-100 hover:text-sky-700'
                           }`}
                         >
@@ -388,16 +400,16 @@ export default function AttendanceView() {
                         </button>
                       </div>
                     </td>
-                    <td className="px-6 py-4">
+                    <td className="px-3 py-2 min-w-[120px]">
                       <input
                         type="text"
-                        placeholder="Note..."
+                        placeholder={locale === 'km' ? 'ចំណាំ...' : 'Note...'}
                         value={row.remarks}
                         onChange={(e) => {
                           const val = e.target.value;
                           setRows(prev => prev.map(r => (r.studentId === row.studentId ? { ...r, remarks: val } : r)));
                         }}
-                        className="w-full rounded-lg border border-slate-200 px-3 py-1 text-xs focus:border-blue-500 focus:outline-none"
+                        className="w-full rounded-lg border border-slate-200 px-2.5 py-1 text-xs focus:border-blue-500 focus:outline-none"
                       />
                     </td>
                   </tr>

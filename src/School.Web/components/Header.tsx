@@ -148,7 +148,7 @@ export default function Header({ onOpenMobile, title, onNavigateTab }: HeaderPro
 
   return (
     <>
-    <header className="sticky top-0 z-30 flex h-20 items-center justify-between border-b border-slate-200 bg-white/95 px-6 backdrop-blur-md">
+    <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-slate-200 bg-white/95 px-4 sm:px-6 backdrop-blur-md">
       {/* Left Title & Mobile Toggle */}
       <div className="flex items-center gap-4">
         <button
