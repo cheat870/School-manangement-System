@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
 import { api } from '@/lib/api';
+import HonorRollPoster, { RankedHonorEntry } from './HonorRollPoster';
 import {
   Student,
   SchoolClass,
@@ -143,7 +144,7 @@ export function isSubjectApplicable(
 
 export default function GradesView() {
   const { t, locale } = useLanguage();
-  const [activeTab, setActiveTab] = useState<'grading' | 'transcript' | 'followup'>('grading');
+  const [activeTab, setActiveTab] = useState<'grading' | 'honor' | 'transcript' | 'followup'>('grading');
 
   const [students, setStudents] = useState<Student[]>([]);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
@@ -490,10 +491,22 @@ export default function GradesView() {
     });
     const avg = totalMax > 0 ? (total / totalMax) * 100 : 0;
     return { studentId: row.studentId, total, totalMax, count, avg };
-  }).sort((a, b) => b.avg - a.avg);
+  }).sort((a, b) => {
+    if ((a.count > 0) !== (b.count > 0)) return a.count > 0 ? -1 : 1;
+    return b.avg - a.avg;
+  });
 
+  // Competition ranking (ties share identical rank, e.g. 1, 2, 3, 4, 5, 5)
+  let currentRank = 1;
   rankedList.forEach((item, idx) => {
-    computedStatsByStudent.set(item.studentId, { ...item, rank: idx + 1 });
+    if (item.count === 0) {
+      computedStatsByStudent.set(item.studentId, { ...item, rank: 999 });
+      return;
+    }
+    if (idx > 0 && rankedList[idx - 1].count > 0 && Math.abs(rankedList[idx - 1].avg - item.avg) >= 0.001) {
+      currentRank = idx + 1;
+    }
+    computedStatsByStudent.set(item.studentId, { ...item, rank: currentRank });
   });
 
   const sortedForReport = [...filteredRows].sort((a, b) => {
@@ -520,15 +533,25 @@ export default function GradesView() {
   const currentPeriodObj = GRADE_PERIODS.find(p => p.id === selectedPeriod) || GRADE_PERIODS[0];
   const currentPeriodLabelKm = currentPeriodObj.labelKm;
 
-  // Top 1 to Top 5 Ranked Students (Honor Roll)
+  // Top 1 to Top 5 Ranked Students (Honor Roll — supports ties up to 6 slots)
   const topFiveStudents = [...sheetRows]
     .map(row => {
       const stats = computedStatsByStudent.get(row.studentId) || { total: 0, totalMax: 0, count: 0, avg: 0, rank: 999 };
       return { row, stats };
     })
-    .filter(item => item.stats.count > 0)
-    .sort((a, b) => a.stats.rank - b.stats.rank)
-    .slice(0, 5);
+    .filter(item => item.stats.count > 0 && item.stats.rank <= 5)
+    .sort((a, b) => a.stats.rank - b.stats.rank || b.stats.avg - a.stats.avg)
+    .slice(0, 6);
+
+  const honorEntries: RankedHonorEntry[] = topFiveStudents.map(({ row, stats }) => ({
+    row,
+    studentMeta: studentMetaById.get(row.studentId),
+    rank: stats.rank,
+    total: stats.total,
+    totalMax: stats.totalMax,
+    avg: stats.avg,
+    mention: calculateHighSchoolGrade(stats.avg).mention
+  }));
 
   const gradeStats = { A: 0, B: 0, C: 0, D: 0, E: 0, F: 0 };
   sortedForReport.forEach(row => {
@@ -676,6 +699,17 @@ export default function GradesView() {
           >
             <Award className="h-4 w-4" />
             <span>{locale === 'km' ? 'តារាងពិន្ទុ & ចំណាត់ថ្នាក់ (លេខ១-៥)' : 'Grade Matrix & Top 1-5'}</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('honor')}
+            className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-all ${
+              activeTab === 'honor'
+                ? 'bg-amber-500 text-white shadow-md'
+                : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
+            }`}
+          >
+            <Trophy className="h-4 w-4" />
+            <span>{locale === 'km' ? 'តារាងកិត្តិយស (លេខ ១-៥)' : 'Honor Roll Poster'}</span>
           </button>
           <button
             onClick={() => setActiveTab('transcript')}
@@ -916,9 +950,19 @@ export default function GradesView() {
                   </p>
                 </div>
               </div>
-              <span className="rounded-full bg-amber-100 px-3 py-1 text-[11px] font-bold text-amber-900 border border-amber-200">
-                Top {topFiveStudents.length} / 5
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('honor')}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 text-[11px] font-bold text-white shadow-xs hover:bg-amber-600 transition-all"
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  <span>{locale === 'km' ? 'បើកតារាងកិត្តិយស (បោះពុម្ព A4)' : 'Honor Poster (Print A4)'}</span>
+                </button>
+                <span className="rounded-full bg-amber-100 px-3 py-1 text-[11px] font-bold text-amber-900 border border-amber-200">
+                  Top {topFiveStudents.length} / 5
+                </span>
+              </div>
             </div>
 
             {topFiveStudents.length === 0 ? (
@@ -1168,6 +1212,17 @@ export default function GradesView() {
             </div>
           </div>
         </div>
+      ) : activeTab === 'honor' ? (
+        <HonorRollPoster
+          entries={honorEntries}
+          classes={classes}
+          selectedClassId={selectedClassId}
+          onSelectClassId={setSelectedClassId}
+          currentClass={currentClass}
+          periodLabelKm={currentPeriodLabelKm}
+          periodId={selectedPeriod}
+          locale={locale}
+        />
       ) : !currentStudent ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center text-sm text-slate-400">
           {locale === 'km' ? 'មិនទាន់មានសិស្សក្នុង Database នៅឡើយទេ។' : 'No students in database yet.'}
