@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using School.Application.Common;
 using School.Application.Common.Interfaces;
@@ -376,5 +377,163 @@ public class TeacherService
         teacher.PhotoUrl = string.IsNullOrWhiteSpace(photoUrl) ? null : photoUrl;
         await _context.SaveChangesAsync(cancellationToken);
         return await GetTeacherByIdAsync(id, cancellationToken);
+    }
+
+    public async Task<ApiResponse<List<PasswordResetNotificationDto>>> GetPasswordResetRequestsAsync(CancellationToken cancellationToken = default)
+    {
+        var unread = await _context.Notifications.AsNoTracking()
+            .Where(n => n.Type == "PasswordReset" && !n.IsRead)
+            .OrderByDescending(n => n.CreatedAtUtc)
+            .ToListAsync(cancellationToken);
+
+        // Deduplicate per target teacher/user since one notification row is created per active admin
+        var distinct = unread
+            .GroupBy(n => n.LinkUrl ?? n.Id.ToString())
+            .Select(g => g.First())
+            .ToList();
+
+        var teacherIds = distinct
+            .Select(n => n.LinkUrl != null && n.LinkUrl.StartsWith("teacher:") && long.TryParse(n.LinkUrl[8..], out var tid) ? tid : (long?)null)
+            .Where(tid => tid.HasValue)
+            .Select(tid => tid!.Value)
+            .Distinct()
+            .ToList();
+
+        var teachersById = await _context.Teachers.AsNoTracking()
+            .Where(t => teacherIds.Contains(t.Id))
+            .ToDictionaryAsync(t => t.Id, cancellationToken);
+
+        var result = distinct.Select(n =>
+        {
+            long? tid = n.LinkUrl != null && n.LinkUrl.StartsWith("teacher:") && long.TryParse(n.LinkUrl[8..], out var parsed)
+                ? parsed
+                : null;
+            var tch = tid.HasValue && teachersById.TryGetValue(tid.Value, out var matched) ? matched : null;
+            return new PasswordResetNotificationDto
+            {
+                NotificationId = n.Id,
+                TeacherId = tid,
+                KhmerName = tch?.KhmerName ?? n.Title.Replace("សំណើ Reset Password៖ ", string.Empty),
+                Email = tch?.Email,
+                Title = n.Title,
+                Message = n.Message,
+                CreatedAtUtc = n.CreatedAtUtc,
+                IsRead = n.IsRead
+            };
+        }).ToList();
+
+        return ApiResponse<List<PasswordResetNotificationDto>>.Ok(result);
+    }
+
+    public async Task<ApiResponse<bool>> DismissPasswordResetRequestAsync(long notificationId, CancellationToken cancellationToken = default)
+    {
+        var target = await _context.Notifications.FirstOrDefaultAsync(n => n.Id == notificationId && n.Type == "PasswordReset", cancellationToken);
+        if (target == null)
+        {
+            return ApiResponse<bool>.Fail("NOT_FOUND", "Password reset notification not found.");
+        }
+
+        var siblings = !string.IsNullOrEmpty(target.LinkUrl)
+            ? await _context.Notifications.Where(n => n.Type == "PasswordReset" && !n.IsRead && n.LinkUrl == target.LinkUrl).ToListAsync(cancellationToken)
+            : new List<Notification> { target };
+
+        foreach (var item in siblings)
+        {
+            item.IsRead = true;
+            item.UpdatedAtUtc = DateTime.UtcNow;
+        }
+        await _context.SaveChangesAsync(cancellationToken);
+        return ApiResponse<bool>.Ok(true);
+    }
+
+    public async Task<ApiResponse<ResetTeacherPasswordResultDto>> ResetTeacherPasswordAsync(
+        long id,
+        string? customPassword = null,
+        CancellationToken cancellationToken = default)
+    {
+        var teacher = await _context.Teachers.FirstOrDefaultAsync(t => t.Id == id, cancellationToken);
+        if (teacher == null)
+        {
+            return ApiResponse<ResetTeacherPasswordResultDto>.Fail("NOT_FOUND", "Teacher not found.");
+        }
+
+        string tempPassword;
+        if (!string.IsNullOrWhiteSpace(customPassword))
+        {
+            tempPassword = customPassword.Trim();
+            if (tempPassword.Length < 6)
+            {
+                return ApiResponse<ResetTeacherPasswordResultDto>.Fail("VALIDATION_ERROR", "Password must be at least 6 characters.");
+            }
+        }
+        else
+        {
+            tempPassword = $"Tea@{RandomNumberGenerator.GetInt32(1000, 9999)}";
+        }
+
+        User? user = teacher.UserId.HasValue
+            ? await _context.Users.FirstOrDefaultAsync(u => u.Id == teacher.UserId.Value, cancellationToken)
+            : null;
+
+        if (user == null)
+        {
+            var emailLower = teacher.Email?.Trim().ToLowerInvariant();
+            user = await _context.Users.FirstOrDefaultAsync(
+                u => u.TeacherId == teacher.Id ||
+                     (!string.IsNullOrEmpty(emailLower) && (u.Email.ToLower() == emailLower || u.Username.ToLower() == emailLower)),
+                cancellationToken);
+        }
+
+        if (user == null)
+        {
+            var loginIdentifier = !string.IsNullOrWhiteSpace(teacher.Email)
+                ? teacher.Email.Trim().ToLowerInvariant()
+                : teacher.EmployeeNumber.Trim().ToLowerInvariant();
+            user = new User
+            {
+                Username = loginIdentifier,
+                Email = !string.IsNullOrWhiteSpace(teacher.Email) ? teacher.Email.Trim().ToLowerInvariant() : $"{loginIdentifier}@school.local",
+                PasswordHash = _passwordHasher.HashPassword(tempPassword),
+                FullNameKhmer = teacher.KhmerName,
+                FullNameEnglish = string.IsNullOrWhiteSpace(teacher.EnglishName) ? teacher.KhmerName : teacher.EnglishName,
+                Phone = teacher.Phone,
+                Role = UserRoleType.Teacher,
+                TeacherId = teacher.Id,
+                IsActive = true
+            };
+            _context.Users.Add(user);
+            await _context.SaveChangesAsync(cancellationToken);
+            teacher.UserId = user.Id;
+        }
+        else
+        {
+            user.PasswordHash = _passwordHasher.HashPassword(tempPassword);
+            user.IsActive = true;
+            user.TeacherId ??= teacher.Id;
+            user.UpdatedAtUtc = DateTime.UtcNow;
+            teacher.UserId ??= user.Id;
+        }
+
+        var linkTag = $"teacher:{teacher.Id}";
+        var pendingNotifs = await _context.Notifications
+            .Where(n => n.Type == "PasswordReset" && !n.IsRead && (n.LinkUrl == linkTag || n.LinkUrl == $"user:{user.Id}"))
+            .ToListAsync(cancellationToken);
+        foreach (var notif in pendingNotifs)
+        {
+            notif.IsRead = true;
+            notif.UpdatedAtUtc = DateTime.UtcNow;
+        }
+
+        await _context.SaveChangesAsync(cancellationToken);
+        await _auditService.LogAsync("ResetTeacherPassword", "Teacher", teacher.Id.ToString(), $"Admin reset password for {teacher.KhmerName}.", cancellationToken);
+
+        return ApiResponse<ResetTeacherPasswordResultDto>.Ok(new ResetTeacherPasswordResultDto
+        {
+            TeacherId = teacher.Id,
+            KhmerName = teacher.KhmerName,
+            Username = user.Username,
+            Email = teacher.Email ?? user.Email,
+            TemporaryPassword = tempPassword
+        }, "Teacher password reset successfully.");
     }
 }

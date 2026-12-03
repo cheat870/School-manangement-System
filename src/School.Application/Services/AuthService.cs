@@ -248,13 +248,87 @@ public class AuthService
             return ApiResponse<bool>.Fail("INVALID_CURRENT_PASSWORD", "Current password does not match.");
         }
 
-        user.PasswordHash = _passwordHasher.HashPassword(request.NewPassword);
+        if (string.IsNullOrWhiteSpace(request.NewPassword) || request.NewPassword.Trim().Length < 6)
+        {
+            return ApiResponse<bool>.Fail("VALIDATION_ERROR", "New password must be at least 6 characters.");
+        }
+
+        user.PasswordHash = _passwordHasher.HashPassword(request.NewPassword.Trim());
         user.UpdatedAtUtc = DateTime.UtcNow;
         await _context.SaveChangesAsync(cancellationToken);
 
         await _auditService.LogAsync("ChangePassword", "User", user.Id.ToString(), "User password updated.", cancellationToken);
 
         return ApiResponse<bool>.Ok(true, "Password changed successfully.");
+    }
+
+    public async Task<ApiResponse<bool>> RequestPasswordResetAsync(ForgotPasswordRequestDto request, CancellationToken cancellationToken = default)
+    {
+        var raw = request.Identifier?.Trim();
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return ApiResponse<bool>.Fail("VALIDATION_ERROR", "សូមបញ្ចូល Gmail ឈ្មោះគណនី ឬលេខទូរស័ព្ទ (Please enter Gmail, username, or phone).");
+        }
+
+        var lower = raw.ToLowerInvariant();
+        var teacher = await _context.Teachers.AsNoTracking()
+            .FirstOrDefaultAsync(
+                t => (t.Email != null && t.Email.ToLower() == lower) ||
+                     t.EmployeeNumber.ToLower() == lower ||
+                     (t.Phone != null && t.Phone == raw),
+                cancellationToken);
+
+        var user = teacher?.UserId != null
+            ? await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == teacher.UserId.Value, cancellationToken)
+            : await _context.Users.AsNoTracking().FirstOrDefaultAsync(
+                u => u.Username.ToLower() == lower ||
+                     u.Email.ToLower() == lower ||
+                     (u.Phone != null && u.Phone == raw) ||
+                     (teacher != null && u.TeacherId == teacher.Id),
+                cancellationToken);
+
+        if (teacher != null || user != null)
+        {
+            var targetTeacherId = teacher?.Id ?? user?.TeacherId;
+            var linkTag = targetTeacherId.HasValue ? $"teacher:{targetTeacherId.Value}" : $"user:{user!.Id}";
+            var tenMinsAgo = DateTime.UtcNow.AddMinutes(-10);
+
+            var alreadyRequested = await _context.Notifications.AnyAsync(
+                n => n.Type == "PasswordReset" && !n.IsRead && n.LinkUrl == linkTag && n.CreatedAtUtc >= tenMinsAgo,
+                cancellationToken);
+
+            if (!alreadyRequested)
+            {
+                var adminUsers = await _context.Users.AsNoTracking()
+                    .Where(u => u.IsActive &&
+                        (u.Role == UserRoleType.SuperAdmin || u.Role == UserRoleType.SchoolAdmin || u.Role == UserRoleType.Principal))
+                    .Select(u => u.Id)
+                    .ToListAsync(cancellationToken);
+
+                var displayName = teacher?.KhmerName ?? user?.FullNameKhmer ?? raw;
+                var contactInfo = teacher?.Email ?? user?.Email ?? raw;
+                var extraNote = string.IsNullOrWhiteSpace(request.Note) ? string.Empty : $" | ចំណាំ៖ {request.Note.Trim()}";
+
+                foreach (var adminUserId in adminUsers)
+                {
+                    _context.Notifications.Add(new Notification
+                    {
+                        UserId = adminUserId,
+                        Title = $"សំណើ Reset Password៖ {displayName}",
+                        Message = $"{displayName} ({contactInfo}) បានស្នើសុំ Reset ពាក្យសម្ងាត់ថ្មី។{extraNote}",
+                        Type = "PasswordReset",
+                        LinkUrl = linkTag,
+                        IsRead = false
+                    });
+                }
+
+                await _context.SaveChangesAsync(cancellationToken);
+                await _auditService.LogAsync("ForgotPasswordRequest", "User", linkTag, $"Password reset requested for {displayName} ({contactInfo}).", cancellationToken);
+            }
+        }
+
+        // Generic confirmation prevents exposing whether an account exists
+        return ApiResponse<bool>.Ok(true, "សំណើសុំប្តូរពាក្យសម្ងាត់ត្រូវបានផ្ញើទៅកាន់ Admin / នាយករួចរាល់! សូមទាក់ទង Admin ដើម្បីទទួលលេខសម្ងាត់ថ្មី។");
     }
 
     public async Task<ApiResponse<UserDto>> CreateUserAsync(CreateUserDto request, CancellationToken cancellationToken = default)

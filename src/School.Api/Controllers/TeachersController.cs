@@ -92,4 +92,35 @@ public class TeachersController : ControllerBase
         }
         return Ok(result);
     }
+
+    [HttpGet("password-reset-requests")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal")]
+    public async Task<ActionResult<ApiResponse<List<PasswordResetNotificationDto>>>> GetPasswordResetRequests(CancellationToken cancellationToken)
+    {
+        return Ok(await _teacherService.GetPasswordResetRequestsAsync(cancellationToken));
+    }
+
+    [HttpPost("password-reset-requests/{notificationId:long}/dismiss")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal")]
+    public async Task<ActionResult<ApiResponse<bool>>> DismissPasswordResetRequest(long notificationId, CancellationToken cancellationToken)
+    {
+        var result = await _teacherService.DismissPasswordResetRequestAsync(notificationId, cancellationToken);
+        if (!result.Success) return NotFound(result);
+        return Ok(result);
+    }
+
+    [HttpPost("{id:long}/reset-password")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal")]
+    public async Task<ActionResult<ApiResponse<ResetTeacherPasswordResultDto>>> ResetTeacherPassword(
+        long id,
+        [FromBody] AdminResetTeacherPasswordDto? request,
+        CancellationToken cancellationToken)
+    {
+        var result = await _teacherService.ResetTeacherPasswordAsync(id, request?.NewPassword, cancellationToken);
+        if (!result.Success)
+        {
+            return result.Error?.Code == "NOT_FOUND" ? NotFound(result) : BadRequest(result);
+        }
+        return Ok(result);
+    }
 }

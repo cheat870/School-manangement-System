@@ -356,3 +356,22 @@ export interface BulkStudentImportResult {
   errors: string[];
   summaryMessage: string;
 }
+
+export interface PasswordResetNotification {
+  notificationId: number;
+  teacherId?: number;
+  khmerName: string;
+  email?: string;
+  title: string;
+  message: string;
+  createdAtUtc: string;
+  isRead: boolean;
+}
+
+export interface ResetTeacherPasswordResult {
+  teacherId: number;
+  khmerName: string;
+  username: string;
+  email?: string;
+  temporaryPassword: string;
+}

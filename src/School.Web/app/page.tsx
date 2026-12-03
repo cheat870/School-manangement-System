@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { api } from '@/lib/api';
 import Sidebar from '@/components/Sidebar';
 import Header from '@/components/Header';
 import DashboardView from '@/components/DashboardView';
@@ -16,7 +17,7 @@ import GradesView from '@/components/GradesView';
 import AnnouncementsView from '@/components/AnnouncementsView';
 import ReportsView from '@/components/ReportsView';
 import TeacherPortalView from '@/components/TeacherPortalView';
-import { Sparkles, Globe, Lock, User as UserIcon, ArrowRight, ShieldCheck } from 'lucide-react';
+import { Sparkles, Globe, Lock, User as UserIcon, ArrowRight, ShieldCheck, KeyRound, X, CheckCircle2 } from 'lucide-react';
 
 export default function Home() {
   const { user, login, isLoading, isInitializing } = useAuth();
@@ -28,6 +29,37 @@ export default function Home() {
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('Admin@123');
   const [loginError, setLoginError] = useState('');
+
+  // Forgot password modal state
+  const [isForgotOpen, setIsForgotOpen] = useState(false);
+  const [forgotIdentifier, setForgotIdentifier] = useState('');
+  const [forgotNote, setForgotNote] = useState('');
+  const [forgotSubmitting, setForgotSubmitting] = useState(false);
+  const [forgotResult, setForgotResult] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const handleForgotSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!forgotIdentifier.trim()) return;
+    setForgotSubmitting(true);
+    setForgotResult(null);
+    const res = await api.requestPasswordReset(forgotIdentifier.trim(), forgotNote.trim() || undefined);
+    setForgotSubmitting(false);
+    setForgotResult({
+      ok: res.success,
+      text:
+        res.message ||
+        (res.success
+          ? locale === 'km'
+            ? 'សំណើសុំប្តូរពាក្យសម្ងាត់ត្រូវបានផ្ញើទៅកាន់ Admin / នាយករួចរាល់! សូមទាក់ទង Admin ដើម្បីទទួលលេខសម្ងាត់ថ្មី។'
+            : 'Reset request sent to school administrator.'
+          : locale === 'km'
+            ? 'មិនអាចផ្ញើសំណើបានទេ សូមព្យាយាមម្តងទៀត។'
+            : 'Failed to submit request.')
+    });
+    if (res.success) {
+      setForgotNote('');
+    }
+  };
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -119,9 +151,22 @@ export default function Home() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1.5">
-                  {locale === 'km' ? 'ពាក្យសម្ងាត់ (Password)' : 'Password'}
-                </label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-semibold text-slate-400">
+                    {locale === 'km' ? 'ពាក្យសម្ងាត់ (Password)' : 'Password'}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForgotIdentifier(username && username !== 'admin' ? username : '');
+                      setForgotResult(null);
+                      setIsForgotOpen(true);
+                    }}
+                    className="text-[11px] font-bold text-blue-400 hover:text-blue-300 hover:underline transition-colors"
+                  >
+                    {locale === 'km' ? 'ភ្លេចពាក្យសម្ងាត់?' : 'Forgot Password?'}
+                  </button>
+                </div>
                 <div className="relative">
                   <Lock className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
                   <input
@@ -169,13 +214,114 @@ export default function Home() {
                 </div>
                 <p className="text-[11px] text-slate-500 leading-relaxed">
                   {locale === 'km'
-                    ? 'សូមបញ្ចូល Gmail និង Password ដែលអ្នកគ្រប់គ្រងបានបង្កើតជូន ដើម្បីចូលកាន់ទំព័រគ្រូ។'
-                    : 'Please enter your registered Gmail and Password to access your teacher portal.'}
+                    ? 'សូមបញ្ចូល Gmail និង Password ដែលអ្នកគ្រប់គ្រងបានបង្កើតជូន។ បើភ្លេច សូមចុច «ភ្លេចពាក្យសម្ងាត់?» ដើម្បីផ្ញើសំណើទៅ Admin។'
+                    : 'Please enter your registered Gmail and Password, or click Forgot Password to notify an admin.'}
                 </p>
               </div>
             </div>
           </div>
         </div>
+
+        {/* Forgot Password Modal */}
+        {isForgotOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+            <div className="w-full max-w-md rounded-3xl border border-slate-800 bg-slate-900 p-6 text-white shadow-2xl">
+              <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+                <div className="flex items-center gap-2">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/20 text-amber-400 border border-amber-500/30">
+                    <KeyRound className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-black">
+                      {locale === 'km' ? 'ស្នើសុំ Reset ពាក្យសម្ងាត់' : 'Request Password Reset'}
+                    </h3>
+                    <p className="text-[11px] text-slate-400">
+                      {locale === 'km' ? 'ផ្ញើសំណើទៅកាន់ Admin / នាយកសាលា' : 'Notify school administrator'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsForgotOpen(false)}
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleForgotSubmit} className="mt-4 space-y-4">
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  {locale === 'km'
+                    ? 'បញ្ចូល Gmail ឈ្មោះគណនី លេខទូរស័ព្ទ ឬអត្តលេខគ្រូរបស់អ្នក ដើម្បីឱ្យ Admin ចុចកំណត់លេខសម្ងាត់បណ្តោះអាសន្នថ្មីជូន។'
+                    : 'Enter your registered Gmail, username, phone number, or employee ID to request a password reset.'}
+                </p>
+
+                {forgotResult && (
+                  <div
+                    className={`flex items-start gap-2 rounded-xl p-3 text-xs font-semibold ${
+                      forgotResult.ok
+                        ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-300'
+                        : 'bg-rose-500/15 border border-rose-500/30 text-rose-300'
+                    }`}
+                  >
+                    <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+                    <span>{forgotResult.text}</span>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                    {locale === 'km' ? 'Gmail / អត្តលេខគ្រូ / លេខទូរស័ព្ទ *' : 'Gmail / Employee ID / Phone *'}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={forgotIdentifier}
+                    onChange={(e) => setForgotIdentifier(e.target.value)}
+                    placeholder="e.g. sopheapsocheat4@gmail.com ឬ 0973262369"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950/90 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-amber-400 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                    {locale === 'km' ? 'សារបន្ថែមទៅ Admin (ស្រេចចិត្ត)' : 'Optional note for Admin'}
+                  </label>
+                  <input
+                    type="text"
+                    value={forgotNote}
+                    onChange={(e) => setForgotNote(e.target.value)}
+                    placeholder={locale === 'km' ? 'ឧ. សូមផ្ញើតាម Telegram លេខ 097...' : 'e.g. Send via Telegram...'}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950/90 px-3.5 py-2 text-xs text-white placeholder-slate-500 focus:border-amber-400 focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setIsForgotOpen(false)}
+                    className="rounded-xl border border-slate-700 px-4 py-2 text-xs font-bold text-slate-300 hover:bg-slate-800"
+                  >
+                    {locale === 'km' ? 'ត្រឡប់ក្រោយ' : 'Back'}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={forgotSubmitting}
+                    className="rounded-xl bg-amber-500 px-4 py-2 text-xs font-black text-slate-950 hover:bg-amber-400 disabled:opacity-50"
+                  >
+                    {forgotSubmitting
+                      ? locale === 'km'
+                        ? 'កំពុងផ្ញើ...'
+                        : 'Sending...'
+                      : locale === 'km'
+                        ? 'ផ្ញើសំណើទៅ Admin'
+                        : 'Send Reset Request'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
       </div>
     );
   }

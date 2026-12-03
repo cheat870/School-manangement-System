@@ -20,6 +20,8 @@ import {
   BulkPromoteResult,
   BulkStudentImportRequest,
   BulkStudentImportResult,
+  PasswordResetNotification,
+  ResetTeacherPasswordResult,
   User,
   UserRole
 } from './types';
@@ -555,6 +557,24 @@ export const api = {
     });
   },
 
+  async changePassword(currentPassword: string, newPassword: string): Promise<ApiResult<boolean>> {
+    return apiFetch<boolean>('/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword })
+    });
+  },
+
+  async requestPasswordReset(identifier: string, note?: string): Promise<ApiResult<boolean>> {
+    return apiFetch<boolean>(
+      '/auth/forgot-password-request',
+      {
+        method: 'POST',
+        body: JSON.stringify({ identifier, note: note || null })
+      },
+      true
+    );
+  },
+
   // --- Dashboard ---
   async getDashboardStats(): Promise<ApiResult<DashboardStats>> {
     return apiFetch<DashboardStats>('/dashboard/stats');
@@ -743,6 +763,23 @@ export const api = {
       return { success: true, data: normalizeTeacher(res.data) };
     }
     return res;
+  },
+
+  async getPasswordResetRequests(): Promise<ApiResult<PasswordResetNotification[]>> {
+    return apiFetch<PasswordResetNotification[]>('/teachers/password-reset-requests');
+  },
+
+  async dismissPasswordResetRequest(notificationId: number): Promise<ApiResult<boolean>> {
+    return apiFetch<boolean>(`/teachers/password-reset-requests/${notificationId}/dismiss`, {
+      method: 'POST'
+    });
+  },
+
+  async resetTeacherPassword(teacherId: number, newPassword?: string): Promise<ApiResult<ResetTeacherPasswordResult>> {
+    return apiFetch<ResetTeacherPasswordResult>(`/teachers/${teacherId}/reset-password`, {
+      method: 'POST',
+      body: JSON.stringify({ newPassword: newPassword?.trim() || null })
+    });
   },
 
   // --- Academics ---

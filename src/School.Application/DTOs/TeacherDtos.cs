@@ -49,3 +49,29 @@ public class UpdateTeacherDto
     public DateTime? HireDate { get; set; }
     public string? PhotoUrl { get; set; }
 }
+
+public class AdminResetTeacherPasswordDto
+{
+    public string? NewPassword { get; set; }
+}
+
+public class ResetTeacherPasswordResultDto
+{
+    public long TeacherId { get; set; }
+    public string KhmerName { get; set; } = string.Empty;
+    public string Username { get; set; } = string.Empty;
+    public string? Email { get; set; }
+    public string TemporaryPassword { get; set; } = string.Empty;
+}
+
+public class PasswordResetNotificationDto
+{
+    public long NotificationId { get; set; }
+    public long? TeacherId { get; set; }
+    public string KhmerName { get; set; } = string.Empty;
+    public string? Email { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public string Message { get; set; } = string.Empty;
+    public DateTime CreatedAtUtc { get; set; }
+    public bool IsRead { get; set; }
+}

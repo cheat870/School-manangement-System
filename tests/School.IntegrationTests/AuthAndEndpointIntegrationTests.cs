@@ -422,4 +422,96 @@ public class AuthAndEndpointIntegrationTests : IClassFixture<WebApplicationFacto
             if (teacherId > 0) await adminClient.DeleteAsync($"/api/v1/teachers/{teacherId}");
         }
     }
+
+    [Fact]
+    public async Task TeacherPasswordResetAndChangePassword_EndToEndWorksCorrectly()
+    {
+        using var adminClient = _factory.CreateClient();
+        var adminLogin = await adminClient.PostAsJsonAsync("/api/v1/auth/login", new LoginRequestDto
+        {
+            Username = "admin",
+            Password = "Admin@123"
+        });
+        adminLogin.EnsureSuccessStatusCode();
+        var adminToken = (await adminLogin.Content.ReadFromJsonAsync<ApiResponse<LoginResponseDto>>())!.Data!.AccessToken;
+        adminClient.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", adminToken);
+
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        var teacherEmail = $"pwdreset.{tag}@school.local";
+        long teacherId = 0;
+
+        try
+        {
+            var tchResp = await adminClient.PostAsJsonAsync("/api/v1/teachers", new CreateTeacherDto
+            {
+                EmployeeNumber = $"PWD-{tag}",
+                KhmerName = $"លោកគ្រូ ភ្លេចលេខសម្ងាត់ {tag}",
+                EnglishName = $"PwdReset {tag}",
+                Email = teacherEmail,
+                Password = $"OldPass@{tag}"
+            });
+            tchResp.EnsureSuccessStatusCode();
+            teacherId = (await tchResp.Content.ReadFromJsonAsync<ApiResponse<TeacherDto>>())!.Data!.Id;
+
+            // 1. Anonymous teacher submits forgot-password request
+            using var anonClient = _factory.CreateClient();
+            var forgotResp = await anonClient.PostAsJsonAsync("/api/v1/auth/forgot-password-request", new ForgotPasswordRequestDto
+            {
+                Identifier = teacherEmail,
+                Note = "Please send new password via Telegram"
+            });
+            Assert.Equal(HttpStatusCode.OK, forgotResp.StatusCode);
+
+            // 2. Admin sees the pending reset notification
+            var reqListResp = await adminClient.GetAsync("/api/v1/teachers/password-reset-requests");
+            Assert.Equal(HttpStatusCode.OK, reqListResp.StatusCode);
+            var reqListBody = await reqListResp.Content.ReadFromJsonAsync<ApiResponse<List<PasswordResetNotificationDto>>>();
+            Assert.NotNull(reqListBody?.Data);
+            Assert.Contains(reqListBody.Data, r => r.TeacherId == teacherId && !r.IsRead);
+
+            // 3. Admin triggers quick reset -> receives generated temporary password & notification clears
+            var resetResp = await adminClient.PostAsJsonAsync($"/api/v1/teachers/{teacherId}/reset-password", new AdminResetTeacherPasswordDto());
+            Assert.Equal(HttpStatusCode.OK, resetResp.StatusCode);
+            var resetBody = await resetResp.Content.ReadFromJsonAsync<ApiResponse<ResetTeacherPasswordResultDto>>();
+            Assert.NotNull(resetBody?.Data);
+            Assert.False(string.IsNullOrWhiteSpace(resetBody.Data.TemporaryPassword));
+
+            var reqListAfter = await (await adminClient.GetAsync("/api/v1/teachers/password-reset-requests"))
+                .Content.ReadFromJsonAsync<ApiResponse<List<PasswordResetNotificationDto>>>();
+            Assert.DoesNotContain(reqListAfter!.Data!, r => r.TeacherId == teacherId);
+
+            // 4. Teacher logs in using temporary password and updates to custom password
+            using var teacherClient = _factory.CreateClient();
+            var tempLoginResp = await teacherClient.PostAsJsonAsync("/api/v1/auth/login", new LoginRequestDto
+            {
+                Username = teacherEmail,
+                Password = resetBody.Data.TemporaryPassword
+            });
+            Assert.Equal(HttpStatusCode.OK, tempLoginResp.StatusCode);
+            var tempLoginBody = await tempLoginResp.Content.ReadFromJsonAsync<ApiResponse<LoginResponseDto>>();
+            teacherClient.DefaultRequestHeaders.Authorization =
+                new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", tempLoginBody!.Data!.AccessToken);
+
+            var customPassword = $"CustomNew@{tag}";
+            var changeResp = await teacherClient.PostAsJsonAsync("/api/v1/auth/change-password", new ChangePasswordDto
+            {
+                CurrentPassword = resetBody.Data.TemporaryPassword,
+                NewPassword = customPassword
+            });
+            Assert.Equal(HttpStatusCode.OK, changeResp.StatusCode);
+
+            // 5. Verify teacher can log in with the new custom password
+            var finalLoginResp = await anonClient.PostAsJsonAsync("/api/v1/auth/login", new LoginRequestDto
+            {
+                Username = teacherEmail,
+                Password = customPassword
+            });
+            Assert.Equal(HttpStatusCode.OK, finalLoginResp.StatusCode);
+        }
+        finally
+        {
+            if (teacherId > 0) await adminClient.DeleteAsync($"/api/v1/teachers/{teacherId}");
+        }
+    }
 }

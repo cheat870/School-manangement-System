@@ -66,3 +66,9 @@ public class ChangePasswordDto
     public string CurrentPassword { get; set; } = string.Empty;
     public string NewPassword { get; set; } = string.Empty;
 }
+
+public class ForgotPasswordRequestDto
+{
+    public string Identifier { get; set; } = string.Empty; // Gmail, Username, EmployeeNumber, or Phone
+    public string? Note { get; set; }
+}

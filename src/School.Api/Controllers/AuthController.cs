@@ -72,4 +72,16 @@ public class AuthController : ControllerBase
         }
         return Ok(result);
     }
+
+    [HttpPost("forgot-password-request")]
+    [AllowAnonymous]
+    public async Task<ActionResult<ApiResponse<bool>>> RequestPasswordReset([FromBody] ForgotPasswordRequestDto request, CancellationToken cancellationToken)
+    {
+        var result = await _authService.RequestPasswordResetAsync(request, cancellationToken);
+        if (!result.Success)
+        {
+            return BadRequest(result);
+        }
+        return Ok(result);
+    }
 }

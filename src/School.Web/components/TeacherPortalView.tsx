@@ -6,6 +6,7 @@ import { useLanguage } from '@/context/LanguageContext';
 import { api } from '@/lib/api';
 import { Teacher, SchoolClass } from '@/lib/types';
 import { compressImageToDataUrl, findTeacherForUser, getHomeroomClassesForUser } from '@/lib/imageUtils';
+import ChangePasswordModal from './ChangePasswordModal';
 import {
   CalendarDays,
   CalendarCheck,
@@ -14,7 +15,8 @@ import {
   Megaphone,
   Sparkles,
   ArrowRight,
-  Camera
+  Camera,
+  KeyRound
 } from 'lucide-react';
 
 interface TeacherPortalViewProps {
@@ -27,6 +29,7 @@ export default function TeacherPortalView({ onNavigate }: TeacherPortalViewProps
   const [matchedTeacher, setMatchedTeacher] = useState<Teacher | null>(null);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -113,9 +116,17 @@ export default function TeacherPortalView({ onNavigate }: TeacherPortalViewProps
                 ? 'នេះជាគេហទំព័រផ្ទាល់ខ្លួនសម្រាប់លោកគ្រូ-អ្នកគ្រូ ដើម្បីស្រង់វត្តមានសិស្ស បញ្ចូលពិន្ទុ និងពិនិត្យកាលវិភាគបង្រៀនប្រចាំសប្តាហ៍។'
                 : 'Your dedicated portal to manage class attendance, record student exam grades, and view your weekly schedule.'}
             </p>
-            <div className="pt-2 flex flex-wrap gap-4 text-xs text-blue-200">
+            <div className="pt-2 flex flex-wrap items-center gap-3 text-xs text-blue-200">
               <span>📧 Gmail: <strong className="text-white">{user?.email || user?.username}</strong></span>
               {user?.phone && <span>📱 ទូរស័ព្ទ: <strong className="text-white">{user.phone}</strong></span>}
+              <button
+                type="button"
+                onClick={() => setIsChangePasswordOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 px-3 py-1.5 text-xs font-bold text-white transition-colors"
+              >
+                <KeyRound className="h-3.5 w-3.5 text-amber-300" />
+                <span>{locale === 'km' ? 'ប្តូរពាក្យសម្ងាត់' : 'Change Password'}</span>
+              </button>
             </div>
           </div>
 
@@ -272,6 +283,12 @@ export default function TeacherPortalView({ onNavigate }: TeacherPortalViewProps
           <ArrowRight className="h-4 w-4 text-slate-400 group-hover:text-blue-600 group-hover:translate-x-1 transition-all" />
         </div>
       </div>
+
+      <ChangePasswordModal
+        isOpen={isChangePasswordOpen}
+        onClose={() => setIsChangePasswordOpen(false)}
+        locale={locale}
+      />
     </div>
   );
 }

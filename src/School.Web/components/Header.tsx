@@ -5,7 +5,8 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/context/AuthContext';
 import { useOffline } from '@/context/OfflineContext';
 import { api } from '@/lib/api';
-import { Announcement } from '@/lib/types';
+import { Announcement, PasswordResetNotification } from '@/lib/types';
+import ChangePasswordModal from './ChangePasswordModal';
 import {
   Menu,
   Globe,
@@ -18,7 +19,8 @@ import {
   Pin,
   Megaphone,
   CheckCheck,
-  ArrowRight
+  ArrowRight,
+  KeyRound
 } from 'lucide-react';
 
 interface HeaderProps {
@@ -49,9 +51,16 @@ export default function Header({ onOpenMobile, title, onNavigateTab }: HeaderPro
 
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+  const [resetRequests, setResetRequests] = useState<PasswordResetNotification[]>([]);
   const [seenIds, setSeenIds] = useState<number[]>([]);
   const [loadingNotifs, setLoadingNotifs] = useState(false);
+  const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
   const bellRef = useRef<HTMLDivElement>(null);
+
+  const canManageResetRequests =
+    user?.role === 'SuperAdmin' ||
+    user?.role === 'SchoolAdmin' ||
+    user?.role === 'Principal';
 
   useEffect(() => {
     let active = true;
@@ -71,9 +80,16 @@ export default function Header({ onOpenMobile, title, onNavigateTab }: HeaderPro
     });
 
     const timer = setTimeout(async () => {
-      const res = await api.getAnnouncements();
-      if (active && res.success && res.data) {
+      const [res, reqRes] = await Promise.all([
+        api.getAnnouncements(),
+        canManageResetRequests ? api.getPasswordResetRequests() : Promise.resolve(null)
+      ]);
+      if (!active) return;
+      if (res.success && res.data) {
         setAnnouncements(res.data);
+      }
+      if (reqRes?.success && reqRes.data) {
+        setResetRequests(reqRes.data);
       }
     }, 500);
 
@@ -81,7 +97,7 @@ export default function Header({ onOpenMobile, title, onNavigateTab }: HeaderPro
       active = false;
       clearTimeout(timer);
     };
-  }, []);
+  }, [canManageResetRequests]);
 
   useEffect(() => {
     if (!isNotifOpen) return;
@@ -109,7 +125,7 @@ export default function Header({ onOpenMobile, title, onNavigateTab }: HeaderPro
     .slice(0, 6);
 
   const unreadCount = announcements.filter((a) => !seenIds.includes(a.id)).length;
-  const totalAlertCount = unreadCount + (pendingCount > 0 ? 1 : 0);
+  const totalAlertCount = unreadCount + resetRequests.length + (pendingCount > 0 ? 1 : 0);
 
   const persistSeenIds = (ids: number[]) => {
     setSeenIds(ids);
@@ -129,10 +145,16 @@ export default function Header({ onOpenMobile, title, onNavigateTab }: HeaderPro
     const nextOpen = !isNotifOpen;
     setIsNotifOpen(nextOpen);
     if (nextOpen) {
-      setLoadingNotifs(announcements.length === 0);
-      const res = await api.getAnnouncements();
+      setLoadingNotifs(announcements.length === 0 && resetRequests.length === 0);
+      const [res, reqRes] = await Promise.all([
+        api.getAnnouncements(),
+        canManageResetRequests ? api.getPasswordResetRequests() : Promise.resolve(null)
+      ]);
       if (res.success && res.data) {
         setAnnouncements(res.data);
+      }
+      if (reqRes?.success && reqRes.data) {
+        setResetRequests(reqRes.data);
       }
       setLoadingNotifs(false);
     }
@@ -290,11 +312,35 @@ export default function Header({ onOpenMobile, title, onNavigateTab }: HeaderPro
                   </div>
                 )}
 
+                {canManageResetRequests && resetRequests.map((req) => (
+                  <button
+                    key={`reset-${req.notificationId}`}
+                    type="button"
+                    onClick={() => {
+                      setIsNotifOpen(false);
+                      onNavigateTab?.('teachers');
+                    }}
+                    className="w-full text-left bg-amber-50/90 hover:bg-amber-100/80 px-4 py-3 transition-colors flex items-start gap-2.5 border-l-4 border-amber-500"
+                  >
+                    <KeyRound className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                    <div className="min-w-0 flex-1">
+                      <div className="font-bold text-xs text-amber-950 truncate">{req.title}</div>
+                      <p className="text-[11px] text-amber-800 line-clamp-2 mt-0.5 leading-relaxed">
+                        {req.message}
+                      </p>
+                      <div className="mt-1 flex items-center justify-between text-[10px] font-bold text-amber-700">
+                        <span>{locale === 'km' ? 'ចុចដើម្បី Reset Password →' : 'Click to reset password →'}</span>
+                        <span>{formatRelativeDate(req.createdAtUtc, locale)}</span>
+                      </div>
+                    </div>
+                  </button>
+                ))}
+
                 {loadingNotifs ? (
                   <div className="py-8 text-center text-xs text-slate-400">
                     {locale === 'km' ? 'កំពុងទាញសេចក្តីជូនដំណឹង...' : 'Loading notifications...'}
                   </div>
-                ) : sortedAnnouncements.length === 0 ? (
+                ) : sortedAnnouncements.length === 0 && resetRequests.length === 0 ? (
                   <div className="py-8 px-4 text-center text-xs text-slate-400">
                     <Megaphone className="h-6 w-6 mx-auto mb-1.5 text-slate-300" />
                     {locale === 'km' ? 'មិនទាន់មានសេចក្តីជូនដំណឹងថ្មីទេ។' : 'No announcements yet.'}
@@ -359,6 +405,17 @@ export default function Header({ onOpenMobile, title, onNavigateTab }: HeaderPro
           )}
         </div>
 
+        {/* Change Password */}
+        <button
+          type="button"
+          onClick={() => setIsChangePasswordOpen(true)}
+          title={locale === 'km' ? 'ប្តូរពាក្យសម្ងាត់ផ្ទាល់ខ្លួន' : 'Change Password'}
+          aria-label={locale === 'km' ? 'ប្តូរពាក្យសម្ងាត់' : 'Change Password'}
+          className="rounded-xl border border-slate-200 p-2.5 text-slate-600 hover:bg-slate-50 hover:text-blue-600 transition-colors"
+        >
+          <KeyRound className="h-4.5 w-4.5" />
+        </button>
+
         {/* Language Switcher */}
         <button
           onClick={toggleLocale}
@@ -394,6 +451,12 @@ export default function Header({ onOpenMobile, title, onNavigateTab }: HeaderPro
         <span>{syncNotice}</span>
       </div>
     )}
+
+    <ChangePasswordModal
+      isOpen={isChangePasswordOpen}
+      onClose={() => setIsChangePasswordOpen(false)}
+      locale={locale}
+    />
     </>
   );
 }
