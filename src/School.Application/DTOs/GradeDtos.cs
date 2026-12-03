@@ -150,6 +150,32 @@ public class SaveClassScoreSheetDto
     public long? ClassId { get; set; }
     public string? Period { get; set; }
     public List<SaveClassSheetEntryDto> Entries { get; set; } = new();
+    public bool SubmitToAdmin { get; set; } = false;
+}
+
+public class GradeSubmissionNotificationDto
+{
+    public long NotificationId { get; set; }
+    public long ClassId { get; set; }
+    public string ClassName { get; set; } = string.Empty;
+    public string Period { get; set; } = "sem1";
+    public string PeriodLabel { get; set; } = string.Empty;
+    public string SubmittedByName { get; set; } = string.Empty;
+    public int ScoredStudentCount { get; set; }
+    public int TotalStudentCount { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public string Message { get; set; } = string.Empty;
+    public DateTime CreatedAtUtc { get; set; }
+    public bool IsRead { get; set; }
+}
+
+public class GradeSubmissionStatusDto
+{
+    public long ClassId { get; set; }
+    public string Period { get; set; } = "sem1";
+    public bool IsSubmitted { get; set; }
+    public string SubmittedByName { get; set; } = string.Empty;
+    public DateTime? SubmittedAtUtc { get; set; }
 }
 
 public class ClassSubjectScoreRuleDto

@@ -102,6 +102,39 @@ public class GradesController : ControllerBase
         return Ok(result);
     }
 
+    [HttpGet("submissions")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal")]
+    public async Task<ActionResult<ApiResponse<List<GradeSubmissionNotificationDto>>>> GetGradeSubmissions(
+        [FromQuery] bool includeRead = false,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _gradeService.GetSubmittedGradeNotificationsAsync(includeRead, cancellationToken);
+        return Ok(result);
+    }
+
+    [HttpGet("submission-status")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal,Teacher")]
+    public async Task<ActionResult<ApiResponse<GradeSubmissionStatusDto>>> GetGradeSubmissionStatus(
+        [FromQuery] long classId,
+        [FromQuery] string? period = "sem1",
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _gradeService.GetGradeSubmissionStatusAsync(classId, period, cancellationToken);
+        return Ok(result);
+    }
+
+    [HttpPost("submissions/{notificationId:long}/dismiss")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal")]
+    public async Task<ActionResult<ApiResponse<bool>>> DismissGradeSubmission(long notificationId, CancellationToken cancellationToken)
+    {
+        var result = await _gradeService.DismissGradeSubmissionAsync(notificationId, cancellationToken);
+        if (!result.Success)
+        {
+            return NotFound(result);
+        }
+        return Ok(result);
+    }
+
     [HttpGet("classes/{classId:long}/subject-rules")]
     public async Task<ActionResult<ApiResponse<List<ClassSubjectScoreRuleDto>>>> GetClassSubjectScoreRules(long classId, CancellationToken cancellationToken)
     {

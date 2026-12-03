@@ -434,3 +434,26 @@ export interface StudentAttendanceCount {
   excusedCount: number;
   totalCount: number;
 }
+
+export interface GradeSubmissionNotification {
+  notificationId: number;
+  classId: number;
+  className: string;
+  period: string;
+  periodLabel: string;
+  submittedByName: string;
+  scoredStudentCount: number;
+  totalStudentCount: number;
+  title: string;
+  message: string;
+  createdAtUtc: string;
+  isRead: boolean;
+}
+
+export interface GradeSubmissionStatus {
+  classId: number;
+  period: string;
+  isSubmitted: boolean;
+  submittedByName: string;
+  submittedAtUtc?: string;
+}

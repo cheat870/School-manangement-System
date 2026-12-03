@@ -20,13 +20,17 @@ import {
   Teacher,
   StudentReportCard,
   ClassSheetSubject,
-  ClassSheetStudentRow
+  ClassSheetStudentRow,
+  GradeSubmissionNotification,
+  GradeSubmissionStatus
 } from '@/lib/types';
 import {
   Award,
   GraduationCap,
   Printer,
   Save,
+  Send,
+  ClipboardCheck,
   Star,
   CheckCircle2,
   X,
@@ -72,19 +76,31 @@ function getScoreTier10(score10: number): FollowUpTier {
   return 'weak';
 }
 
-export default function GradesView() {
+interface GradesViewProps {
+  initialTarget?: { classId: number; period: string; key: number } | null;
+}
+
+export default function GradesView({ initialTarget }: GradesViewProps = {}) {
   const { t, locale } = useLanguage();
   const { user, hasRole } = useAuth();
+  const isTeacher = user?.role === 'Teacher';
+  const isAdminReviewer =
+    user?.role === 'SuperAdmin' ||
+    user?.role === 'SchoolAdmin' ||
+    user?.role === 'Principal';
   const canPromote = hasRole('SuperAdmin', 'SchoolAdmin', 'Principal', 'Registrar');
   const [activeTab, setActiveTab] = usePersistedTab('sms_subtab_grades', GRADES_TABS, 'grading');
+  const effectiveTab = isTeacher ? 'grading' : activeTab;
 
   const [students, setStudents] = useState<Student[]>([]);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [allSubjects, setAllSubjects] = useState<Subject[]>([]);
 
-  const [selectedClassId, setSelectedClassId] = useState<number>(0);
-  const [selectedPeriod, setSelectedPeriod] = useState<string>('sem1');
+  const [selectedClassId, setSelectedClassId] = useState<number>(initialTarget?.classId || 0);
+  const [selectedPeriod, setSelectedPeriod] = useState<string>(initialTarget?.period || 'sem1');
+  const [gradeSubmissions, setGradeSubmissions] = useState<GradeSubmissionNotification[]>([]);
+  const [gradeSubmissionStatus, setGradeSubmissionStatus] = useState<GradeSubmissionStatus | null>(null);
   const [studentSearch, setStudentSearch] = useState('');
   const [sheetSubjects, setSheetSubjects] = useState<ClassSheetSubject[]>([]);
   const [sheetRows, setSheetRows] = useState<ClassSheetStudentRow[]>([]);
@@ -134,6 +150,29 @@ export default function GradesView() {
     setAbsentMap(counts);
   };
 
+  const loadGradeSubmissions = async () => {
+    if (!isAdminReviewer) return;
+    const res = await api.getGradeSubmissions(true);
+    if (res.success && res.data) {
+      setGradeSubmissions(res.data);
+    }
+  };
+
+  useEffect(() => {
+    if (!initialTarget) return;
+    Promise.resolve().then(() => {
+      if (initialTarget.classId > 0) setSelectedClassId(initialTarget.classId);
+      if (initialTarget.period) setSelectedPeriod(initialTarget.period);
+    });
+  }, [initialTarget]);
+
+  useEffect(() => {
+    if (!isAdminReviewer) return;
+    Promise.resolve().then(() => {
+      loadGradeSubmissions();
+    });
+  }, [isAdminReviewer]);
+
   const loadScoreSheet = async (clsId?: number, period?: string) => {
     const activePeriod = period || selectedPeriod;
     const targetCls = clsId && clsId > 0 ? clsId : undefined;
@@ -148,9 +187,10 @@ export default function GradesView() {
       applyAttendanceCounts(cachedAtt.data, activePeriod);
     }
 
-    const [res, attRes] = await Promise.all([
+    const [res, attRes, statusRes] = await Promise.all([
       api.getClassScoreSheet(targetCls, activePeriod),
-      api.getAttendance(targetCls)
+      api.getAttendance(targetCls),
+      targetCls ? api.getGradeSubmissionStatus(targetCls, activePeriod) : Promise.resolve(null)
     ]);
     if (res.success && res.data) {
       setSheetSubjects(res.data.subjects);
@@ -159,6 +199,11 @@ export default function GradesView() {
     }
     if (attRes.success && attRes.data) {
       applyAttendanceCounts(attRes.data, activePeriod);
+    }
+    if (statusRes?.success && statusRes.data) {
+      setGradeSubmissionStatus(statusRes.data);
+    } else {
+      setGradeSubmissionStatus(null);
     }
   };
 
@@ -184,7 +229,10 @@ export default function GradesView() {
       if (cCls?.success && cCls.data) {
         setClasses(cCls.data);
         const scopedCachedClasses = user?.role === 'Teacher' && cachedHr.length > 0 ? cachedHr : cCls.data;
-        if (scopedCachedClasses.length > 0) {
+        if (initialTarget?.classId && scopedCachedClasses.some(c => c.id === initialTarget.classId)) {
+          cachedClassId = initialTarget.classId;
+          setSelectedClassId(cachedClassId);
+        } else if (scopedCachedClasses.length > 0) {
           cachedClassId = scopedCachedClasses[0].id;
           setSelectedClassId(cachedClassId);
         }
@@ -232,10 +280,14 @@ export default function GradesView() {
         clsRes.success && clsRes.data
           ? getHomeroomClassesForUser(clsRes.data, user, loadedTeachers)
           : [];
+      const initialPeriod = initialTarget?.period || 'sem1';
       if (clsRes.success && clsRes.data) {
         setClasses(clsRes.data);
         const scopedClasses = user?.role === 'Teacher' && loadedHr.length > 0 ? loadedHr : clsRes.data;
-        if (scopedClasses.length > 0) {
+        if (initialTarget?.classId && scopedClasses.some(c => c.id === initialTarget.classId)) {
+          initialClassId = initialTarget.classId;
+          setSelectedClassId(initialClassId);
+        } else if (scopedClasses.length > 0) {
           initialClassId = scopedClasses[0].id;
           setSelectedClassId(prev =>
             scopedClasses.some(c => c.id === prev) ? prev : initialClassId
@@ -254,7 +306,7 @@ export default function GradesView() {
           );
         }
       }
-      await loadScoreSheet(initialClassId, 'sem1');
+      await loadScoreSheet(initialClassId, initialPeriod);
       setLoading(false);
     }
     init();
@@ -384,7 +436,7 @@ export default function GradesView() {
       }
     });
 
-    if (entries.length === 0) {
+    if (entries.length === 0 && !isTeacher) {
       setFeedback({
         type: 'success',
         text: locale === 'km' ? 'មិនមានពិន្ទុផ្លាស់ប្តូរថ្មីទេ (ទិន្នន័យរក្សាទុករួចហើយ)។' : 'No new score changes to save.'
@@ -393,10 +445,15 @@ export default function GradesView() {
       return;
     }
 
+    if (entries.length === 0 && isTeacher && selectedClassId <= 0) {
+      return;
+    }
+
     setSaving(true);
     const res = await api.saveClassScoreSheet({
       classId: selectedClassId > 0 ? selectedClassId : undefined,
       period: selectedPeriod,
+      submitToAdmin: isTeacher,
       entries
     });
     setSaving(false);
@@ -405,16 +462,38 @@ export default function GradesView() {
       setSheetSubjects(res.data.subjects);
       setSheetRows(res.data.students);
       setDirtyCells({});
-      if (selectedStudentId && !res.offlineQueued) await loadReportCard(selectedStudentId, selectedPeriod);
+      if (selectedStudentId && !res.offlineQueued && !isTeacher) {
+        await loadReportCard(selectedStudentId, selectedPeriod);
+      }
+      if (!res.offlineQueued && selectedClassId > 0) {
+        const statusRes = await api.getGradeSubmissionStatus(selectedClassId, selectedPeriod);
+        if (statusRes.success && statusRes.data) {
+          setGradeSubmissionStatus(statusRes.data);
+        }
+      }
+      if (isAdminReviewer) {
+        await loadGradeSubmissions();
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('sms-notifications-updated'));
+      }
       setFeedback({
         type: 'success',
         text: res.offlineQueued
           ? (locale === 'km'
-              ? `បានរក្សាទុកពិន្ទុ ${entries.length} មុខវិជ្ជា-សិស្ស ក្នុងឧបករណ៍ (Offline) — នឹង Sync ស្វ័យប្រវត្តិពេលមាន Internet!`
-              : `Saved ${entries.length} score entry/entries offline — will sync automatically when online!`)
+              ? (isTeacher
+                  ? `បានរក្សាទុកពិន្ទុ Offline — នឹងបញ្ជូនទៅអ្នកគ្រប់គ្រងដោយស្វ័យប្រវត្តិពេលមាន Internet!`
+                  : `បានរក្សាទុកពិន្ទុ ${entries.length} មុខវិជ្ជា-សិស្ស ក្នុងឧបករណ៍ (Offline) — នឹង Sync ស្វ័យប្រវត្តិពេលមាន Internet!`)
+              : (isTeacher
+                  ? `Saved scores offline — will submit to administrator automatically when online!`
+                  : `Saved ${entries.length} score entry/entries offline — will sync automatically when online!`))
           : (locale === 'km'
-              ? `បានរក្សាទុកពិន្ទុ ${entries.length} មុខវិជ្ជា-សិស្ស ចូល SQLite Database ដោយជោគជ័យ!`
-              : `Saved ${entries.length} score entry/entries cleanly to SQLite database!`)
+              ? (isTeacher
+                  ? `បានរក្សាទុក និងបញ្ជូនពិន្ទុថ្នាក់ទៅអ្នកគ្រប់គ្រងដោយជោគជ័យ!`
+                  : `បានរក្សាទុកពិន្ទុ ${entries.length} មុខវិជ្ជា-សិស្ស ចូល SQLite Database ដោយជោគជ័យ!`)
+              : (isTeacher
+                  ? `Saved and submitted class scores to administrator!`
+                  : `Saved ${entries.length} score entry/entries cleanly to SQLite database!`))
       });
       setTimeout(() => setFeedback(null), 4000);
     } else {
@@ -672,48 +751,110 @@ export default function GradesView() {
 
   return (
     <div className="space-y-6">
+      {isAdminReviewer && gradeSubmissions.length > 0 && (
+        <div className="rounded-2xl border border-blue-200 bg-blue-50/80 p-3.5 shadow-sm space-y-2.5 no-print">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-black text-blue-950">
+              <ClipboardCheck className="h-4 w-4 text-blue-600 shrink-0" />
+              <span>
+                {locale === 'km'
+                  ? `ពិន្ទុសិស្សដែលលោកគ្រូ-អ្នកគ្រូបានបញ្ជូនមក (${gradeSubmissions.length})`
+                  : `Submitted Class Scores from Teachers (${gradeSubmissions.length})`}
+              </span>
+            </div>
+          </div>
+          <div className="grid gap-2 md:grid-cols-2 lg:grid-cols-3">
+            {gradeSubmissions.map((sub) => {
+              const isSelected = sub.classId === selectedClassId && sub.period === selectedPeriod;
+              return (
+                <button
+                  key={sub.notificationId}
+                  type="button"
+                  onClick={() => {
+                    setSelectedClassId(sub.classId);
+                    setSelectedPeriod(sub.period);
+                    setActiveTab('grading');
+                  }}
+                  className={`text-left rounded-xl border px-3 py-2.5 bg-white transition-all ${
+                    isSelected ? 'border-blue-500 ring-2 ring-blue-200' : 'border-blue-200/80 hover:border-blue-300'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="text-xs font-black text-slate-900">{sub.className}</span>
+                    <span className="rounded bg-blue-50 border border-blue-200 px-1.5 py-0.5 text-[10px] font-bold text-blue-700">
+                      {sub.periodLabel}
+                    </span>
+                  </div>
+                  <div className="mt-1 flex items-center justify-between gap-2 text-[11px] font-semibold">
+                    <span className="text-slate-600 truncate">{sub.submittedByName || 'លោកគ្រូ / អ្នកគ្រូ'}</span>
+                    <span className="text-emerald-700 font-bold whitespace-nowrap">
+                      {sub.scoredStudentCount}/{sub.totalStudentCount} {locale === 'km' ? 'នាក់' : 'students'}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* View Switcher Bar */}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm no-print">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            onClick={() => setActiveTab('grading')}
-            className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-all ${
-              activeTab === 'grading' ? 'bg-blue-600 text-white shadow-md' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-            }`}
-          >
-            <Award className="h-4 w-4" />
-            <span>{locale === 'km' ? 'តារាងពិន្ទុ & ចំណាត់ថ្នាក់ (លេខ១-៥)' : 'Grade Matrix & Top 1-5'}</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('honor')}
-            className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-all ${
-              activeTab === 'honor'
-                ? 'bg-amber-500 text-white shadow-md'
-                : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
-            }`}
-          >
-            <Trophy className="h-4 w-4" />
-            <span>{locale === 'km' ? 'តារាងកិត្តិយស (លេខ ១-៥)' : 'Honor Roll Poster'}</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('transcript')}
-            className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-all ${
-              activeTab === 'transcript' ? 'bg-blue-600 text-white shadow-md' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-            }`}
-          >
-            <GraduationCap className="h-4 w-4" />
-            <span>{locale === 'km' ? 'ព្រឹត្តិបត្រពិន្ទុ (Database)' : 'Report Card'}</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('followup')}
-            className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-all ${
-              activeTab === 'followup' ? 'bg-emerald-600 text-white shadow-md' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-            }`}
-          >
-            <BookOpen className="h-4 w-4" />
-            <span>{locale === 'km' ? 'សៀវភៅតាមដានសិស្ស' : 'Follow-up Book'}</span>
-          </button>
-        </div>
+        {isTeacher ? (
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white shadow-md">
+              <Award className="h-4 w-4" />
+              <span>{locale === 'km' ? 'តារាងបញ្ចូលពិន្ទុសិស្ស (គ្រូបង្រៀន)' : 'Score Entry Matrix'}</span>
+            </div>
+            {gradeSubmissionStatus?.isSubmitted && (
+              <div className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800">
+                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                <span>{locale === 'km' ? 'បានបញ្ជូនទៅអ្នកគ្រប់គ្រងរួចរាល់' : 'Submitted to Admin'}</span>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              onClick={() => setActiveTab('grading')}
+              className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-all ${
+                effectiveTab === 'grading' ? 'bg-blue-600 text-white shadow-md' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              <Award className="h-4 w-4" />
+              <span>{locale === 'km' ? 'តារាងពិន្ទុ & ចំណាត់ថ្នាក់ (លេខ១-៥)' : 'Grade Matrix & Top 1-5'}</span>
+            </button>
+            <button
+              onClick={() => setActiveTab('honor')}
+              className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-all ${
+                effectiveTab === 'honor'
+                  ? 'bg-amber-500 text-white shadow-md'
+                  : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
+              }`}
+            >
+              <Trophy className="h-4 w-4" />
+              <span>{locale === 'km' ? 'តារាងកិត្តិយស (លេខ ១-៥)' : 'Honor Roll Poster'}</span>
+            </button>
+            <button
+              onClick={() => setActiveTab('transcript')}
+              className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-all ${
+                effectiveTab === 'transcript' ? 'bg-blue-600 text-white shadow-md' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              <GraduationCap className="h-4 w-4" />
+              <span>{locale === 'km' ? 'ព្រឹត្តិបត្រពិន្ទុ (Database)' : 'Report Card'}</span>
+            </button>
+            <button
+              onClick={() => setActiveTab('followup')}
+              className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-all ${
+                effectiveTab === 'followup' ? 'bg-emerald-600 text-white shadow-md' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              <BookOpen className="h-4 w-4" />
+              <span>{locale === 'km' ? 'សៀវភៅតាមដានសិស្ស' : 'Follow-up Book'}</span>
+            </button>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="flex items-center gap-1.5">
@@ -742,7 +883,7 @@ export default function GradesView() {
             </select>
           </div>
 
-          {(activeTab === 'transcript' || activeTab === 'followup') && students.length > 0 && (
+          {(effectiveTab === 'transcript' || effectiveTab === 'followup') && students.length > 0 && (
             <>
               <div className="relative">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
@@ -799,30 +940,32 @@ export default function GradesView() {
         </div>
       )}
 
-      {activeTab === 'grading' ? (
+      {effectiveTab === 'grading' ? (
         /* STUDENT NAMES x SUBJECTS SCORE MATRIX (MOEYS MAX SCORES + SQLITE) */
         <div className="space-y-4">
-          {/* Official MoEYS Grades 7-12 Scoring Standard Banner */}
-          <div className="rounded-2xl border border-blue-200 bg-gradient-to-r from-blue-50 via-indigo-50/70 to-emerald-50/60 p-4 text-xs shadow-xs">
-            <div className="flex flex-wrap items-center gap-2 font-bold text-slate-900 mb-1.5">
-              <ShieldCheck className="h-4 w-4 text-blue-700 shrink-0" />
-              <span>គោលការណ៍កំណត់ពិន្ទុអតិបរមា និងនិទ្ទេសតាមក្រសួងអប់រំ យុវជន និងកីឡា (ថ្នាក់ទី ៧ ដល់ ទី១២)</span>
+          {!isTeacher && (
+            /* Official MoEYS Grades 7-12 Scoring Standard Banner */
+            <div className="rounded-2xl border border-blue-200 bg-gradient-to-r from-blue-50 via-indigo-50/70 to-emerald-50/60 p-4 text-xs shadow-xs">
+              <div className="flex flex-wrap items-center gap-2 font-bold text-slate-900 mb-1.5">
+                <ShieldCheck className="h-4 w-4 text-blue-700 shrink-0" />
+                <span>គោលការណ៍កំណត់ពិន្ទុអតិបរមា និងនិទ្ទេសតាមក្រសួងអប់រំ យុវជន និងកីឡា (ថ្នាក់ទី ៧ ដល់ ទី១២)</span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2 text-[11px] text-slate-700">
+                <div className="rounded-lg bg-white/80 px-2.5 py-1.5 border border-blue-100">
+                  <strong className="text-blue-800">ទី៧–ទី៨ (អនុវិទ្យាល័យ):</strong> ខ្មែរ/គណិត <strong>/100</strong> • រូប/គីមី/ជីវ/ផែនដី/ប្រវត្តិ/ភូមិ/ពលរដ្ឋ/អង់គ្លេស/ICT/កីឡា <strong>/50</strong>
+                </div>
+                <div className="rounded-lg bg-white/80 px-2.5 py-1.5 border border-indigo-100">
+                  <strong className="text-indigo-800">ទី៩ (វិញ្ញាបនបត្រ):</strong> ខ្មែរ/គណិត <strong>/100</strong> • រូប/គីមី/ជីវ/ផែនដី/ប្រវត្តិ/ភូមិ/ពលរដ្ឋ/អង់គ្លេស <strong>/50</strong>
+                </div>
+                <div className="rounded-lg bg-white/80 px-2.5 py-1.5 border border-emerald-100">
+                  <strong className="text-emerald-800">ទី១១–១២ វិទ្យាសាស្ត្រ (បាក់ឌុប):</strong> គណិត <strong>/125</strong> • រូប/គីមី/ជីវ/ខ្មែរ <strong>/75</strong> • ប្រវត្តិ/អង់គ្លេស <strong>/50</strong>
+                </div>
+                <div className="rounded-lg bg-white/80 px-2.5 py-1.5 border border-amber-100">
+                  <strong className="text-amber-800">ទី១១–១២ សង្គម (បាក់ឌុប):</strong> ខ្មែរ <strong>/125</strong> • ប្រវត្តិ/ភូមិ/ពលរដ្ឋ/គណិត <strong>/75</strong> • ផែនដី/អង់គ្លេស <strong>/50</strong>
+                </div>
+              </div>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2 text-[11px] text-slate-700">
-              <div className="rounded-lg bg-white/80 px-2.5 py-1.5 border border-blue-100">
-                <strong className="text-blue-800">ទី៧–ទី៨ (អនុវិទ្យាល័យ):</strong> ខ្មែរ/គណិត <strong>/100</strong> • រូប/គីមី/ជីវ/ផែនដី/ប្រវត្តិ/ភូមិ/ពលរដ្ឋ/អង់គ្លេស/ICT/កីឡា <strong>/50</strong>
-              </div>
-              <div className="rounded-lg bg-white/80 px-2.5 py-1.5 border border-indigo-100">
-                <strong className="text-indigo-800">ទី៩ (វិញ្ញាបនបត្រ):</strong> ខ្មែរ/គណិត <strong>/100</strong> • រូប/គីមី/ជីវ/ផែនដី/ប្រវត្តិ/ភូមិ/ពលរដ្ឋ/អង់គ្លេស <strong>/50</strong>
-              </div>
-              <div className="rounded-lg bg-white/80 px-2.5 py-1.5 border border-emerald-100">
-                <strong className="text-emerald-800">ទី១១–១២ វិទ្យាសាស្ត្រ (បាក់ឌុប):</strong> គណិត <strong>/125</strong> • រូប/គីមី/ជីវ/ខ្មែរ <strong>/75</strong> • ប្រវត្តិ/អង់គ្លេស <strong>/50</strong>
-              </div>
-              <div className="rounded-lg bg-white/80 px-2.5 py-1.5 border border-amber-100">
-                <strong className="text-amber-800">ទី១១–១២ សង្គម (បាក់ឌុប):</strong> ខ្មែរ <strong>/125</strong> • ប្រវត្តិ/ភូមិ/ពលរដ្ឋ/គណិត <strong>/75</strong> • ផែនដី/អង់គ្លេស <strong>/50</strong>
-              </div>
-            </div>
-          </div>
+          )}
 
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
             <div className="flex flex-wrap items-center gap-3">
@@ -867,57 +1010,69 @@ export default function GradesView() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={extraSubjectId}
-                onChange={e => setExtraSubjectId(Number(e.target.value))}
-                className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold max-w-[230px]"
-              >
-                {allSubjects.map(s => (
-                  <option key={s.id} value={s.id}>{s.code} - {s.khmerName}</option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={handleAddSubjectColumn}
-                className="inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>{locale === 'km' ? 'បន្ថែមមុខវិជ្ជា' : 'Add Subject'}</span>
-              </button>
+              {!isTeacher && (
+                <>
+                  <select
+                    value={extraSubjectId}
+                    onChange={e => setExtraSubjectId(Number(e.target.value))}
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold max-w-[230px]"
+                  >
+                    {allSubjects.map(s => (
+                      <option key={s.id} value={s.id}>{s.code} - {s.khmerName}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={handleAddSubjectColumn}
+                    className="inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>{locale === 'km' ? 'បន្ថែមមុខវិជ្ជា' : 'Add Subject'}</span>
+                  </button>
+                </>
+              )}
               <button
                 onClick={handleSaveAllScores}
                 disabled={saving}
                 className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-bold text-white shadow-md hover:bg-blue-700 disabled:opacity-50"
               >
-                <Save className="h-4 w-4" />
+                {isTeacher ? <Send className="h-4 w-4" /> : <Save className="h-4 w-4" />}
                 <span>
                   {saving
-                    ? (locale === 'km' ? 'កំពុងរក្សាទុក...' : 'Saving...')
-                    : dirtyCount > 0
-                      ? (locale === 'km' ? `រក្សាទុកពិន្ទុ (${dirtyCount})` : `Save Scores (${dirtyCount})`)
-                      : t.save}
+                    ? (locale === 'km' ? 'កំពុងបញ្ជូន...' : 'Submitting...')
+                    : isTeacher
+                      ? (dirtyCount > 0
+                          ? (locale === 'km' ? `Submit (${dirtyCount}) • បញ្ជូនទៅអ្នកគ្រប់គ្រង` : `Submit (${dirtyCount}) to Admin`)
+                          : (locale === 'km' ? 'Submit • បញ្ជូនទៅអ្នកគ្រប់គ្រង' : 'Submit to Admin'))
+                      : dirtyCount > 0
+                        ? (locale === 'km' ? `រក្សាទុកពិន្ទុ (${dirtyCount})` : `Save Scores (${dirtyCount})`)
+                        : t.save}
                 </span>
               </button>
 
-              <button
-                type="button"
-                onClick={handleExportExcel}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 shadow-xs transition-all active:scale-95"
-                title={locale === 'km' ? 'ទាញយកពិន្ទុសិស្សថ្នាក់នេះជា Excel (.csv)' : 'Export Class Scores to Excel'}
-              >
-                <FileSpreadsheet className="h-4 w-4 text-emerald-700" />
-                <span>{locale === 'km' ? 'ទាញយកជា Excel' : 'Export Excel'}</span>
-              </button>
+              {!isTeacher && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleExportExcel}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 shadow-xs transition-all active:scale-95"
+                    title={locale === 'km' ? 'ទាញយកពិន្ទុសិស្សថ្នាក់នេះជា Excel (.csv)' : 'Export Class Scores to Excel'}
+                  >
+                    <FileSpreadsheet className="h-4 w-4 text-emerald-700" />
+                    <span>{locale === 'km' ? 'ទាញយកជា Excel' : 'Export Excel'}</span>
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => setShowClassReportModal(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-300 bg-indigo-50 px-3.5 py-2.5 text-xs font-bold text-indigo-800 hover:bg-indigo-100 shadow-xs transition-all active:scale-95"
-                title={locale === 'km' ? 'បើកតារាងស្រង់ពិន្ទុប្រចាំខែ/ឆមាស/ឆ្នាំ និងបោះពុម្ព' : 'Download Monthly/Semester/Annual Score Sheet Report'}
-              >
-                <Printer className="h-4 w-4 text-indigo-700" />
-                <span>{locale === 'km' ? 'តារាងពិន្ទុប្រចាំខែ / Report' : 'Monthly Sheet / Report'}</span>
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowClassReportModal(true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-300 bg-indigo-50 px-3.5 py-2.5 text-xs font-bold text-indigo-800 hover:bg-indigo-100 shadow-xs transition-all active:scale-95"
+                    title={locale === 'km' ? 'បើកតារាងស្រង់ពិន្ទុប្រចាំខែ/ឆមាស/ឆ្នាំ និងបោះពុម្ព' : 'Download Monthly/Semester/Annual Score Sheet Report'}
+                  >
+                    <Printer className="h-4 w-4 text-indigo-700" />
+                    <span>{locale === 'km' ? 'តារាងពិន្ទុប្រចាំខែ / Report' : 'Monthly Sheet / Report'}</span>
+                  </button>
+                </>
+              )}
 
               {canPromote && (
                 <button
@@ -937,117 +1092,119 @@ export default function GradesView() {
             </div>
           </div>
 
-          {/* TOP 1 TO TOP 5 HONOR ROLL SHOWCASE */}
-          <div className="rounded-2xl border border-amber-200/90 bg-gradient-to-br from-amber-50/70 via-white to-blue-50/50 p-5 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-100 text-amber-600 shadow-xs">
-                  <Trophy className="h-5 w-5" />
+          {!isTeacher && (
+            /* TOP 1 TO TOP 5 HONOR ROLL SHOWCASE */
+            <div className="rounded-2xl border border-amber-200/90 bg-gradient-to-br from-amber-50/70 via-white to-blue-50/50 p-5 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-100 text-amber-600 shadow-xs">
+                    <Trophy className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-black text-slate-900">
+                      {locale === 'km'
+                        ? `តារាងកិត្តិយស • ចំណាត់ថ្នាក់លេខ ១ ដល់ លេខ ៥ (${currentPeriodLabelKm})`
+                        : `Top 1 – 5 Honor Roll (${currentPeriodObj.labelEn})`}
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      {selectedPeriod === 'annual'
+                        ? 'គណនាមធ្យមភាគប្រចាំឆ្នាំពីលទ្ធផលគ្រប់ឆមាស/ខែដែលបានកត់ត្រា'
+                        : 'សិស្សឆ្នើមចំណាត់ថ្នាក់ខ្ពស់ជាងគេប្រចាំថ្នាក់ និងប្រភេទតារាងដែលបានជ្រើស'}
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="text-sm font-black text-slate-900">
-                    {locale === 'km'
-                      ? `តារាងកិត្តិយស • ចំណាត់ថ្នាក់លេខ ១ ដល់ លេខ ៥ (${currentPeriodLabelKm})`
-                      : `Top 1 – 5 Honor Roll (${currentPeriodObj.labelEn})`}
-                  </h3>
-                  <p className="text-[11px] text-slate-500">
-                    {selectedPeriod === 'annual'
-                      ? 'គណនាមធ្យមភាគប្រចាំឆ្នាំពីលទ្ធផលគ្រប់ឆមាស/ខែដែលបានកត់ត្រា'
-                      : 'សិស្សឆ្នើមចំណាត់ថ្នាក់ខ្ពស់ជាងគេប្រចាំថ្នាក់ និងប្រភេទតារាងដែលបានជ្រើស'}
-                  </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('honor')}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 text-[11px] font-bold text-white shadow-xs hover:bg-amber-600 transition-all"
+                  >
+                    <Printer className="h-3.5 w-3.5" />
+                    <span>{locale === 'km' ? 'បើកតារាងកិត្តិយស (បោះពុម្ព A4)' : 'Honor Poster (Print A4)'}</span>
+                  </button>
+                  <span className="rounded-full bg-amber-100 px-3 py-1 text-[11px] font-bold text-amber-900 border border-amber-200">
+                    Top {topFiveStudents.length} / 5
+                  </span>
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('honor')}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 text-[11px] font-bold text-white shadow-xs hover:bg-amber-600 transition-all"
-                >
-                  <Printer className="h-3.5 w-3.5" />
-                  <span>{locale === 'km' ? 'បើកតារាងកិត្តិយស (បោះពុម្ព A4)' : 'Honor Poster (Print A4)'}</span>
-                </button>
-                <span className="rounded-full bg-amber-100 px-3 py-1 text-[11px] font-bold text-amber-900 border border-amber-200">
-                  Top {topFiveStudents.length} / 5
-                </span>
-              </div>
+
+              {topFiveStudents.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-amber-200 bg-white/70 p-4 text-center text-xs text-slate-500">
+                  {locale === 'km'
+                    ? `មិនទាន់មានពិន្ទុសម្រាប់ "${currentPeriodLabelKm}" នៅឡើយទេ — សូមបញ្ចូលពិន្ទុក្នុងតារាងខាងក្រោម រួចចុចរក្សាទុក!`
+                    : 'No scores recorded for this period yet — enter scores in the table below and save!'}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                  {topFiveStudents.map(({ row, stats }) => {
+                    const g = calculateHighSchoolGrade(stats.avg);
+                    const medal = stats.rank === 1 ? '🥇' : stats.rank === 2 ? '🥈' : stats.rank === 3 ? '🥉' : '🏅';
+                    const rankStyles =
+                      stats.rank === 1
+                        ? 'border-amber-300 bg-gradient-to-b from-amber-50 to-white ring-1 ring-amber-300/60'
+                        : stats.rank === 2
+                          ? 'border-slate-300 bg-gradient-to-b from-slate-50 to-white'
+                          : stats.rank === 3
+                            ? 'border-orange-200 bg-gradient-to-b from-orange-50/70 to-white'
+                            : 'border-blue-100 bg-white';
+                    return (
+                      <div
+                        key={row.studentId}
+                        className={`rounded-xl border p-3.5 shadow-xs transition-all hover:shadow-md flex flex-col justify-between ${rankStyles}`}
+                      >
+                        <div>
+                          <div className="flex items-center justify-between gap-1 mb-2">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-slate-900 px-2.5 py-0.5 text-[11px] font-black text-white">
+                              <span>{medal}</span>
+                              <span>លេខ {stats.rank}</span>
+                            </span>
+                            <span className={`inline-flex rounded-full border px-2 py-0 text-[10px] font-bold ${g.color}`}>
+                              និទ្ទេស {g.mention}
+                            </span>
+                          </div>
+                          <div className="font-black text-sm text-slate-900 truncate" title={row.khmerName}>
+                            {row.khmerName}
+                          </div>
+                          <div className="text-[11px] font-mono text-blue-600 font-semibold mt-0.5">
+                            {row.admissionNumber} • {row.className}
+                          </div>
+                        </div>
+
+                        <div className="mt-3 pt-2.5 border-t border-slate-100">
+                          <div className="flex items-baseline justify-between text-xs">
+                            <span className="text-slate-500">ពិន្ទុ: <strong className="text-slate-800">{stats.total.toFixed(1).replace(/\.0$/, '')}/{stats.totalMax}</strong></span>
+                            <span className="font-black text-blue-700 text-sm">{stats.avg.toFixed(1)}%</span>
+                          </div>
+                          <div className="mt-2 flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedStudentId(row.studentId);
+                                setActiveTab('transcript');
+                              }}
+                              className="flex-1 rounded-lg bg-blue-50 py-1 text-[10px] font-bold text-blue-700 hover:bg-blue-100"
+                            >
+                              ព្រឹត្តិបត្រ
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedStudentId(row.studentId);
+                                setActiveTab('followup');
+                              }}
+                              className="flex-1 rounded-lg bg-emerald-50 py-1 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100"
+                            >
+                              សៀវភៅតាមដាន
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-
-            {topFiveStudents.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-amber-200 bg-white/70 p-4 text-center text-xs text-slate-500">
-                {locale === 'km'
-                  ? `មិនទាន់មានពិន្ទុសម្រាប់ "${currentPeriodLabelKm}" នៅឡើយទេ — សូមបញ្ចូលពិន្ទុក្នុងតារាងខាងក្រោម រួចចុចរក្សាទុក!`
-                  : 'No scores recorded for this period yet — enter scores in the table below and save!'}
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-                {topFiveStudents.map(({ row, stats }) => {
-                  const g = calculateHighSchoolGrade(stats.avg);
-                  const medal = stats.rank === 1 ? '🥇' : stats.rank === 2 ? '🥈' : stats.rank === 3 ? '🥉' : '🏅';
-                  const rankStyles =
-                    stats.rank === 1
-                      ? 'border-amber-300 bg-gradient-to-b from-amber-50 to-white ring-1 ring-amber-300/60'
-                      : stats.rank === 2
-                        ? 'border-slate-300 bg-gradient-to-b from-slate-50 to-white'
-                        : stats.rank === 3
-                          ? 'border-orange-200 bg-gradient-to-b from-orange-50/70 to-white'
-                          : 'border-blue-100 bg-white';
-                  return (
-                    <div
-                      key={row.studentId}
-                      className={`rounded-xl border p-3.5 shadow-xs transition-all hover:shadow-md flex flex-col justify-between ${rankStyles}`}
-                    >
-                      <div>
-                        <div className="flex items-center justify-between gap-1 mb-2">
-                          <span className="inline-flex items-center gap-1 rounded-full bg-slate-900 px-2.5 py-0.5 text-[11px] font-black text-white">
-                            <span>{medal}</span>
-                            <span>លេខ {stats.rank}</span>
-                          </span>
-                          <span className={`inline-flex rounded-full border px-2 py-0 text-[10px] font-bold ${g.color}`}>
-                            និទ្ទេស {g.mention}
-                          </span>
-                        </div>
-                        <div className="font-black text-sm text-slate-900 truncate" title={row.khmerName}>
-                          {row.khmerName}
-                        </div>
-                        <div className="text-[11px] font-mono text-blue-600 font-semibold mt-0.5">
-                          {row.admissionNumber} • {row.className}
-                        </div>
-                      </div>
-
-                      <div className="mt-3 pt-2.5 border-t border-slate-100">
-                        <div className="flex items-baseline justify-between text-xs">
-                          <span className="text-slate-500">ពិន្ទុ: <strong className="text-slate-800">{stats.total.toFixed(1).replace(/\.0$/, '')}/{stats.totalMax}</strong></span>
-                          <span className="font-black text-blue-700 text-sm">{stats.avg.toFixed(1)}%</span>
-                        </div>
-                        <div className="mt-2 flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedStudentId(row.studentId);
-                              setActiveTab('transcript');
-                            }}
-                            className="flex-1 rounded-lg bg-blue-50 py-1 text-[10px] font-bold text-blue-700 hover:bg-blue-100"
-                          >
-                            ព្រឹត្តិបត្រ
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedStudentId(row.studentId);
-                              setActiveTab('followup');
-                            }}
-                            className="flex-1 rounded-lg bg-emerald-50 py-1 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100"
-                          >
-                            សៀវភៅតាមដាន
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+          )}
 
           <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
             <div className="overflow-x-auto">
@@ -1083,15 +1240,17 @@ export default function GradesView() {
                     <th className="px-3 py-3.5 text-center border-r border-slate-700 bg-slate-800 whitespace-nowrap">
                       {locale === 'km' ? 'និទ្ទេស' : 'Grade'}
                     </th>
-                    <th className="px-3 py-3.5 text-center bg-slate-800 whitespace-nowrap">
-                      {locale === 'km' ? 'លម្អិត' : 'Card'}
-                    </th>
+                    {!isTeacher && (
+                      <th className="px-3 py-3.5 text-center bg-slate-800 whitespace-nowrap">
+                        {locale === 'km' ? 'លម្អិត' : 'Card'}
+                      </th>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
                   {filteredRows.length === 0 ? (
                     <tr>
-                      <td colSpan={displaySubjects.length + 6} className="py-14 text-center text-slate-400">
+                      <td colSpan={displaySubjects.length + (isTeacher ? 5 : 6)} className="py-14 text-center text-slate-400">
                         <Users className="mx-auto h-8 w-8 text-slate-300 mb-2" />
                         <p className="font-semibold">
                           {locale === 'km'
@@ -1186,30 +1345,32 @@ export default function GradesView() {
                               '—'
                             )}
                           </td>
-                          <td className="px-3 py-3 text-center bg-slate-50/60">
-                            <div className="flex items-center justify-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSelectedStudentId(row.studentId);
-                                  setActiveTab('transcript');
-                                }}
-                                className="rounded-lg border border-blue-200 bg-white px-2 py-1 text-[10px] font-bold text-blue-700 hover:bg-blue-50"
-                              >
-                                {locale === 'km' ? 'ព្រឹត្តិបត្រ' : 'Card'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSelectedStudentId(row.studentId);
-                                  setActiveTab('followup');
-                                }}
-                                className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100"
-                              >
-                                {locale === 'km' ? 'តាមដាន' : 'Book'}
-                              </button>
-                            </div>
-                          </td>
+                          {!isTeacher && (
+                            <td className="px-3 py-3 text-center bg-slate-50/60">
+                              <div className="flex items-center justify-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedStudentId(row.studentId);
+                                    setActiveTab('transcript');
+                                  }}
+                                  className="rounded-lg border border-blue-200 bg-white px-2 py-1 text-[10px] font-bold text-blue-700 hover:bg-blue-50"
+                                >
+                                  {locale === 'km' ? 'ព្រឹត្តិបត្រ' : 'Card'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedStudentId(row.studentId);
+                                    setActiveTab('followup');
+                                  }}
+                                  className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100"
+                                >
+                                  {locale === 'km' ? 'តាមដាន' : 'Book'}
+                                </button>
+                              </div>
+                            </td>
+                          )}
                         </tr>
                       );
                     })
@@ -1219,7 +1380,7 @@ export default function GradesView() {
             </div>
           </div>
         </div>
-      ) : activeTab === 'honor' ? (
+      ) : effectiveTab === 'honor' ? (
         <HonorRollPoster
           entries={honorEntries}
           classes={displayedClasses}
@@ -1234,7 +1395,7 @@ export default function GradesView() {
         <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center text-sm text-slate-400">
           {locale === 'km' ? 'មិនទាន់មានសិស្សក្នុង Database នៅឡើយទេ។' : 'No students in database yet.'}
         </div>
-      ) : activeTab === 'transcript' ? (
+      ) : effectiveTab === 'transcript' ? (
         /* REPORT CARD & CLASS RANK TRANSCRIPT */
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-sm">

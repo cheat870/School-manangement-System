@@ -589,9 +589,13 @@ public class GradeService
         });
     }
 
+    private const string GradeSubmissionType = "GradeSubmission";
+    private const string GradeSubmitterSeparator = " បានបញ្ជូនពិន្ទុថ្នាក់ ";
+
     public async Task<ApiResponse<ClassScoreSheetDto>> SaveClassScoreSheetAsync(SaveClassScoreSheetDto request, CancellationToken cancellationToken = default)
     {
-        if (request.Entries == null || request.Entries.Count == 0)
+        var entries = request.Entries ?? new List<SaveClassSheetEntryDto>();
+        if (entries.Count == 0 && !(request.SubmitToAdmin && request.ClassId.HasValue && request.ClassId.Value > 0))
         {
             return ApiResponse<ClassScoreSheetDto>.Fail("VALIDATION_ERROR", "No score entries submitted.");
         }
@@ -600,22 +604,26 @@ public class GradeService
             ?? await _context.Terms.FirstOrDefaultAsync(cancellationToken);
         var defaultClass = await _context.SchoolClasses.FirstOrDefaultAsync(cancellationToken);
 
-        var studentIds = request.Entries.Select(e => e.StudentId).Distinct().ToList();
-        var studentsById = await _context.Students
-            .Include(s => s.Enrollments)
-                .ThenInclude(e => e.Class)
-            .Where(s => studentIds.Contains(s.Id))
-            .ToDictionaryAsync(s => s.Id, cancellationToken);
+        var studentIds = entries.Select(e => e.StudentId).Distinct().ToList();
+        var studentsById = studentIds.Count > 0
+            ? await _context.Students
+                .Include(s => s.Enrollments)
+                    .ThenInclude(e => e.Class)
+                .Where(s => studentIds.Contains(s.Id))
+                .ToDictionaryAsync(s => s.Id, cancellationToken)
+            : new Dictionary<long, Student>();
 
-        var subjectIds = request.Entries.Select(e => e.SubjectId).Distinct().ToList();
-        var subjectsById = await _context.Subjects
-            .Where(s => subjectIds.Contains(s.Id))
-            .ToDictionaryAsync(s => s.Id, cancellationToken);
+        var subjectIds = entries.Select(e => e.SubjectId).Distinct().ToList();
+        var subjectsById = subjectIds.Count > 0
+            ? await _context.Subjects
+                .Where(s => subjectIds.Contains(s.Id))
+                .ToDictionaryAsync(s => s.Id, cancellationToken)
+            : new Dictionary<long, Subject>();
 
         var maxScoreOverrides = await LoadClassMaxScoreOverridesAsync(cancellationToken);
         var scales = await LoadGradingScalesAsync(cancellationToken);
 
-        foreach (var entry in request.Entries)
+        foreach (var entry in entries)
         {
             if (entry.Score.HasValue)
             {
@@ -636,11 +644,13 @@ public class GradeService
 
         var normalizedPeriod = NormalizePeriod(request.Period);
         int savedCount = 0;
-        foreach (var entry in request.Entries)
+        var touchedClassIds = new HashSet<long>();
+        foreach (var entry in entries)
         {
             if (!studentsById.TryGetValue(entry.StudentId, out var student)) continue;
             var schoolClass = student.Enrollments.FirstOrDefault(e => e.Status == EnrollmentStatus.Active)?.Class ?? defaultClass;
             if (schoolClass == null) continue;
+            touchedClassIds.Add(schoolClass.Id);
 
             if (entry.Score.HasValue)
             {
@@ -674,9 +684,326 @@ public class GradeService
         }
 
         await _context.SaveChangesAsync(cancellationToken);
-        await _auditService.LogAsync("SaveClassScoreSheet", "GradeRecord", request.ClassId?.ToString() ?? "ALL", $"Saved {savedCount} score entry/entries ({normalizedPeriod}) via Class Matrix.", cancellationToken);
 
-        return await GetClassScoreSheetAsync(request.ClassId, normalizedPeriod, cancellationToken);
+        var shouldNotifyAdmin = request.SubmitToAdmin || _currentUserService.Role == UserRoleType.Teacher;
+        if (shouldNotifyAdmin)
+        {
+            if (request.ClassId.HasValue && request.ClassId.Value > 0)
+            {
+                touchedClassIds.Clear();
+                touchedClassIds.Add(request.ClassId.Value);
+            }
+
+            if (touchedClassIds.Count > 0)
+            {
+                await NotifyAdminsOfGradeSubmissionsAsync(touchedClassIds, normalizedPeriod, cancellationToken);
+            }
+        }
+
+        await _auditService.LogAsync(
+            shouldNotifyAdmin ? "SubmitGrades" : "SaveClassScoreSheet",
+            "GradeRecord",
+            request.ClassId?.ToString() ?? "ALL",
+            $"{(shouldNotifyAdmin ? "Submitted" : "Saved")} {savedCount} score entry/entries ({normalizedPeriod}) via Class Matrix.",
+            cancellationToken);
+
+        var sheetResult = await GetClassScoreSheetAsync(request.ClassId, normalizedPeriod, cancellationToken);
+        if (shouldNotifyAdmin && sheetResult.Success)
+        {
+            sheetResult.Message = $"Submitted scores ({normalizedPeriod}) to administrator.";
+        }
+        return sheetResult;
+    }
+
+    public async Task<ApiResponse<List<GradeSubmissionNotificationDto>>> GetSubmittedGradeNotificationsAsync(
+        bool includeRead = false,
+        CancellationToken cancellationToken = default)
+    {
+        var query = _context.Notifications.AsNoTracking()
+            .Where(n => n.Type == GradeSubmissionType);
+
+        if (!includeRead)
+        {
+            query = query.Where(n => !n.IsRead);
+        }
+
+        var rows = await query
+            .OrderByDescending(n => n.CreatedAtUtc)
+            .Take(200)
+            .ToListAsync(cancellationToken);
+
+        var distinct = rows
+            .GroupBy(n => n.LinkUrl ?? n.Id.ToString())
+            .Select(g => g.OrderByDescending(x => x.UpdatedAtUtc ?? x.CreatedAtUtc).First())
+            .OrderByDescending(n => n.UpdatedAtUtc ?? n.CreatedAtUtc)
+            .ToList();
+
+        var parsedTags = distinct
+            .Select(n => new { Notification = n, Parsed = ParseGradeSubmissionLinkTag(n.LinkUrl) })
+            .Where(x => x.Parsed.HasValue)
+            .ToList();
+
+        var classIds = parsedTags.Select(x => x.Parsed!.Value.ClassId).Distinct().ToList();
+        var classMap = classIds.Count > 0
+            ? await _context.SchoolClasses.AsNoTracking()
+                .Where(c => classIds.Contains(c.Id))
+                .ToDictionaryAsync(c => c.Id, cancellationToken)
+            : new Dictionary<long, SchoolClass>();
+
+        var result = new List<GradeSubmissionNotificationDto>();
+        foreach (var item in parsedTags)
+        {
+            var (classId, period) = item.Parsed!.Value;
+            var className = classMap.TryGetValue(classId, out var cls) ? cls.Name : $"Class #{classId}";
+
+            var enrolledStudentIds = await _context.Enrollments.AsNoTracking()
+                .Where(e => e.ClassId == classId && e.Status == EnrollmentStatus.Active && e.Student.Status == StudentStatus.Active)
+                .Select(e => e.StudentId)
+                .ToListAsync(cancellationToken);
+
+            var classExams = await _context.Exams.AsNoTracking()
+                .Where(e => e.ClassId == classId)
+                .Select(e => new { e.Id, e.Name })
+                .ToListAsync(cancellationToken);
+
+            var periodExamIds = classExams
+                .Where(e => period == "annual" || ExtractPeriodKey(e.Name) == period)
+                .Select(e => e.Id)
+                .ToList();
+
+            int scoredStudentCount = 0;
+            if (enrolledStudentIds.Count > 0 && periodExamIds.Count > 0)
+            {
+                scoredStudentCount = await _context.GradeRecords.AsNoTracking()
+                    .Where(g => periodExamIds.Contains(g.ExamId) && enrolledStudentIds.Contains(g.StudentId))
+                    .Select(g => g.StudentId)
+                    .Distinct()
+                    .CountAsync(cancellationToken);
+            }
+
+            result.Add(new GradeSubmissionNotificationDto
+            {
+                NotificationId = item.Notification.Id,
+                ClassId = classId,
+                ClassName = className,
+                Period = period,
+                PeriodLabel = GetPeriodDisplayKhmer(period),
+                SubmittedByName = ExtractGradeSubmitterName(item.Notification.Message),
+                ScoredStudentCount = scoredStudentCount,
+                TotalStudentCount = enrolledStudentIds.Count,
+                Title = item.Notification.Title,
+                Message = item.Notification.Message,
+                CreatedAtUtc = item.Notification.UpdatedAtUtc ?? item.Notification.CreatedAtUtc,
+                IsRead = item.Notification.IsRead
+            });
+        }
+
+        return ApiResponse<List<GradeSubmissionNotificationDto>>.Ok(result);
+    }
+
+    public async Task<ApiResponse<GradeSubmissionStatusDto>> GetGradeSubmissionStatusAsync(
+        long classId,
+        string? period,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedPeriod = NormalizePeriod(period);
+        var linkTag = BuildGradeSubmissionLinkTag(classId, normalizedPeriod);
+
+        var notifications = await _context.Notifications.AsNoTracking()
+            .Where(n => n.Type == GradeSubmissionType && n.LinkUrl == linkTag)
+            .OrderByDescending(n => n.CreatedAtUtc)
+            .ToListAsync(cancellationToken);
+
+        if (notifications.Count == 0)
+        {
+            return ApiResponse<GradeSubmissionStatusDto>.Ok(new GradeSubmissionStatusDto
+            {
+                ClassId = classId,
+                Period = normalizedPeriod,
+                IsSubmitted = false
+            });
+        }
+
+        var latest = notifications
+            .OrderByDescending(n => n.UpdatedAtUtc ?? n.CreatedAtUtc)
+            .First();
+
+        return ApiResponse<GradeSubmissionStatusDto>.Ok(new GradeSubmissionStatusDto
+        {
+            ClassId = classId,
+            Period = normalizedPeriod,
+            IsSubmitted = true,
+            SubmittedByName = ExtractGradeSubmitterName(latest.Message),
+            SubmittedAtUtc = latest.UpdatedAtUtc ?? latest.CreatedAtUtc
+        });
+    }
+
+    public async Task<ApiResponse<bool>> DismissGradeSubmissionAsync(
+        long notificationId,
+        CancellationToken cancellationToken = default)
+    {
+        var target = await _context.Notifications
+            .FirstOrDefaultAsync(n => n.Id == notificationId && n.Type == GradeSubmissionType, cancellationToken);
+        if (target == null)
+        {
+            return ApiResponse<bool>.Fail("NOT_FOUND", "Grade submission notification not found.");
+        }
+
+        var siblings = !string.IsNullOrEmpty(target.LinkUrl)
+            ? await _context.Notifications
+                .Where(n => n.Type == GradeSubmissionType && !n.IsRead && n.LinkUrl == target.LinkUrl)
+                .ToListAsync(cancellationToken)
+            : new List<Notification> { target };
+
+        var nowUtc = DateTime.UtcNow;
+        foreach (var item in siblings)
+        {
+            item.IsRead = true;
+            item.UpdatedAtUtc = nowUtc;
+        }
+
+        await _context.SaveChangesAsync(cancellationToken);
+        return ApiResponse<bool>.Ok(true);
+    }
+
+    private async Task NotifyAdminsOfGradeSubmissionsAsync(
+        IEnumerable<long> classIds,
+        string normalizedPeriod,
+        CancellationToken cancellationToken)
+    {
+        var targetIds = classIds.Where(id => id > 0).Distinct().ToList();
+        if (targetIds.Count == 0) return;
+
+        var classes = await _context.SchoolClasses.AsNoTracking()
+            .Include(c => c.HomeroomTeacher)
+            .Where(c => targetIds.Contains(c.Id))
+            .ToDictionaryAsync(c => c.Id, cancellationToken);
+
+        var submitterName = await ResolveCurrentGradeSubmitterNameAsync(cancellationToken);
+        var periodLabel = GetPeriodDisplayKhmer(normalizedPeriod);
+
+        var adminUserIds = await _context.Users.AsNoTracking()
+            .Where(u => u.IsActive &&
+                (u.Role == UserRoleType.SuperAdmin || u.Role == UserRoleType.SchoolAdmin || u.Role == UserRoleType.Principal))
+            .Select(u => u.Id)
+            .ToListAsync(cancellationToken);
+
+        if (adminUserIds.Count == 0) return;
+
+        var nowUtc = DateTime.UtcNow;
+        foreach (var classId in targetIds)
+        {
+            if (!classes.TryGetValue(classId, out var schoolClass)) continue;
+
+            var enrolledIds = await _context.Enrollments.AsNoTracking()
+                .Where(e => e.ClassId == classId && e.Status == EnrollmentStatus.Active && e.Student.Status == StudentStatus.Active)
+                .Select(e => e.StudentId)
+                .ToListAsync(cancellationToken);
+
+            var classExams = await _context.Exams.AsNoTracking()
+                .Where(e => e.ClassId == classId)
+                .Select(e => new { e.Id, e.Name })
+                .ToListAsync(cancellationToken);
+
+            var periodExamIds = classExams
+                .Where(e => normalizedPeriod == "annual" || ExtractPeriodKey(e.Name) == normalizedPeriod)
+                .Select(e => e.Id)
+                .ToList();
+
+            int scoredCount = 0;
+            if (enrolledIds.Count > 0 && periodExamIds.Count > 0)
+            {
+                scoredCount = await _context.GradeRecords.AsNoTracking()
+                    .Where(g => periodExamIds.Contains(g.ExamId) && enrolledIds.Contains(g.StudentId))
+                    .Select(g => g.StudentId)
+                    .Distinct()
+                    .CountAsync(cancellationToken);
+            }
+
+            var displaySubmitter = !string.IsNullOrWhiteSpace(submitterName)
+                ? submitterName
+                : (schoolClass.HomeroomTeacher?.KhmerName ?? "លោកគ្រូ / អ្នកគ្រូ");
+            var linkTag = BuildGradeSubmissionLinkTag(classId, normalizedPeriod);
+            var title = $"បញ្ជូនពិន្ទុថ្មី៖ {schoolClass.Name} ({periodLabel})";
+            var message = $"{displaySubmitter}{GradeSubmitterSeparator}{schoolClass.Name} ({periodLabel}) • មានពិន្ទុ {scoredCount}/{enrolledIds.Count} នាក់";
+
+            var existingUnread = await _context.Notifications
+                .Where(n => n.Type == GradeSubmissionType && !n.IsRead && n.LinkUrl == linkTag)
+                .ToListAsync(cancellationToken);
+            var existingAdminIds = existingUnread.Select(n => n.UserId).ToHashSet();
+
+            foreach (var notif in existingUnread)
+            {
+                notif.Title = title;
+                notif.Message = message;
+                notif.UpdatedAtUtc = nowUtc;
+            }
+
+            foreach (var adminUserId in adminUserIds)
+            {
+                if (!existingAdminIds.Contains(adminUserId))
+                {
+                    _context.Notifications.Add(new Notification
+                    {
+                        UserId = adminUserId,
+                        Title = title,
+                        Message = message,
+                        Type = GradeSubmissionType,
+                        LinkUrl = linkTag,
+                        IsRead = false
+                    });
+                }
+            }
+        }
+
+        await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task<string> ResolveCurrentGradeSubmitterNameAsync(CancellationToken cancellationToken)
+    {
+        if (_currentUserService.UserId.HasValue)
+        {
+            var user = await _context.Users.AsNoTracking()
+                .Include(u => u.Teacher)
+                .FirstOrDefaultAsync(u => u.Id == _currentUserService.UserId.Value, cancellationToken);
+
+            if (user != null)
+            {
+                if (!string.IsNullOrWhiteSpace(user.Teacher?.KhmerName))
+                    return user.Teacher.KhmerName;
+                if (!string.IsNullOrWhiteSpace(user.FullNameKhmer))
+                    return user.FullNameKhmer;
+                if (!string.IsNullOrWhiteSpace(user.FullNameEnglish))
+                    return user.FullNameEnglish;
+                if (!string.IsNullOrWhiteSpace(user.Username))
+                    return user.Username;
+            }
+        }
+
+        return _currentUserService.Username ?? string.Empty;
+    }
+
+    private static string BuildGradeSubmissionLinkTag(long classId, string normalizedPeriod) =>
+        $"grades:{classId}:{normalizedPeriod}";
+
+    private static (long ClassId, string Period)? ParseGradeSubmissionLinkTag(string? linkUrl)
+    {
+        if (string.IsNullOrWhiteSpace(linkUrl) || !linkUrl.StartsWith("grades:", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var parts = linkUrl.Split(':');
+        if (parts.Length < 3 || !long.TryParse(parts[1], out var classId))
+            return null;
+
+        var period = NormalizePeriod(string.Join(":", parts.Skip(2)));
+        return (classId, period);
+    }
+
+    private static string ExtractGradeSubmitterName(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return string.Empty;
+        var idx = message.IndexOf(GradeSubmitterSeparator, StringComparison.Ordinal);
+        return idx > 0 ? message[..idx].Trim() : string.Empty;
     }
 
     public async Task<ApiResponse<List<ClassSubjectScoreRuleDto>>> GetClassSubjectScoreRulesAsync(long classId, CancellationToken cancellationToken = default)

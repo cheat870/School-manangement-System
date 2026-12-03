@@ -5,7 +5,7 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/context/AuthContext';
 import { useOffline } from '@/context/OfflineContext';
 import { api } from '@/lib/api';
-import { Announcement, AttendanceSubmissionNotification, PasswordResetNotification } from '@/lib/types';
+import { Announcement, AttendanceSubmissionNotification, GradeSubmissionNotification, PasswordResetNotification } from '@/lib/types';
 import ChangePasswordModal from './ChangePasswordModal';
 import {
   Menu,
@@ -21,7 +21,8 @@ import {
   CheckCheck,
   ArrowRight,
   KeyRound,
-  ClipboardCheck
+  ClipboardCheck,
+  Award
 } from 'lucide-react';
 
 interface HeaderProps {
@@ -29,6 +30,7 @@ interface HeaderProps {
   title: string;
   onNavigateTab?: (tab: string) => void;
   onSelectAttendanceSubmission?: (classId: number, date: string) => void;
+  onSelectGradeSubmission?: (classId: number, period: string) => void;
 }
 
 const SEEN_STORAGE_KEY = 'sms_seen_announcement_ids';
@@ -46,7 +48,7 @@ function formatRelativeDate(isoDate: string, locale: 'km' | 'en'): string {
   return new Date(ts).toLocaleDateString(locale === 'km' ? 'km-KH' : 'en-US');
 }
 
-export default function Header({ onOpenMobile, title, onNavigateTab, onSelectAttendanceSubmission }: HeaderProps) {
+export default function Header({ onOpenMobile, title, onNavigateTab, onSelectAttendanceSubmission, onSelectGradeSubmission }: HeaderProps) {
   const { locale, toggleLocale } = useLanguage();
   const { user } = useAuth();
   const { isOnline, pendingCount, isSyncing, syncNotice, syncNow } = useOffline();
@@ -55,6 +57,7 @@ export default function Header({ onOpenMobile, title, onNavigateTab, onSelectAtt
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [resetRequests, setResetRequests] = useState<PasswordResetNotification[]>([]);
   const [attendanceSubmissions, setAttendanceSubmissions] = useState<AttendanceSubmissionNotification[]>([]);
+  const [gradeSubmissions, setGradeSubmissions] = useState<GradeSubmissionNotification[]>([]);
   const [seenIds, setSeenIds] = useState<number[]>([]);
   const [loadingNotifs, setLoadingNotifs] = useState(false);
   const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
@@ -83,10 +86,11 @@ export default function Header({ onOpenMobile, title, onNavigateTab, onSelectAtt
     });
 
     const loadAdminNotifications = async () => {
-      const [res, reqRes, attRes] = await Promise.all([
+      const [res, reqRes, attRes, grdRes] = await Promise.all([
         api.getAnnouncements(),
         canManageResetRequests ? api.getPasswordResetRequests() : Promise.resolve(null),
-        canManageResetRequests ? api.getAttendanceSubmissions() : Promise.resolve(null)
+        canManageResetRequests ? api.getAttendanceSubmissions() : Promise.resolve(null),
+        canManageResetRequests ? api.getGradeSubmissions() : Promise.resolve(null)
       ]);
       if (!active) return;
       if (res.success && res.data) {
@@ -97,6 +101,9 @@ export default function Header({ onOpenMobile, title, onNavigateTab, onSelectAtt
       }
       if (attRes?.success && attRes.data) {
         setAttendanceSubmissions(attRes.data);
+      }
+      if (grdRes?.success && grdRes.data) {
+        setGradeSubmissions(grdRes.data);
       }
     };
 
@@ -139,7 +146,7 @@ export default function Header({ onOpenMobile, title, onNavigateTab, onSelectAtt
     .slice(0, 6);
 
   const unreadCount = announcements.filter((a) => !seenIds.includes(a.id)).length;
-  const totalAlertCount = unreadCount + resetRequests.length + attendanceSubmissions.length + (pendingCount > 0 ? 1 : 0);
+  const totalAlertCount = unreadCount + resetRequests.length + attendanceSubmissions.length + gradeSubmissions.length + (pendingCount > 0 ? 1 : 0);
 
   const persistSeenIds = (ids: number[]) => {
     setSeenIds(ids);
@@ -159,11 +166,12 @@ export default function Header({ onOpenMobile, title, onNavigateTab, onSelectAtt
     const nextOpen = !isNotifOpen;
     setIsNotifOpen(nextOpen);
     if (nextOpen) {
-      setLoadingNotifs(announcements.length === 0 && resetRequests.length === 0 && attendanceSubmissions.length === 0);
-      const [res, reqRes, attRes] = await Promise.all([
+      setLoadingNotifs(announcements.length === 0 && resetRequests.length === 0 && attendanceSubmissions.length === 0 && gradeSubmissions.length === 0);
+      const [res, reqRes, attRes, grdRes] = await Promise.all([
         api.getAnnouncements(),
         canManageResetRequests ? api.getPasswordResetRequests() : Promise.resolve(null),
-        canManageResetRequests ? api.getAttendanceSubmissions() : Promise.resolve(null)
+        canManageResetRequests ? api.getAttendanceSubmissions() : Promise.resolve(null),
+        canManageResetRequests ? api.getGradeSubmissions() : Promise.resolve(null)
       ]);
       if (res.success && res.data) {
         setAnnouncements(res.data);
@@ -173,6 +181,9 @@ export default function Header({ onOpenMobile, title, onNavigateTab, onSelectAtt
       }
       if (attRes?.success && attRes.data) {
         setAttendanceSubmissions(attRes.data);
+      }
+      if (grdRes?.success && grdRes.data) {
+        setGradeSubmissions(grdRes.data);
       }
       setLoadingNotifs(false);
     }
@@ -360,6 +371,36 @@ export default function Header({ onOpenMobile, title, onNavigateTab, onSelectAtt
                   </button>
                 ))}
 
+                {canManageResetRequests && gradeSubmissions.map((sub) => (
+                  <button
+                    key={`grd-${sub.notificationId}`}
+                    type="button"
+                    onClick={() => {
+                      setIsNotifOpen(false);
+                      setGradeSubmissions(prev => prev.filter(s => s.notificationId !== sub.notificationId));
+                      api.dismissGradeSubmission(sub.notificationId).catch(() => {});
+                      if (onSelectGradeSubmission) {
+                        onSelectGradeSubmission(sub.classId, sub.period);
+                      } else {
+                        onNavigateTab?.('grades');
+                      }
+                    }}
+                    className="w-full text-left bg-blue-50/90 hover:bg-blue-100/80 px-4 py-3 transition-colors flex items-start gap-2.5 border-l-4 border-blue-500"
+                  >
+                    <Award className="h-4 w-4 text-blue-600 shrink-0 mt-0.5" />
+                    <div className="min-w-0 flex-1">
+                      <div className="font-bold text-xs text-blue-950 truncate">{sub.title}</div>
+                      <p className="text-[11px] text-blue-800 line-clamp-2 mt-0.5 leading-relaxed">
+                        {sub.message}
+                      </p>
+                      <div className="mt-1 flex items-center justify-between text-[10px] font-bold text-blue-700">
+                        <span>{locale === 'km' ? 'ចុចដើម្បីមើលតារាងពិន្ទុ →' : 'Click to view submitted scores →'}</span>
+                        <span>{formatRelativeDate(sub.createdAtUtc, locale)}</span>
+                      </div>
+                    </div>
+                  </button>
+                ))}
+
                 {canManageResetRequests && resetRequests.map((req) => (
                   <button
                     key={`reset-${req.notificationId}`}
@@ -388,7 +429,7 @@ export default function Header({ onOpenMobile, title, onNavigateTab, onSelectAtt
                   <div className="py-8 text-center text-xs text-slate-400">
                     {locale === 'km' ? 'កំពុងទាញសេចក្តីជូនដំណឹង...' : 'Loading notifications...'}
                   </div>
-                ) : sortedAnnouncements.length === 0 && resetRequests.length === 0 && attendanceSubmissions.length === 0 ? (
+                ) : sortedAnnouncements.length === 0 && resetRequests.length === 0 && attendanceSubmissions.length === 0 && gradeSubmissions.length === 0 ? (
                   <div className="py-8 px-4 text-center text-xs text-slate-400">
                     <Megaphone className="h-6 w-6 mx-auto mb-1.5 text-slate-300" />
                     {locale === 'km' ? 'មិនទាន់មានសេចក្តីជូនដំណឹងថ្មីទេ។' : 'No announcements yet.'}

@@ -9,6 +9,8 @@ import {
   AttendanceSubmissionNotification,
   AttendanceSubmissionStatus,
   StudentAttendanceCount,
+  GradeSubmissionNotification,
+  GradeSubmissionStatus,
   Exam,
   GradeRecord,
   StudentReportCard,
@@ -1041,10 +1043,29 @@ export const api = {
     classId?: number;
     period?: string;
     entries: { studentId: number; subjectId: number; score: number | null; remarks?: string }[];
+    submitToAdmin?: boolean;
   }): Promise<ApiResult<ClassScoreSheet>> {
     return apiFetch<ClassScoreSheet>('/grades/class-sheet', {
       method: 'POST',
-      body: JSON.stringify(data)
+      body: JSON.stringify({
+        ...data,
+        submitToAdmin: Boolean(data.submitToAdmin)
+      })
+    });
+  },
+
+  async getGradeSubmissions(includeRead = false): Promise<ApiResult<GradeSubmissionNotification[]>> {
+    return apiFetch<GradeSubmissionNotification[]>(`/grades/submissions?includeRead=${includeRead ? 'true' : 'false'}`);
+  },
+
+  async getGradeSubmissionStatus(classId: number, period = 'sem1'): Promise<ApiResult<GradeSubmissionStatus>> {
+    const params = new URLSearchParams({ classId: String(classId), period });
+    return apiFetch<GradeSubmissionStatus>(`/grades/submission-status?${params.toString()}`);
+  },
+
+  async dismissGradeSubmission(notificationId: number): Promise<ApiResult<boolean>> {
+    return apiFetch<boolean>(`/grades/submissions/${notificationId}/dismiss`, {
+      method: 'POST'
     });
   },
 

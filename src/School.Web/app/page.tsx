@@ -48,6 +48,7 @@ export default function Home() {
   const [currentTab, setCurrentTab] = useState('dashboard');
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [attendanceTarget, setAttendanceTarget] = useState<{ classId: number; date: string; key: number } | null>(null);
+  const [gradeTarget, setGradeTarget] = useState<{ classId: number; period: string; key: number } | null>(null);
 
   const syncUrlAndStorageTab = useCallback((tab: string, mode: 'push' | 'replace' = 'push') => {
     if (typeof window === 'undefined') return;
@@ -439,6 +440,10 @@ export default function Home() {
             setAttendanceTarget({ classId, date, key: Date.now() });
             handleSelectTab('attendance');
           }}
+          onSelectGradeSubmission={(classId, period) => {
+            setGradeTarget({ classId, period, key: Date.now() });
+            handleSelectTab('grades');
+          }}
         />
 
         <main className="flex-1 p-4 sm:p-5 max-w-7xl w-full mx-auto">
@@ -449,7 +454,7 @@ export default function Home() {
           {activeTab === 'schedule' && <StudentScheduleView />}
           {activeTab === 'subject-config' && <SubjectAndScoreConfigView />}
           {activeTab === 'attendance' && <AttendanceView initialTarget={attendanceTarget} />}
-          {activeTab === 'grades' && <GradesView />}
+          {activeTab === 'grades' && <GradesView initialTarget={gradeTarget} />}
           {activeTab === 'announcements' && <AnnouncementsView />}
           {activeTab === 'reports' && <ReportsView />}
         </main>
