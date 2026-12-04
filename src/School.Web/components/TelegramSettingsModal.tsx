@@ -100,18 +100,22 @@ export default function TelegramSettingsModal({
 
     if (res.success && res.data) {
       setBotUsername(res.data.botUsername || null);
-      setDetectedChats(res.data.chats || []);
-      if (res.data.chats.length === 0) {
+      const chats = res.data.chats || [];
+      setDetectedChats(chats);
+      if (chats.length === 0) {
         setErrorMsg(
           locale === 'km'
-            ? `បានភ្ជាប់ Bot ${res.data.botUsername ? '@' + res.data.botUsername : ''} ជោគជ័យ ប៉ុន្តែមិនទាន់ឃើញសារទេ។ សូមបើក Telegram រួចចុច Start ឬផ្ញើសារ ១ ទៅកាន់ Bot ឬ Group រួចចុច «ស្វែងរក Chat ID» ម្តងទៀត។`
+            ? `បានភ្ជាប់ Bot ${res.data.botUsername ? '@' + res.data.botUsername : ''} ជោគជ័យ ប៉ុន្តែមិនទាន់ឃើញសារទេ។ សូមបើក Telegram រួចចុច Start ឬផ្ញើសារ ១ ទៅកាន់ Bot ឬ Group រួចចុច «រក Chat ID» ម្តងទៀត។`
             : `Connected to ${res.data.botUsername ? '@' + res.data.botUsername : 'bot'}, but no recent messages were found. Send /start or a message to your bot/group, then try again.`
         );
       } else {
+        if (!chatId.trim()) {
+          setChatId(chats[0].chatId);
+        }
         setSuccessMsg(
           locale === 'km'
-            ? `រកឃើញ Chat ចំនួន ${res.data.chats.length}! សូមចុចជ្រើស Chat ID ខាងក្រោម។`
-            : `Found ${res.data.chats.length} recent chat(s). Select one below.`
+            ? `រកឃើញ Chat ចំនួន ${chats.length} និងបានបំពេញ Chat ID (${chats[0].title}) រួចរាល់! សូមចុច «រក្សាទុក» ឬ «ផ្ញើសារសាកល្បង»។`
+            : `Found ${chats.length} recent chat(s) and selected ${chats[0].title}. Click Save or Send Test.`
         );
       }
     } else {
@@ -141,6 +145,7 @@ export default function TelegramSettingsModal({
 
     if (res.success && res.data) {
       setServerMeta(res.data);
+      if (res.data.chatId) setChatId(res.data.chatId);
       setBotToken('');
       setClearSavedToken(false);
       setSuccessMsg(
@@ -148,6 +153,7 @@ export default function TelegramSettingsModal({
           ? 'រក្សាទុកការកំណត់ Telegram Bot ដោយជោគជ័យ!'
           : 'Telegram Bot settings saved successfully!'
       );
+      window.dispatchEvent(new Event('sms-telegram-updated'));
       onSaved?.(res.data);
     } else {
       setErrorMsg(
@@ -162,14 +168,39 @@ export default function TelegramSettingsModal({
     setSuccessMsg('');
     setTesting(true);
 
-    const res = await api.testTelegramNotification(botToken.trim() || undefined, chatId.trim() || undefined);
+    const typedToken = botToken.trim() || undefined;
+    const typedChatId = chatId.trim() || undefined;
+
+    // Auto-save entered Token/Chat ID before sending test so notifications work immediately afterwards
+    const saveRes = await api.updateTelegramSettings({
+      enabled: true,
+      botToken: typedToken,
+      clearBotToken: clearSavedToken,
+      chatId: typedChatId,
+      notifyAuth,
+      notifySubmissions,
+      notifyRecords
+    });
+
+    const effectiveChatId = saveRes.success && saveRes.data?.chatId ? saveRes.data.chatId : typedChatId;
+    if (saveRes.success && saveRes.data) {
+      setServerMeta(saveRes.data);
+      setEnabled(saveRes.data.enabled);
+      if (saveRes.data.chatId) setChatId(saveRes.data.chatId);
+      setBotToken('');
+      setClearSavedToken(false);
+      window.dispatchEvent(new Event('sms-telegram-updated'));
+      onSaved?.(saveRes.data);
+    }
+
+    const res = await api.testTelegramNotification(typedToken, effectiveChatId);
     setTesting(false);
 
     if (res.success) {
       setSuccessMsg(
         locale === 'km'
-          ? 'បានផ្ញើសារសាកល្បងទៅ Telegram ដោយជោគជ័យ! សូមពិនិត្យ Telegram របស់អ្នក។'
-          : 'Test message sent successfully! Check your Telegram chat.'
+          ? 'បានរក្សាទុក និងផ្ញើសារសាកល្បងទៅ Telegram ដោយជោគជ័យ! សូមពិនិត្យ Telegram របស់អ្នក។'
+          : 'Saved and sent test message to Telegram! Check your Telegram chat.'
       );
     } else {
       setErrorMsg(

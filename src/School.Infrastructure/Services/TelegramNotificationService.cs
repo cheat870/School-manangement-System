@@ -163,6 +163,27 @@ public sealed class TelegramNotificationService : ITelegramNotificationService
             setting.TelegramBotToken = request.BotToken.Trim();
         }
 
+        // If Admin enabled Telegram with a token and left ChatId blank, auto-pick the newest chat from getUpdates
+        if (setting.TelegramEnabled &&
+            string.IsNullOrWhiteSpace(setting.TelegramChatId) &&
+            !_hostEnvironment.IsEnvironment("Testing"))
+        {
+            var effectiveAfterSave = FirstNonEmpty(
+                setting.TelegramBotToken,
+                _configuration["Telegram:BotToken"],
+                _configuration["Telegram__BotToken"],
+                _configuration["TELEGRAM_BOT_TOKEN"]);
+
+            if (!string.IsNullOrWhiteSpace(effectiveAfterSave))
+            {
+                var detected = await DetectChatsAsync(effectiveAfterSave, cancellationToken);
+                if (detected.Success && detected.Data?.Chats.Count > 0)
+                {
+                    setting.TelegramChatId = detected.Data.Chats[0].ChatId;
+                }
+            }
+        }
+
         setting.UpdatedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync(cancellationToken);
 

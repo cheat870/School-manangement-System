@@ -2,42 +2,70 @@
 
 import React, { useEffect, useState } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
+import { useAuth } from '@/context/AuthContext';
 import { api } from '@/lib/api';
 import { DashboardStats } from '@/lib/types';
+import TelegramSettingsModal from './TelegramSettingsModal';
 import {
   Users,
   GraduationCap,
   BookOpen,
   CalendarCheck,
   TrendingUp,
-  AlertCircle,
   ArrowUpRight,
   Sparkles,
-  DollarSign,
-  Award,
-  Layers,
-  PieChart
+  Send
 } from 'lucide-react';
 
 export default function DashboardView() {
   const { t, locale } = useLanguage();
+  const { user } = useAuth();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isTelegramOpen, setIsTelegramOpen] = useState(false);
+  const [isTelegramConnected, setIsTelegramConnected] = useState<boolean | null>(null);
+
+  const canManageTelegram =
+    user?.role === 'SuperAdmin' ||
+    user?.role === 'SchoolAdmin' ||
+    user?.role === 'Principal';
 
   useEffect(() => {
-    const cached = api.cached.getDashboardStats();
-    if (cached?.success && cached.data) {
-      setStats(cached.data);
-      setLoading(false);
-    }
+    if (!canManageTelegram) return;
+    let active = true;
+    const syncTelegram = () => {
+      api.getTelegramSettings().then((res) => {
+        if (!active || !res.success || !res.data) return;
+        setIsTelegramConnected(Boolean(res.data.enabled && res.data.hasBotToken && res.data.chatId));
+      }).catch(() => {});
+    };
+    syncTelegram();
+    const onUpdated = () => syncTelegram();
+    window.addEventListener('sms-telegram-updated', onUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener('sms-telegram-updated', onUpdated);
+    };
+  }, [canManageTelegram]);
+
+  useEffect(() => {
+    let active = true;
     async function load() {
+      const cached = api.cached.getDashboardStats();
+      if (active && cached?.success && cached.data) {
+        setStats(cached.data);
+        setLoading(false);
+      }
       const res = await api.getDashboardStats();
-      if (res.success && res.data) {
+      if (active && res.success && res.data) {
         setStats(res.data);
       }
-      setLoading(false);
+      if (active) setLoading(false);
     }
-    load();
+    Promise.resolve().then(load);
+    return () => {
+      active = false;
+    };
   }, []);
 
   if (loading) {
@@ -293,15 +321,39 @@ export default function DashboardView() {
 
         {/* Recent School Activities */}
         <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm">
-          <div className="flex items-center justify-between gap-2 mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <h3 className="text-base font-bold text-slate-900">{t.recentActivities}</h3>
-            {stats?.recentActivities && stats.recentActivities.length > 0 && (
-              <span className="inline-flex items-center rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-bold text-blue-700 border border-blue-200">
-                {locale === 'km'
-                  ? `ទាំងអស់ ${stats.recentActivities.length}`
-                  : `All (${stats.recentActivities.length})`}
-              </span>
-            )}
+            <div className="flex items-center gap-2">
+              {canManageTelegram && (
+                <button
+                  type="button"
+                  onClick={() => setIsTelegramOpen(true)}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-bold border transition-colors ${
+                    isTelegramConnected
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                      : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
+                  }`}
+                >
+                  <Send className="h-3 w-3" />
+                  <span>
+                    {isTelegramConnected
+                      ? locale === 'km'
+                        ? 'Telegram ជូនដំណឹង'
+                        : 'Telegram Active'
+                      : locale === 'km'
+                        ? 'ភ្ជាប់ Telegram Bot'
+                        : 'Setup Telegram Bot'}
+                  </span>
+                </button>
+              )}
+              {stats?.recentActivities && stats.recentActivities.length > 0 && (
+                <span className="inline-flex items-center rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-bold text-blue-700 border border-blue-200">
+                  {locale === 'km'
+                    ? `ទាំងអស់ ${stats.recentActivities.length}`
+                    : `All (${stats.recentActivities.length})`}
+                </span>
+              )}
+            </div>
           </div>
           <div className="max-h-[460px] overflow-y-auto pr-2 space-y-4">
             {(stats?.recentActivities && stats.recentActivities.length > 0
@@ -324,6 +376,17 @@ export default function DashboardView() {
           </div>
         </div>
       </div>
+
+      {canManageTelegram && (
+        <TelegramSettingsModal
+          isOpen={isTelegramOpen}
+          onClose={() => setIsTelegramOpen(false)}
+          locale={locale}
+          onSaved={(settings) => {
+            setIsTelegramConnected(Boolean(settings.enabled && settings.hasBotToken && settings.chatId));
+          }}
+        />
+      )}
     </div>
   );
 }

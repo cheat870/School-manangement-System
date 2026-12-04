@@ -75,12 +75,17 @@ export default function Header({ onOpenMobile, title, onNavigateTab, onSelectAtt
   useEffect(() => {
     if (!canManageResetRequests) return;
     let active = true;
-    api.getTelegramSettings().then((res) => {
-      if (!active || !res.success || !res.data) return;
-      setIsTelegramConnected(Boolean(res.data.enabled && res.data.hasBotToken && res.data.chatId));
-    }).catch(() => {});
+    const syncTelegram = () => {
+      api.getTelegramSettings().then((res) => {
+        if (!active || !res.success || !res.data) return;
+        setIsTelegramConnected(Boolean(res.data.enabled && res.data.hasBotToken && res.data.chatId));
+      }).catch(() => {});
+    };
+    syncTelegram();
+    window.addEventListener('sms-telegram-updated', syncTelegram);
     return () => {
       active = false;
+      window.removeEventListener('sms-telegram-updated', syncTelegram);
     };
   }, [canManageResetRequests]);
 
