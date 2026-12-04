@@ -162,10 +162,12 @@ public class UsersController : ControllerBase
 public class SettingsController : ControllerBase
 {
     private readonly IApplicationDbContext _context;
+    private readonly ITelegramNotificationService _telegramService;
 
-    public SettingsController(IApplicationDbContext context)
+    public SettingsController(IApplicationDbContext context, ITelegramNotificationService telegramService)
     {
         _context = context;
+        _telegramService = telegramService;
     }
 
     [HttpGet]
@@ -191,6 +193,46 @@ public class SettingsController : ControllerBase
             Currency = setting.Currency,
             CurrentAcademicYearId = setting.CurrentAcademicYearId
         }));
+    }
+
+    [HttpGet("telegram")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal")]
+    public async Task<ActionResult<ApiResponse<TelegramSettingsDto>>> GetTelegramSettings(CancellationToken cancellationToken)
+    {
+        var settings = await _telegramService.GetSettingsAsync(cancellationToken);
+        return Ok(ApiResponse<TelegramSettingsDto>.Ok(settings));
+    }
+
+    [HttpPut("telegram")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal")]
+    public async Task<ActionResult<ApiResponse<TelegramSettingsDto>>> UpdateTelegramSettings(
+        [FromBody] UpdateTelegramSettingsDto request,
+        CancellationToken cancellationToken)
+    {
+        var result = await _telegramService.UpdateSettingsAsync(request, cancellationToken);
+        return Ok(result);
+    }
+
+    [HttpPost("telegram/detect-chats")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal")]
+    public async Task<ActionResult<ApiResponse<TelegramDetectResultDto>>> DetectTelegramChats(
+        [FromBody] TelegramDetectChatsRequestDto? request,
+        CancellationToken cancellationToken)
+    {
+        var result = await _telegramService.DetectChatsAsync(request?.BotToken, cancellationToken);
+        if (!result.Success) return BadRequest(result);
+        return Ok(result);
+    }
+
+    [HttpPost("telegram/test")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal")]
+    public async Task<ActionResult<ApiResponse<bool>>> TestTelegramNotification(
+        [FromBody] TelegramTestRequestDto? request,
+        CancellationToken cancellationToken)
+    {
+        var result = await _telegramService.SendTestNotificationAsync(request?.BotToken, request?.ChatId, cancellationToken);
+        if (!result.Success) return BadRequest(result);
+        return Ok(result);
     }
 
     [HttpGet("health")]

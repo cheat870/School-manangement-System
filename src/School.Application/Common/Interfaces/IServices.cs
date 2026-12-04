@@ -1,3 +1,5 @@
+using School.Application.Common;
+using School.Application.DTOs;
 using School.Domain.Enums;
 
 namespace School.Application.Common.Interfaces;
@@ -27,4 +29,21 @@ public interface IPasswordHasher
 public interface IAuditService
 {
     Task LogAsync(string action, string entityType, string? entityId, string? details, CancellationToken cancellationToken = default);
+}
+
+public interface ITelegramNotificationService
+{
+    ValueTask EnqueueAuditEventAsync(
+        string action,
+        string entityType,
+        string? entityId,
+        string? details,
+        string actorUsername,
+        DateTime createdAtUtc,
+        CancellationToken cancellationToken = default);
+
+    Task<TelegramSettingsDto> GetSettingsAsync(CancellationToken cancellationToken = default);
+    Task<ApiResponse<TelegramSettingsDto>> UpdateSettingsAsync(UpdateTelegramSettingsDto request, CancellationToken cancellationToken = default);
+    Task<ApiResponse<TelegramDetectResultDto>> DetectChatsAsync(string? providedBotToken, CancellationToken cancellationToken = default);
+    Task<ApiResponse<bool>> SendTestNotificationAsync(string? providedBotToken, string? providedChatId, CancellationToken cancellationToken = default);
 }

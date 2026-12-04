@@ -138,11 +138,13 @@ public class AnnouncementService
 {
     private readonly IApplicationDbContext _context;
     private readonly ICurrentUserService _currentUserService;
+    private readonly IAuditService _auditService;
 
-    public AnnouncementService(IApplicationDbContext context, ICurrentUserService currentUserService)
+    public AnnouncementService(IApplicationDbContext context, ICurrentUserService currentUserService, IAuditService auditService)
     {
         _context = context;
         _currentUserService = currentUserService;
+        _auditService = auditService;
     }
 
     public async Task<ApiResponse<List<AnnouncementDto>>> GetAnnouncementsAsync(CancellationToken cancellationToken = default)
@@ -186,6 +188,9 @@ public class AnnouncementService
         _context.Announcements.Add(announcement);
         await _context.SaveChangesAsync(cancellationToken);
 
+        var displayTitle = !string.IsNullOrWhiteSpace(announcement.TitleKhmer) ? announcement.TitleKhmer : announcement.TitleEnglish;
+        await _auditService.LogAsync("Create", "Announcement", announcement.Id.ToString(), $"Published announcement: {displayTitle} (Target: {announcement.TargetRole}).", cancellationToken);
+
         return ApiResponse<AnnouncementDto>.Ok(new AnnouncementDto
         {
             Id = announcement.Id,
@@ -208,8 +213,10 @@ public class AnnouncementService
             return ApiResponse<bool>.Fail("NOT_FOUND", "Announcement not found.");
         }
 
+        var deletedTitle = !string.IsNullOrWhiteSpace(item.TitleKhmer) ? item.TitleKhmer : item.TitleEnglish;
         _context.Announcements.Remove(item);
         await _context.SaveChangesAsync(cancellationToken);
+        await _auditService.LogAsync("Delete", "Announcement", id.ToString(), $"Deleted announcement: {deletedTitle}.", cancellationToken);
         return ApiResponse<bool>.Ok(true, "Announcement deleted.");
     }
 }

@@ -9,15 +9,18 @@ public class AuditService : IAuditService
     private readonly IApplicationDbContext _context;
     private readonly ICurrentUserService _currentUserService;
     private readonly IHttpContextAccessor _httpContextAccessor;
+    private readonly ITelegramNotificationService? _telegramNotificationService;
 
     public AuditService(
         IApplicationDbContext context,
         ICurrentUserService currentUserService,
-        IHttpContextAccessor httpContextAccessor)
+        IHttpContextAccessor httpContextAccessor,
+        ITelegramNotificationService? telegramNotificationService = null)
     {
         _context = context;
         _currentUserService = currentUserService;
         _httpContextAccessor = httpContextAccessor;
+        _telegramNotificationService = telegramNotificationService;
     }
 
     public async Task LogAsync(string action, string entityType, string? entityId, string? details, CancellationToken cancellationToken = default)
@@ -40,5 +43,24 @@ public class AuditService : IAuditService
 
         _context.AuditLogs.Add(log);
         await _context.SaveChangesAsync(cancellationToken);
+
+        if (_telegramNotificationService != null)
+        {
+            try
+            {
+                await _telegramNotificationService.EnqueueAuditEventAsync(
+                    log.Action,
+                    log.EntityType,
+                    log.EntityId,
+                    log.Details,
+                    log.ActorUsername,
+                    log.CreatedAtUtc,
+                    cancellationToken);
+            }
+            catch
+            {
+                // Telegram queueing failures must not break core business actions
+            }
+        }
     }
 }

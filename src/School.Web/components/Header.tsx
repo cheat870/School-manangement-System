@@ -7,6 +7,7 @@ import { useOffline } from '@/context/OfflineContext';
 import { api } from '@/lib/api';
 import { Announcement, AttendanceSubmissionNotification, GradeSubmissionNotification, PasswordResetNotification } from '@/lib/types';
 import ChangePasswordModal from './ChangePasswordModal';
+import TelegramSettingsModal from './TelegramSettingsModal';
 import {
   Menu,
   Globe,
@@ -22,7 +23,8 @@ import {
   ArrowRight,
   KeyRound,
   ClipboardCheck,
-  Award
+  Award,
+  Send
 } from 'lucide-react';
 
 interface HeaderProps {
@@ -61,12 +63,26 @@ export default function Header({ onOpenMobile, title, onNavigateTab, onSelectAtt
   const [seenIds, setSeenIds] = useState<number[]>([]);
   const [loadingNotifs, setLoadingNotifs] = useState(false);
   const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
+  const [isTelegramOpen, setIsTelegramOpen] = useState(false);
+  const [isTelegramConnected, setIsTelegramConnected] = useState<boolean | null>(null);
   const bellRef = useRef<HTMLDivElement>(null);
 
   const canManageResetRequests =
     user?.role === 'SuperAdmin' ||
     user?.role === 'SchoolAdmin' ||
     user?.role === 'Principal';
+
+  useEffect(() => {
+    if (!canManageResetRequests) return;
+    let active = true;
+    api.getTelegramSettings().then((res) => {
+      if (!active || !res.success || !res.data) return;
+      setIsTelegramConnected(Boolean(res.data.enabled && res.data.hasBotToken && res.data.chatId));
+    }).catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [canManageResetRequests]);
 
   useEffect(() => {
     let active = true;
@@ -494,6 +510,26 @@ export default function Header({ onOpenMobile, title, onNavigateTab, onSelectAtt
           )}
         </div>
 
+        {/* Telegram Bot Notification Settings (Admin / Principal) */}
+        {canManageResetRequests && (
+          <button
+            type="button"
+            onClick={() => setIsTelegramOpen(true)}
+            title={locale === 'km' ? 'កំណត់ Telegram Bot ជូនដំណឹង' : 'Telegram Bot Notifications'}
+            aria-label={locale === 'km' ? 'កំណត់ Telegram Bot' : 'Telegram Bot Settings'}
+            className="relative rounded-xl border border-slate-200 p-2.5 text-slate-600 hover:bg-sky-50 hover:border-sky-200 hover:text-sky-600 transition-colors"
+          >
+            <Send className="h-4.5 w-4.5" />
+            {isTelegramConnected !== null && (
+              <span
+                className={`absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-white ${
+                  isTelegramConnected ? 'bg-emerald-500' : 'bg-amber-400'
+                }`}
+              />
+            )}
+          </button>
+        )}
+
         {/* Change Password */}
         <button
           type="button"
@@ -546,6 +582,17 @@ export default function Header({ onOpenMobile, title, onNavigateTab, onSelectAtt
       onClose={() => setIsChangePasswordOpen(false)}
       locale={locale}
     />
+
+    {canManageResetRequests && (
+      <TelegramSettingsModal
+        isOpen={isTelegramOpen}
+        onClose={() => setIsTelegramOpen(false)}
+        locale={locale}
+        onSaved={(settings) => {
+          setIsTelegramConnected(Boolean(settings.enabled && settings.hasBotToken && settings.chatId));
+        }}
+      />
+    )}
     </>
   );
 }

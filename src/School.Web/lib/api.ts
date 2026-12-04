@@ -30,7 +30,9 @@ import {
   ClassSubjectScoreRule,
   GradingScaleRule,
   User,
-  UserRole
+  UserRole,
+  TelegramSettings,
+  TelegramDetectResult
 } from './types';
 import {
   getCachedApiResponse,
@@ -1290,6 +1292,43 @@ export const api = {
 
   async syncToCloudStorage(): Promise<ApiResult<any>> {
     return apiFetch<any>('/cloud-storage/sync', { method: 'POST' });
+  },
+
+  // --- Telegram Bot Notifications ---
+  async getTelegramSettings(): Promise<ApiResult<TelegramSettings>> {
+    return apiFetch<TelegramSettings>('/settings/telegram');
+  },
+
+  async updateTelegramSettings(data: {
+    enabled: boolean;
+    botToken?: string;
+    clearBotToken?: boolean;
+    chatId?: string;
+    notifyAuth: boolean;
+    notifySubmissions: boolean;
+    notifyRecords: boolean;
+  }): Promise<ApiResult<TelegramSettings>> {
+    return apiFetch<TelegramSettings>('/settings/telegram', {
+      method: 'PUT',
+      body: JSON.stringify(data)
+    });
+  },
+
+  async detectTelegramChats(botToken?: string): Promise<ApiResult<TelegramDetectResult>> {
+    return apiFetch<TelegramDetectResult>('/settings/telegram/detect-chats', {
+      method: 'POST',
+      body: JSON.stringify({ botToken: botToken || null })
+    });
+  },
+
+  async testTelegramNotification(botToken?: string, chatId?: string): Promise<ApiResult<boolean>> {
+    return apiFetch<boolean>('/settings/telegram/test', {
+      method: 'POST',
+      body: JSON.stringify({
+        botToken: botToken || null,
+        chatId: chatId || null
+      })
+    });
   },
 
   // --- Synchronous Instant Cache Readers (0ms SWR Hydration) ---

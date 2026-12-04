@@ -120,3 +120,56 @@ public class UpdateSchoolSettingDto
     public string Currency { get; set; } = "USD";
     public long? CurrentAcademicYearId { get; set; }
 }
+
+public class TelegramSettingsDto
+{
+    public bool Enabled { get; set; }
+    public bool HasBotToken { get; set; }
+    public string? MaskedBotToken { get; set; }
+    public string? ChatId { get; set; }
+    public bool UsingEnvironmentToken { get; set; }
+    public bool UsingEnvironmentChatId { get; set; }
+    public bool NotifyAuth { get; set; } = true;
+    public bool NotifySubmissions { get; set; } = true;
+    public bool NotifyRecords { get; set; } = true;
+    public string? LastError { get; set; }
+    public DateTime? LastSentAtUtc { get; set; }
+}
+
+public class UpdateTelegramSettingsDto
+{
+    public bool Enabled { get; set; }
+    public string? BotToken { get; set; }
+    public bool ClearBotToken { get; set; }
+    public string? ChatId { get; set; }
+    public bool NotifyAuth { get; set; } = true;
+    public bool NotifySubmissions { get; set; } = true;
+    public bool NotifyRecords { get; set; } = true;
+}
+
+public class TelegramDetectChatsRequestDto
+{
+    public string? BotToken { get; set; }
+}
+
+public class TelegramDetectedChatDto
+{
+    public string ChatId { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
+    public string? Username { get; set; }
+    public string Type { get; set; } = string.Empty;
+    public string? LastMessage { get; set; }
+}
+
+public class TelegramDetectResultDto
+{
+    public string? BotUsername { get; set; }
+    public string? BotName { get; set; }
+    public List<TelegramDetectedChatDto> Chats { get; set; } = new();
+}
+
+public class TelegramTestRequestDto
+{
+    public string? BotToken { get; set; }
+    public string? ChatId { get; set; }
+}

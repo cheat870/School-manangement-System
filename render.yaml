@@ -36,4 +36,10 @@ services:
         value: school-system-data
       - key: R2__PublicDomain
         sync: false
+      - key: Telegram__Enabled
+        value: "true"
+      - key: Telegram__BotToken
+        sync: false
+      - key: Telegram__ChatId
+        sync: false
     healthCheckPath: /api/v1/health

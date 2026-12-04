@@ -81,6 +81,9 @@ builder.Services.AddScoped<IPasswordHasher, PasswordHasher>();
 builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
 builder.Services.AddScoped<IAuditService, AuditService>();
+builder.Services.AddSingleton<TelegramNotificationService>();
+builder.Services.AddSingleton<ITelegramNotificationService>(sp => sp.GetRequiredService<TelegramNotificationService>());
+builder.Services.AddHostedService<TelegramNotificationHostedService>();
 builder.Services.AddSingleton<ICloudStorageService, CloudflareR2StorageService>();
 builder.Services.AddHostedService<R2DatabaseSyncBackgroundService>();
 
@@ -335,6 +338,30 @@ using (var scope = app.Services.CreateScope())
                 if (!await HasSqliteColumnAsync("ClassSubjects", "MaxScore"))
                 {
                     await context.Database.ExecuteSqlRawAsync(@"ALTER TABLE ""ClassSubjects"" ADD COLUMN ""MaxScore"" TEXT NULL;");
+                }
+                if (!await HasSqliteColumnAsync("SchoolSettings", "TelegramEnabled"))
+                {
+                    await context.Database.ExecuteSqlRawAsync(@"ALTER TABLE ""SchoolSettings"" ADD COLUMN ""TelegramEnabled"" INTEGER NOT NULL DEFAULT 1;");
+                }
+                if (!await HasSqliteColumnAsync("SchoolSettings", "TelegramBotToken"))
+                {
+                    await context.Database.ExecuteSqlRawAsync(@"ALTER TABLE ""SchoolSettings"" ADD COLUMN ""TelegramBotToken"" TEXT NULL;");
+                }
+                if (!await HasSqliteColumnAsync("SchoolSettings", "TelegramChatId"))
+                {
+                    await context.Database.ExecuteSqlRawAsync(@"ALTER TABLE ""SchoolSettings"" ADD COLUMN ""TelegramChatId"" TEXT NULL;");
+                }
+                if (!await HasSqliteColumnAsync("SchoolSettings", "TelegramNotifyAuth"))
+                {
+                    await context.Database.ExecuteSqlRawAsync(@"ALTER TABLE ""SchoolSettings"" ADD COLUMN ""TelegramNotifyAuth"" INTEGER NOT NULL DEFAULT 1;");
+                }
+                if (!await HasSqliteColumnAsync("SchoolSettings", "TelegramNotifySubmissions"))
+                {
+                    await context.Database.ExecuteSqlRawAsync(@"ALTER TABLE ""SchoolSettings"" ADD COLUMN ""TelegramNotifySubmissions"" INTEGER NOT NULL DEFAULT 1;");
+                }
+                if (!await HasSqliteColumnAsync("SchoolSettings", "TelegramNotifyRecords"))
+                {
+                    await context.Database.ExecuteSqlRawAsync(@"ALTER TABLE ""SchoolSettings"" ADD COLUMN ""TelegramNotifyRecords"" INTEGER NOT NULL DEFAULT 1;");
                 }
             }
             finally

@@ -50,4 +50,10 @@ public class SchoolSetting : BaseEntity
     public string? LogoUrl { get; set; }
     public string Currency { get; set; } = "USD"; // USD, KHR
     public long? CurrentAcademicYearId { get; set; }
+    public bool TelegramEnabled { get; set; } = true;
+    public string? TelegramBotToken { get; set; }
+    public string? TelegramChatId { get; set; }
+    public bool TelegramNotifyAuth { get; set; } = true;
+    public bool TelegramNotifySubmissions { get; set; } = true;
+    public bool TelegramNotifyRecords { get; set; } = true;
 }

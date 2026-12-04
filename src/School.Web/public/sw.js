@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'sms-offline-v4';
+const CACHE_VERSION = 'sms-offline-v5';
 const APP_SHELL_ASSETS = [
   '/',
   '/manifest.webmanifest',

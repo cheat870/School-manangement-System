@@ -1188,4 +1188,64 @@ public class AuthAndEndpointIntegrationTests : IClassFixture<WebApplicationFacto
             if (teacherId > 0) await adminClient.DeleteAsync($"/api/v1/teachers/{teacherId}");
         }
     }
+
+    [Fact]
+    public async Task TelegramSettings_AdminCanUpdateAndMaskToken_UnauthenticatedRejected()
+    {
+        var unauthRes = await _client.GetAsync("/api/v1/settings/telegram");
+        Assert.Equal(HttpStatusCode.Unauthorized, unauthRes.StatusCode);
+
+        using var adminClient = _factory.CreateClient();
+        var loginResp = await adminClient.PostAsJsonAsync("/api/v1/auth/login", new LoginRequestDto
+        {
+            Username = "admin",
+            Password = "Admin@123"
+        });
+        loginResp.EnsureSuccessStatusCode();
+        var adminToken = (await loginResp.Content.ReadFromJsonAsync<ApiResponse<LoginResponseDto>>())!.Data!.AccessToken;
+        adminClient.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", adminToken);
+
+        var initialGet = await adminClient.GetAsync("/api/v1/settings/telegram");
+        initialGet.EnsureSuccessStatusCode();
+        var original = (await initialGet.Content.ReadFromJsonAsync<ApiResponse<TelegramSettingsDto>>())!.Data!;
+
+        try
+        {
+            var updateResp = await adminClient.PutAsJsonAsync("/api/v1/settings/telegram", new UpdateTelegramSettingsDto
+            {
+                Enabled = true,
+                BotToken = "999999999:TestSecretBotTokenValue1234",
+                ChatId = "-100987654321",
+                NotifyAuth = true,
+                NotifySubmissions = true,
+                NotifyRecords = false
+            });
+            updateResp.EnsureSuccessStatusCode();
+            var updated = (await updateResp.Content.ReadFromJsonAsync<ApiResponse<TelegramSettingsDto>>())!.Data!;
+
+            Assert.True(updated.Enabled);
+            Assert.True(updated.HasBotToken);
+            Assert.Equal("999999...1234", updated.MaskedBotToken);
+            Assert.Equal("-100987654321", updated.ChatId);
+            Assert.True(updated.NotifyAuth);
+            Assert.True(updated.NotifySubmissions);
+            Assert.False(updated.NotifyRecords);
+
+            var rawResponse = await updateResp.Content.ReadAsStringAsync();
+            Assert.DoesNotContain("TestSecretBotTokenValue", rawResponse);
+        }
+        finally
+        {
+            await adminClient.PutAsJsonAsync("/api/v1/settings/telegram", new UpdateTelegramSettingsDto
+            {
+                Enabled = original.Enabled,
+                ClearBotToken = !original.HasBotToken,
+                ChatId = original.ChatId,
+                NotifyAuth = original.NotifyAuth,
+                NotifySubmissions = original.NotifySubmissions,
+                NotifyRecords = original.NotifyRecords
+            });
+        }
+    }
 }

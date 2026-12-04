@@ -457,3 +457,31 @@ export interface GradeSubmissionStatus {
   submittedByName: string;
   submittedAtUtc?: string;
 }
+
+export interface TelegramSettings {
+  enabled: boolean;
+  hasBotToken: boolean;
+  maskedBotToken?: string | null;
+  chatId?: string | null;
+  usingEnvironmentToken: boolean;
+  usingEnvironmentChatId: boolean;
+  notifyAuth: boolean;
+  notifySubmissions: boolean;
+  notifyRecords: boolean;
+  lastError?: string | null;
+  lastSentAtUtc?: string | null;
+}
+
+export interface TelegramDetectedChat {
+  chatId: string;
+  title: string;
+  username?: string | null;
+  type: string;
+  lastMessage?: string | null;
+}
+
+export interface TelegramDetectResult {
+  botUsername?: string | null;
+  botName?: string | null;
+  chats: TelegramDetectedChat[];
+}
