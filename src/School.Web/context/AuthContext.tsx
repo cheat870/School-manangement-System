@@ -16,6 +16,15 @@ interface AuthContextType {
   hasRole: (...roles: UserRole[]) => boolean;
 }
 
+const EXPLICIT_LOGIN_KEY = 'sms_explicit_login';
+
+function clearStoredSession(): void {
+  localStorage.removeItem('sms_token');
+  localStorage.removeItem('sms_refresh_token');
+  localStorage.removeItem('sms_user');
+  localStorage.removeItem(EXPLICIT_LOGIN_KEY);
+}
+
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -32,8 +41,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const savedToken = localStorage.getItem('sms_token');
         const savedUserRaw = localStorage.getItem('sms_user');
         const loggedOut = localStorage.getItem('sms_logged_out') === '1';
+        const hasExplicitLogin = localStorage.getItem(EXPLICIT_LOGIN_KEY) === '1';
 
-        if (savedToken && savedToken !== 'mock-initial-token' && savedToken !== 'mock-jwt-token' && savedUserRaw && !loggedOut) {
+        // Always show Login Page first unless the user explicitly signed in previously
+        if (loggedOut || !hasExplicitLogin) {
+          if (savedToken || savedUserRaw) {
+            clearStoredSession();
+            clearPersistedTabState();
+          }
+          return;
+        }
+
+        if (savedToken && savedToken !== 'mock-initial-token' && savedToken !== 'mock-jwt-token' && savedUserRaw) {
           // Instant 0ms startup using cached user session, then verify silently in background
           try {
             const cachedUser = JSON.parse(savedUserRaw) as User;
@@ -43,7 +62,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               setIsInitializing(false);
 
               if (typeof navigator === 'undefined' || navigator.onLine) {
-                api.getMe().then(async (meRes) => {
+                api.getMe().then((meRes) => {
                   if (!mounted) return;
                   if (meRes.success && meRes.data) {
                     setUser(meRes.data);
@@ -51,24 +70,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                     localStorage.setItem('sms_user', JSON.stringify(meRes.data));
                     prefetchOfflineData().catch(() => {});
                   } else if (meRes.error?.code !== 'NETWORK_ERROR') {
-                    // Token invalid / expired and refresh failed
-                    localStorage.removeItem('sms_token');
-                    localStorage.removeItem('sms_refresh_token');
-                    localStorage.removeItem('sms_user');
-                    if (cachedUser.username === 'admin') {
-                      const reLogin = await api.login('admin', 'Admin@123');
-                      if (mounted && reLogin.success && reLogin.data) {
-                        setUser(reLogin.data.user);
-                        setToken(reLogin.data.accessToken);
-                        localStorage.setItem('sms_token', reLogin.data.accessToken);
-                        if (reLogin.data.refreshToken) {
-                          localStorage.setItem('sms_refresh_token', reLogin.data.refreshToken);
-                        }
-                        localStorage.setItem('sms_user', JSON.stringify(reLogin.data.user));
-                        prefetchOfflineData().catch(() => {});
-                        return;
-                      }
-                    }
+                    // Token invalid / expired and refresh failed -> return to Login Page
+                    clearStoredSession();
+                    clearPersistedTabState();
                     if (mounted) {
                       setUser(null);
                       setToken(null);
@@ -107,32 +111,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
           // Token expired / invalid and could not refresh (401/403)
           if (meRes.error?.code !== 'NETWORK_ERROR') {
-            localStorage.removeItem('sms_token');
-            localStorage.removeItem('sms_refresh_token');
-            localStorage.removeItem('sms_user');
-          }
-        }
-
-        // First-visit / auto-connect with real backend DB JWT if user did not log out
-        if (!loggedOut) {
-          const loginRes = await api.login('admin', 'Admin@123');
-          if (mounted && loginRes.success && loginRes.data) {
-            setUser(loginRes.data.user);
-            setToken(loginRes.data.accessToken);
-            localStorage.setItem('sms_token', loginRes.data.accessToken);
-            if (loginRes.data.refreshToken) {
-              localStorage.setItem('sms_refresh_token', loginRes.data.refreshToken);
-            }
-            localStorage.setItem('sms_user', JSON.stringify(loginRes.data.user));
-            prefetchOfflineData().catch(() => {});
-          } else if (savedUserRaw && savedToken) {
-            try {
-              const cachedUser = JSON.parse(savedUserRaw) as User;
-              if (mounted) {
-                setUser(cachedUser);
-                setToken(savedToken);
-              }
-            } catch {}
+            clearStoredSession();
           }
         }
       } finally {
@@ -152,6 +131,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const res = await api.login(username, password);
       if (res.success && res.data) {
         localStorage.removeItem('sms_logged_out');
+        localStorage.setItem(EXPLICIT_LOGIN_KEY, '1');
         localStorage.setItem('sms_token', res.data.accessToken);
         if (res.data.refreshToken) {
           localStorage.setItem('sms_refresh_token', res.data.refreshToken);
@@ -178,9 +158,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
     setToken(null);
     localStorage.setItem('sms_logged_out', '1');
-    localStorage.removeItem('sms_user');
-    localStorage.removeItem('sms_token');
-    localStorage.removeItem('sms_refresh_token');
+    clearStoredSession();
     clearPersistedTabState();
   };
 

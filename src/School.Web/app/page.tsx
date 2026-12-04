@@ -77,6 +77,8 @@ export default function Home() {
   );
 
   useEffect(() => {
+    if (!user) return;
+
     const readInitialOrPopstateTab = (mode: 'push' | 'replace') => {
       if (typeof window === 'undefined') return;
       try {
@@ -98,7 +100,7 @@ export default function Home() {
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [syncUrlAndStorageTab]);
+  }, [user, syncUrlAndStorageTab]);
 
   // Login form state
   const [username, setUsername] = useState('admin');
