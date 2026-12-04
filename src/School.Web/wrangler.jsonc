@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "school-manangement-system",
+  "name": "ssms",
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-03",
   "assets": {
