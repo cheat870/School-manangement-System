@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import Image from 'next/image';
 import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/context/AuthContext';
 import {
@@ -14,7 +15,6 @@ import {
   Megaphone,
   FileSpreadsheet,
   LogOut,
-  Sparkles,
   SlidersHorizontal
 } from 'lucide-react';
 
@@ -70,12 +70,19 @@ export default function Sidebar({ currentTab, onSelectTab, isMobileOpen, onClose
       >
         {/* Brand Header */}
         <div className="flex h-20 items-center gap-3 border-b border-slate-800 px-6">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-500 shadow-lg shadow-blue-500/25">
-            <Sparkles className="h-6 w-6 text-white" />
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl shadow-lg shadow-blue-500/25 overflow-hidden">
+            <Image
+              src="/logo.svg"
+              alt="SSMS Logo"
+              width={44}
+              height={44}
+              className="h-11 w-11 object-cover"
+              priority
+            />
           </div>
-          <div>
-            <div className="font-bold text-white text-base tracking-tight leading-tight">
-              SchoolMS
+          <div className="min-w-0">
+            <div className="font-black text-white text-lg tracking-widest uppercase leading-tight">
+              SSMS
             </div>
             <div className="text-xs text-blue-400 font-medium truncate">
               {locale === 'km' ? 'អនុវិទ្យាល័យ & វិទ្យាល័យ' : 'Secondary (Grades 7-12)'}

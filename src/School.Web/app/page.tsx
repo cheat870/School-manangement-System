@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import Image from 'next/image';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { api } from '@/lib/api';
@@ -18,7 +19,7 @@ import GradesView from '@/components/GradesView';
 import AnnouncementsView from '@/components/AnnouncementsView';
 import ReportsView from '@/components/ReportsView';
 import TeacherPortalView from '@/components/TeacherPortalView';
-import { Sparkles, Globe, Lock, User as UserIcon, ArrowRight, ShieldCheck, KeyRound, X, CheckCircle2 } from 'lucide-react';
+import { Globe, Lock, User as UserIcon, ArrowRight, ShieldCheck, KeyRound, X, CheckCircle2 } from 'lucide-react';
 
 const ALL_TABS = new Set([
   'dashboard',
@@ -185,10 +186,20 @@ export default function Home() {
           {/* Card */}
           <div className="rounded-3xl border border-slate-800/80 bg-slate-900/90 p-8 shadow-2xl backdrop-blur-xl">
             <div className="text-center">
-              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-500 shadow-lg shadow-blue-500/30">
-                <Sparkles className="h-7 w-7 text-white" />
+              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl shadow-xl shadow-blue-500/30 overflow-hidden">
+                <Image
+                  src="/logo.svg"
+                  alt="SSMS Logo"
+                  width={64}
+                  height={64}
+                  className="h-16 w-16 object-cover"
+                  priority
+                />
               </div>
-              <h1 className="mt-4 text-2xl font-black text-white tracking-tight">
+              <div className="mt-3 inline-flex items-center rounded-full border border-blue-500/30 bg-blue-500/10 px-3.5 py-0.5 text-xs font-black tracking-[0.22em] text-blue-300 uppercase">
+                SSMS
+              </div>
+              <h1 className="mt-2 text-2xl font-black text-white tracking-tight">
                 {t.appTitle}
               </h1>
               <p className="mt-1 text-xs text-blue-400 font-medium">

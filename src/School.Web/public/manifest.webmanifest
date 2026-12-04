@@ -1,6 +1,6 @@
 {
-  "name": "ប្រព័ន្ធគ្រប់គ្រងសាលារៀន | Secondary School System",
-  "short_name": "School System",
+  "name": "SSMS | Secondary School Management System",
+  "short_name": "SSMS",
   "description": "ប្រព័ន្ធគ្រប់គ្រងអនុវិទ្យាល័យ និងវិទ្យាល័យ (ថ្នាក់ទី៧-១២) - អាចប្រើប្រាស់បានទាំង Online និង Offline",
   "start_url": "/",
   "display": "standalone",
@@ -13,7 +13,17 @@
       "type": "image/x-icon"
     },
     {
-      "src": "/globe.svg",
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/logo.svg",
       "sizes": "any",
       "type": "image/svg+xml"
     }

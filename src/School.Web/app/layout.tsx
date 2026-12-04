@@ -32,10 +32,22 @@ const notoSerifKhmerFont = Noto_Serif_Khmer({
 });
 
 export const metadata: Metadata = {
-  title: 'Secondary School Management System | ប្រព័ន្ធគ្រប់គ្រងអនុវិទ្យាល័យ និងវិទ្យាល័យ',
+  title: 'SSMS | Secondary School Management System | ប្រព័ន្ធគ្រប់គ្រងអនុវិទ្យាល័យ និងវិទ្យាល័យ',
   description: 'ប្រព័ន្ធគ្រប់គ្រងសាលាចំណេះទូទៅ (ថ្នាក់ទី៧ ដល់ ទី១២) - អនុវិទ្យាល័យ (ឌីប្លូម) និងវិទ្យាល័យ (បាក់ឌុប ផ្នែកវិទ្យាសាស្ត្រ និងសង្គម)',
-  keywords: 'Secondary School System, អនុវិទ្យាល័យ, វិទ្យាល័យ, ថ្នាក់ទី៧, ថ្នាក់ទី៨, ថ្នាក់ទី៩, ថ្នាក់ទី១០, ថ្នាក់ទី១១, ថ្នាក់ទី១២, ឌីប្លូម, បាក់ឌុប, BACII, MoEYS',
+  keywords: 'SSMS, Secondary School System, អនុវិទ្យាល័យ, វិទ្យាល័យ, ថ្នាក់ទី៧, ថ្នាក់ទី៨, ថ្នាក់ទី៩, ថ្នាក់ទី១០, ថ្នាក់ទី១១, ថ្នាក់ទី១២, ឌីប្លូម, បាក់ឌុប, BACII, MoEYS',
   manifest: '/manifest.webmanifest',
+  icons: {
+    icon: [
+      { url: '/favicon.ico', sizes: 'any' },
+      { url: '/icon.svg', type: 'image/svg+xml' },
+      { url: '/icon-192.png', sizes: '192x192', type: 'image/png' },
+      { url: '/icon-512.png', sizes: '512x512', type: 'image/png' },
+    ],
+    shortcut: ['/favicon.ico'],
+    apple: [
+      { url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' },
+    ],
+  },
 };
 
 export default function RootLayout({

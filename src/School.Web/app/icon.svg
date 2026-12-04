@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="ssms-bg" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1e3a8a" />
+      <stop offset="55%" stop-color="#2563eb" />
+      <stop offset="100%" stop-color="#4338ca" />
+    </linearGradient>
+    <linearGradient id="ssms-gold" x1="28" y1="22" x2="100" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fde68a" />
+      <stop offset="50%" stop-color="#fbbf24" />
+      <stop offset="100%" stop-color="#d97706" />
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#ssms-bg)" />
+  <rect x="7" y="7" width="114" height="114" rx="25" stroke="url(#ssms-gold)" stroke-width="3" stroke-opacity="0.9" />
+  <ellipse cx="64" cy="36" rx="44" ry="20" fill="#ffffff" fill-opacity="0.08" />
+  <path d="M64 23L104 40L64 57L24 40L64 23Z" fill="url(#ssms-gold)" />
+  <path d="M40 48.5V61.5C40 66.8 50.7 72 64 72C77.3 72 88 66.8 88 61.5V48.5L64 58.8L40 48.5Z" fill="#f59e0b" />
+  <path d="M97 44V62" stroke="#fde68a" stroke-width="3.5" stroke-linecap="round" />
+  <circle cx="97" cy="64" r="3.5" fill="#fde68a" />
+  <path d="M27 72C27 69.2 29.4 67.1 32.2 67.5C42.2 68.9 53.5 72.4 61.5 78.2V102.5C52.6 97.6 41.2 94.7 30.8 93.7C28.6 93.5 27 91.7 27 89.5V72Z" fill="#ffffff" />
+  <path d="M101 72C101 69.2 98.6 67.1 95.8 67.5C85.8 68.9 74.5 72.4 66.5 78.2V102.5C75.4 97.6 86.8 94.7 97.2 93.7C99.4 93.5 101 91.7 101 89.5V72Z" fill="#e0e7ff" />
+  <rect x="61.5" y="77.5" width="5" height="25.5" rx="2.5" fill="url(#ssms-gold)" />
+</svg>

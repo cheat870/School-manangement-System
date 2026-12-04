@@ -1,11 +1,13 @@
-const CACHE_VERSION = 'sms-offline-v2';
+const CACHE_VERSION = 'sms-offline-v3';
 const APP_SHELL_ASSETS = [
   '/',
   '/manifest.webmanifest',
   '/favicon.ico',
-  '/globe.svg',
-  '/file.svg',
-  '/window.svg'
+  '/icon.svg',
+  '/logo.svg',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/apple-touch-icon.png'
 ];
 
 self.addEventListener('install', (event) => {
