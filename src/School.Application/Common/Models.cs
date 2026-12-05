@@ -10,7 +10,7 @@ public class ApiResponse<T>
     public static ApiResponse<T> Ok(T data, string? message = null) =>
         new() { Success = true, Data = data, Message = message };
 
-    public static ApiResponse<T> Fail(string code, string message, string? requestId = null, IDictionary<string, string[]>? errors = null) =>
+    public static ApiResponse<T> Fail(string code, string message, string? requestId = null, IDictionary<string, string[]>? errors = null, string? alertToken = null) =>
         new()
         {
             Success = false,
@@ -19,7 +19,8 @@ public class ApiResponse<T>
                 Code = code,
                 Message = message,
                 RequestId = requestId,
-                Errors = errors
+                Errors = errors,
+                AlertToken = alertToken
             }
         };
 }
@@ -30,6 +31,7 @@ public class ApiError
     public string Message { get; set; } = string.Empty;
     public string? RequestId { get; set; }
     public IDictionary<string, string[]>? Errors { get; set; }
+    public string? AlertToken { get; set; }
 }
 
 public class PagedResult<T>

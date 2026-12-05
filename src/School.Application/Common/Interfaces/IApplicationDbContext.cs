@@ -43,6 +43,7 @@ public interface IApplicationDbContext
     DbSet<Notification> Notifications { get; }
     DbSet<AuditLog> AuditLogs { get; }
     DbSet<SchoolSetting> SchoolSettings { get; }
+    DbSet<AdminOtpChallenge> AdminOtpChallenges { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

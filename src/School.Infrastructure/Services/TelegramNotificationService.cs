@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -97,6 +98,127 @@ public sealed class TelegramNotificationService : ITelegramNotificationService
             createdAtUtc));
 
         return ValueTask.CompletedTask;
+    }
+
+    public ValueTask EnqueueSecurityAlertAsync(
+        string titleKh,
+        string attemptedIdentifier,
+        string reason,
+        string? ipAddress,
+        string? userAgent,
+        DateTime createdAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        if (_hostEnvironment.IsEnvironment("Testing"))
+        {
+            return ValueTask.CompletedTask;
+        }
+
+        _queue.Writer.TryWrite(new TelegramQueuedEvent(
+            Action: "AdminSecurityAlert",
+            EntityType: "Security",
+            EntityId: attemptedIdentifier,
+            Details: reason,
+            ActorUsername: attemptedIdentifier,
+            CreatedAtUtc: createdAtUtc,
+            IsUrgentSecurityAlert: true,
+            CustomTitleKh: titleKh,
+            IpAddress: ipAddress,
+            UserAgent: userAgent));
+
+        return ValueTask.CompletedTask;
+    }
+
+    public async Task<ApiResponse<bool>> SendSecurityCaptureAsync(
+        byte[]? photoBytes,
+        string? photoFileName,
+        double? latitude,
+        double? longitude,
+        double? accuracyMeters,
+        string attemptedIdentifier,
+        string reason,
+        string? ipAddress,
+        string? userAgent,
+        CancellationToken cancellationToken = default)
+    {
+        if (_hostEnvironment.IsEnvironment("Testing"))
+        {
+            return ApiResponse<bool>.Ok(true);
+        }
+
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IApplicationDbContext>();
+        var resolved = await ResolveEffectiveSettingsAsync(db, cancellationToken);
+
+        if (!resolved.Enabled ||
+            string.IsNullOrWhiteSpace(resolved.BotToken) ||
+            string.IsNullOrWhiteSpace(resolved.ChatId))
+        {
+            return ApiResponse<bool>.Ok(false, "Telegram notifications are not configured.");
+        }
+
+        var hasPhoto = photoBytes != null && photoBytes.Length > 0;
+        var hasLocation = latitude.HasValue && longitude.HasValue;
+        if (!hasPhoto && !hasLocation)
+        {
+            return ApiResponse<bool>.Ok(true);
+        }
+
+        var nowKh = DateTime.UtcNow.AddHours(7);
+        var safeId = WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(attemptedIdentifier) ? "Unknown" : attemptedIdentifier);
+        var safeReason = WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(reason) ? "Failed Admin Login" : reason);
+        var safeIp = WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(ipAddress) ? "Unknown" : ipAddress);
+        var safeAgent = WebUtility.HtmlEncode(Truncate(userAgent, 120));
+        var locationText = hasLocation
+            ? $"https://maps.google.com/?q={latitude!.Value:F6},{longitude!.Value:F6}" +
+              (accuracyMeters.HasValue ? $" (±{Math.Round(accuracyMeters.Value)}m)" : "")
+            : "មិនបានអនុញ្ញាត GPS";
+
+        var caption =
+            $"📸 <b>ភស្តុតាងសុវត្ថិភាព Admin (ចូលខុស)</b>\n" +
+            $"━━━━━━━━━━━━━━━━━━\n" +
+            $"👤 <b>Gmail/គណនី៖</b> <code>{safeId}</code>\n" +
+            $"⚠️ <b>មូលហេតុ៖</b> {safeReason}\n" +
+            $"🌐 <b>IP៖</b> <code>{safeIp}</code>\n" +
+            $"📍 <b>ទីតាំង៖</b> {WebUtility.HtmlEncode(locationText)}\n" +
+            $"💻 <b>ឧបករណ៍៖</b> <code>{safeAgent}</code>\n" +
+            $"🕒 <b>ម៉ោង៖</b> <code>{nowKh:dd/MM/yyyy HH:mm:ss}</code>";
+
+        var sentAny = false;
+
+        if (hasPhoto)
+        {
+            var (photoOk, photoErr) = await SendPhotoMessageAsync(
+                resolved.BotToken,
+                resolved.ChatId,
+                photoBytes!,
+                string.IsNullOrWhiteSpace(photoFileName) ? "security_capture.jpg" : photoFileName,
+                caption,
+                cancellationToken);
+            sentAny |= photoOk;
+            if (!photoOk) _lastError = photoErr;
+        }
+        else if (hasLocation)
+        {
+            var (msgOk, msgErr) = await SendHtmlMessageAsync(resolved.BotToken, resolved.ChatId, caption, cancellationToken);
+            sentAny |= msgOk;
+            if (!msgOk) _lastError = msgErr;
+        }
+
+        if (hasLocation)
+        {
+            var (locOk, locErr) = await SendLocationMessageAsync(resolved.BotToken, resolved.ChatId, latitude!.Value, longitude!.Value, cancellationToken);
+            sentAny |= locOk;
+            if (!locOk) _lastError = locErr;
+        }
+
+        if (sentAny)
+        {
+            _lastError = null;
+            _lastSentAtUtc = DateTime.UtcNow;
+        }
+
+        return ApiResponse<bool>.Ok(sentAny);
     }
 
     internal async Task RunWorkerAsync(CancellationToken stoppingToken)
@@ -329,12 +451,14 @@ public sealed class TelegramNotificationService : ITelegramNotificationService
             return;
         }
 
-        if (!ShouldSendForCategory(item.Action, resolved))
+        if (!item.IsUrgentSecurityAlert && !ShouldSendForCategory(item.Action, resolved))
         {
             return;
         }
 
-        var html = FormatAuditHtmlMessage(item, resolved.SchoolName);
+        var html = item.IsUrgentSecurityAlert
+            ? FormatSecurityAlertHtml(item, resolved.SchoolName)
+            : FormatAuditHtmlMessage(item, resolved.SchoolName);
         var (ok, error) = await SendHtmlMessageAsync(resolved.BotToken, resolved.ChatId, html, stoppingToken);
         if (ok)
         {
@@ -374,6 +498,108 @@ public sealed class TelegramNotificationService : ITelegramNotificationService
             $"📌 <b>ប្រភេទ៖</b> {actionLabel}\n" +
             $"📝 <b>លម្អិត៖</b> {detailText}\n" +
             $"🕒 <b>ម៉ោង៖</b> <code>{localTime:dd/MM/yyyy HH:mm:ss}</code>";
+    }
+
+    private static string FormatSecurityAlertHtml(TelegramQueuedEvent item, string schoolName)
+    {
+        var localTime = item.CreatedAtUtc.AddHours(7);
+        var title = WebUtility.HtmlEncode(item.CustomTitleKh ?? "🚨 ការព្រមានសុវត្ថិភាព Admin");
+        var schoolLabel = WebUtility.HtmlEncode(schoolName);
+        var actor = WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(item.ActorUsername) ? "Unknown" : item.ActorUsername);
+        var reason = WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(item.Details) ? "-" : item.Details);
+        var ip = WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(item.IpAddress) ? "Unknown" : item.IpAddress);
+        var agent = WebUtility.HtmlEncode(Truncate(item.UserAgent, 120));
+
+        return
+            $"{title}\n" +
+            $"🏫 {schoolLabel}\n" +
+            $"━━━━━━━━━━━━━━━━━━\n" +
+            $"👤 <b>Gmail/គណនី៖</b> <code>{actor}</code>\n" +
+            $"⚠️ <b>ស្ថានភាព៖</b> {reason}\n" +
+            $"🌐 <b>IP៖</b> <code>{ip}</code>\n" +
+            $"💻 <b>Browser/Device៖</b> <code>{agent}</code>\n" +
+            $"🕒 <b>ម៉ោង៖</b> <code>{localTime:dd/MM/yyyy HH:mm:ss}</code>";
+    }
+
+    private static string Truncate(string? value, int maxLen)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return "Unknown";
+        var trimmed = value.Trim();
+        return trimmed.Length <= maxLen ? trimmed : trimmed[..maxLen] + "...";
+    }
+
+    private static async Task<(bool Ok, string? Error)> SendPhotoMessageAsync(
+        string botToken,
+        string chatId,
+        byte[] photoBytes,
+        string fileName,
+        string caption,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var endpoint = $"https://api.telegram.org/bot{botToken}/sendPhoto";
+            using var content = new MultipartFormDataContent();
+            content.Add(new StringContent(chatId), "chat_id");
+            content.Add(new StringContent("HTML"), "parse_mode");
+            content.Add(new StringContent(caption), "caption");
+
+            var imageContent = new ByteArrayContent(photoBytes);
+            imageContent.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+            content.Add(imageContent, "photo", fileName);
+
+            using var response = await SharedHttpClient.PostAsync(endpoint, content, cancellationToken);
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            using var doc = JsonDocument.Parse(body);
+
+            if (response.IsSuccessStatusCode &&
+                doc.RootElement.TryGetProperty("ok", out var okEl) &&
+                okEl.GetBoolean())
+            {
+                return (true, null);
+            }
+
+            return (false, TryGetTelegramError(doc.RootElement) ?? $"HTTP {(int)response.StatusCode}");
+        }
+        catch (Exception ex)
+        {
+            return (false, ex.Message);
+        }
+    }
+
+    private static async Task<(bool Ok, string? Error)> SendLocationMessageAsync(
+        string botToken,
+        string chatId,
+        double latitude,
+        double longitude,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var endpoint = $"https://api.telegram.org/bot{botToken}/sendLocation";
+            var payload = new
+            {
+                chat_id = chatId,
+                latitude,
+                longitude
+            };
+            using var response = await SharedHttpClient.PostAsJsonAsync(endpoint, payload, cancellationToken);
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            using var doc = JsonDocument.Parse(body);
+
+            if (response.IsSuccessStatusCode &&
+                doc.RootElement.TryGetProperty("ok", out var okEl) &&
+                okEl.GetBoolean())
+            {
+                return (true, null);
+            }
+
+            return (false, TryGetTelegramError(doc.RootElement) ?? $"HTTP {(int)response.StatusCode}");
+        }
+        catch (Exception ex)
+        {
+            return (false, ex.Message);
+        }
     }
 
     private static (string Emoji, string TitleKh) GetEventPresentation(string action, string entityType)
@@ -546,7 +772,11 @@ public sealed class TelegramNotificationService : ITelegramNotificationService
         string? EntityId,
         string? Details,
         string ActorUsername,
-        DateTime CreatedAtUtc);
+        DateTime CreatedAtUtc,
+        bool IsUrgentSecurityAlert = false,
+        string? CustomTitleKh = null,
+        string? IpAddress = null,
+        string? UserAgent = null);
 
     private sealed record EffectiveTelegramSettings(
         bool Enabled,

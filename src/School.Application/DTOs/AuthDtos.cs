@@ -6,6 +6,7 @@ public class LoginRequestDto
 {
     public string Username { get; set; } = string.Empty;
     public string Password { get; set; } = string.Empty;
+    public string? LoginPortal { get; set; } // "Admin" | "Teacher"
 }
 
 public class LoginResponseDto
@@ -14,6 +15,20 @@ public class LoginResponseDto
     public string RefreshToken { get; set; } = string.Empty;
     public DateTime ExpiresAtUtc { get; set; }
     public UserDto User { get; set; } = null!;
+    public bool RequiresTwoFactor { get; set; }
+    public string? ChallengeToken { get; set; }
+    public string? MaskedEmail { get; set; }
+}
+
+public class VerifyAdminOtpRequestDto
+{
+    public string ChallengeToken { get; set; } = string.Empty;
+    public string Code { get; set; } = string.Empty;
+}
+
+public class ResendAdminOtpRequestDto
+{
+    public string ChallengeToken { get; set; } = string.Empty;
 }
 
 public class RefreshTokenRequestDto

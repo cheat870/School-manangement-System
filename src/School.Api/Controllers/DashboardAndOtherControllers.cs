@@ -163,11 +163,16 @@ public class SettingsController : ControllerBase
 {
     private readonly IApplicationDbContext _context;
     private readonly ITelegramNotificationService _telegramService;
+    private readonly IEmailSenderService _emailSenderService;
 
-    public SettingsController(IApplicationDbContext context, ITelegramNotificationService telegramService)
+    public SettingsController(
+        IApplicationDbContext context,
+        ITelegramNotificationService telegramService,
+        IEmailSenderService emailSenderService)
     {
         _context = context;
         _telegramService = telegramService;
+        _emailSenderService = emailSenderService;
     }
 
     [HttpGet]
@@ -231,6 +236,36 @@ public class SettingsController : ControllerBase
         CancellationToken cancellationToken)
     {
         var result = await _telegramService.SendTestNotificationAsync(request?.BotToken, request?.ChatId, cancellationToken);
+        if (!result.Success) return BadRequest(result);
+        return Ok(result);
+    }
+
+    [HttpGet("admin-security")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal")]
+    public async Task<ActionResult<ApiResponse<AdminSecuritySettingsDto>>> GetAdminSecuritySettings(CancellationToken cancellationToken)
+    {
+        var settings = await _emailSenderService.GetAdminSecuritySettingsAsync(cancellationToken);
+        return Ok(ApiResponse<AdminSecuritySettingsDto>.Ok(settings));
+    }
+
+    [HttpPut("admin-security")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal")]
+    public async Task<ActionResult<ApiResponse<AdminSecuritySettingsDto>>> UpdateAdminSecuritySettings(
+        [FromBody] UpdateAdminSecuritySettingsDto request,
+        CancellationToken cancellationToken)
+    {
+        var result = await _emailSenderService.UpdateAdminSecuritySettingsAsync(request, cancellationToken);
+        if (!result.Success) return BadRequest(result);
+        return Ok(result);
+    }
+
+    [HttpPost("admin-security/test-email")]
+    [Authorize(Roles = "SuperAdmin,SchoolAdmin,Principal")]
+    public async Task<ActionResult<ApiResponse<bool>>> TestAdminSecurityEmail(
+        [FromBody] AdminSecurityTestEmailRequestDto? request,
+        CancellationToken cancellationToken)
+    {
+        var result = await _emailSenderService.SendTestEmailAsync(request, cancellationToken);
         if (!result.Success) return BadRequest(result);
         return Ok(result);
     }

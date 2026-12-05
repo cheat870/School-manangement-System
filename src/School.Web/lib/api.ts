@@ -32,7 +32,8 @@ import {
   User,
   UserRole,
   TelegramSettings,
-  TelegramDetectResult
+  TelegramDetectResult,
+  AdminSecuritySettings
 } from './types';
 import {
   getCachedApiResponse,
@@ -54,7 +55,7 @@ export interface ApiResult<T> {
   message?: string;
   fromCache?: boolean;
   offlineQueued?: boolean;
-  error?: { code?: string; message?: string };
+  error?: { code?: string; message?: string; alertToken?: string };
 }
 
 const ROLE_LIST: UserRole[] = ['SuperAdmin', 'SchoolAdmin', 'Principal', 'Teacher', 'Accountant', 'Registrar', 'Student', 'Parent'];
@@ -536,21 +537,88 @@ export async function prefetchOfflineData(immediate = false): Promise<void> {
 
 export const api = {
   // --- Auth ---
-  async login(username: string, password: string): Promise<ApiResult<{ accessToken: string; refreshToken?: string; user: User }>> {
-    const res = await apiFetch<any>('/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ username, password })
-    }, true);
+  async login(
+    username: string,
+    password: string,
+    loginPortal?: 'Admin' | 'Teacher'
+  ): Promise<
+    ApiResult<{
+      accessToken: string;
+      refreshToken?: string;
+      user?: User;
+      requiresTwoFactor?: boolean;
+      challengeToken?: string;
+      maskedEmail?: string;
+    }>
+  > {
+    const res = await apiFetch<any>(
+      '/auth/login',
+      {
+        method: 'POST',
+        body: JSON.stringify({ username, password, loginPortal: loginPortal || null })
+      },
+      true
+    );
+    if (res.success && res.data) {
+      return {
+        success: true,
+        message: res.message,
+        data: {
+          ...res.data,
+          user: res.data.user ? normalizeUser(res.data.user) : undefined
+        }
+      };
+    }
+    return res;
+  },
+
+  async verifyAdminOtp(
+    challengeToken: string,
+    code: string
+  ): Promise<ApiResult<{ accessToken: string; refreshToken?: string; user?: User }>> {
+    const res = await apiFetch<any>(
+      '/auth/verify-admin-otp',
+      {
+        method: 'POST',
+        body: JSON.stringify({ challengeToken, code })
+      },
+      true
+    );
     if (res.success && res.data) {
       return {
         success: true,
         data: {
           ...res.data,
-          user: normalizeUser(res.data.user)
+          user: res.data.user ? normalizeUser(res.data.user) : undefined
         }
       };
     }
     return res;
+  },
+
+  async resendAdminOtp(
+    challengeToken: string
+  ): Promise<ApiResult<{ requiresTwoFactor?: boolean; challengeToken?: string; maskedEmail?: string }>> {
+    return apiFetch<any>(
+      '/auth/resend-admin-otp',
+      {
+        method: 'POST',
+        body: JSON.stringify({ challengeToken })
+      },
+      true
+    );
+  },
+
+  async reportAdminSecurityCapture(formData: FormData): Promise<void> {
+    if (typeof window === 'undefined' || !navigator.onLine) return;
+    try {
+      await fetch(`${API_BASE}/auth/admin-security-capture`, {
+        method: 'POST',
+        body: formData
+      });
+    } catch {
+      // Ignore network/capture failures cleanly
+    }
   },
 
   async getMe(): Promise<ApiResult<User>> {
@@ -1327,6 +1395,40 @@ export const api = {
       body: JSON.stringify({
         botToken: botToken || null,
         chatId: chatId || null
+      })
+    });
+  },
+
+  // --- Admin 2FA (Gmail 9-digit OTP) Settings ---
+  async getAdminSecuritySettings(): Promise<ApiResult<AdminSecuritySettings>> {
+    return apiFetch<AdminSecuritySettings>('/settings/admin-security');
+  },
+
+  async updateAdminSecuritySettings(data: {
+    adminTwoFactorEnabled: boolean;
+    adminNotificationEmail?: string;
+    emailWebhookUrl?: string;
+    clearEmailWebhook?: boolean;
+    emailWebhookSecret?: string;
+    clearEmailWebhookSecret?: boolean;
+  }): Promise<ApiResult<AdminSecuritySettings>> {
+    return apiFetch<AdminSecuritySettings>('/settings/admin-security', {
+      method: 'PUT',
+      body: JSON.stringify(data)
+    });
+  },
+
+  async testAdminSecurityEmail(data: {
+    adminNotificationEmail?: string;
+    emailWebhookUrl?: string;
+    emailWebhookSecret?: string;
+  }): Promise<ApiResult<boolean>> {
+    return apiFetch<boolean>('/settings/admin-security/test-email', {
+      method: 'POST',
+      body: JSON.stringify({
+        adminNotificationEmail: data.adminNotificationEmail || null,
+        emailWebhookUrl: data.emailWebhookUrl || null,
+        emailWebhookSecret: data.emailWebhookSecret || null
       })
     });
   },

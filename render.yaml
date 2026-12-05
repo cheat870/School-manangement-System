@@ -42,4 +42,12 @@ services:
         sync: false
       - key: Telegram__ChatId
         sync: false
+      - key: Email__AdminTwoFactorEnabled
+        value: "false"
+      - key: Email__AdminEmail
+        sync: false
+      - key: Email__WebhookUrl
+        sync: false
+      - key: Email__WebhookSecret
+        sync: false
     healthCheckPath: /api/v1/health

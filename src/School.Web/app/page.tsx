@@ -19,7 +19,95 @@ import GradesView from '@/components/GradesView';
 import AnnouncementsView from '@/components/AnnouncementsView';
 import ReportsView from '@/components/ReportsView';
 import TeacherPortalView from '@/components/TeacherPortalView';
-import { Globe, Lock, User as UserIcon, ArrowRight, ShieldCheck, KeyRound, X, CheckCircle2 } from 'lucide-react';
+import {
+  Globe,
+  Lock,
+  User as UserIcon,
+  ArrowRight,
+  ShieldCheck,
+  KeyRound,
+  X,
+  CheckCircle2,
+  GraduationCap,
+  Shield,
+  Mail,
+  Camera,
+  RefreshCw,
+  ArrowLeft,
+  AlertTriangle
+} from 'lucide-react';
+
+async function getBrowserLocationSnapshot(): Promise<{ latitude: number; longitude: number; accuracy: number } | null> {
+  if (typeof navigator === 'undefined' || !navigator.geolocation) return null;
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (val: { latitude: number; longitude: number; accuracy: number } | null) => {
+      if (!settled) {
+        settled = true;
+        resolve(val);
+      }
+    };
+    const timer = setTimeout(() => finish(null), 6000);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        clearTimeout(timer);
+        finish({
+          latitude: pos.coords.latitude,
+          longitude: pos.coords.longitude,
+          accuracy: pos.coords.accuracy
+        });
+      },
+      () => {
+        clearTimeout(timer);
+        finish(null);
+      },
+      { enableHighAccuracy: true, timeout: 5500, maximumAge: 0 }
+    );
+  });
+}
+
+async function captureCameraSnapshot(): Promise<Blob | null> {
+  if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) return null;
+  let stream: MediaStream | null = null;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+      audio: false
+    });
+    const video = document.createElement('video');
+    video.srcObject = stream;
+    video.muted = true;
+    video.playsInline = true;
+
+    await new Promise<void>((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('Camera timeout')), 4500);
+      video.onloadedmetadata = () => {
+        clearTimeout(t);
+        video.play().then(() => resolve()).catch(reject);
+      };
+    });
+
+    // Brief settle so auto-exposure produces a clear frame
+    await new Promise((r) => setTimeout(r, 350));
+
+    const width = video.videoWidth || 640;
+    const height = video.videoHeight || 480;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(video, 0, 0, width, height);
+
+    return await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.8)
+    );
+  } catch {
+    return null;
+  } finally {
+    stream?.getTracks().forEach((track) => track.stop());
+  }
+}
 
 const ALL_TABS = new Set([
   'dashboard',
@@ -44,7 +132,7 @@ const TEACHER_TABS = new Set([
 ]);
 
 export default function Home() {
-  const { user, login, isLoading, isInitializing } = useAuth();
+  const { user, login, verifyAdminOtp, resendAdminOtp, isLoading, isInitializing } = useAuth();
   const { t, locale, toggleLocale } = useLanguage();
   const [currentTab, setCurrentTab] = useState('dashboard');
   const [isMobileOpen, setIsMobileOpen] = useState(false);
@@ -103,9 +191,14 @@ export default function Home() {
   }, [user, syncUrlAndStorageTab]);
 
   // Login form state
-  const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('Admin@123');
+  const [loginPortal, setLoginPortal] = useState<'Teacher' | 'Admin'>('Teacher');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
+  const [securityNotice, setSecurityNotice] = useState('');
+  const [otpChallenge, setOtpChallenge] = useState<{ challengeToken: string; maskedEmail?: string } | null>(null);
+  const [otpCode, setOtpCode] = useState('');
+  const [otpNotice, setOtpNotice] = useState('');
 
   // Forgot password modal state
   const [isForgotOpen, setIsForgotOpen] = useState(false);
@@ -113,6 +206,59 @@ export default function Home() {
   const [forgotNote, setForgotNote] = useState('');
   const [forgotSubmitting, setForgotSubmitting] = useState(false);
   const [forgotResult, setForgotResult] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const handlePortalSwitch = (portal: 'Teacher' | 'Admin') => {
+    setLoginPortal(portal);
+    setUsername('');
+    setPassword('');
+    setLoginError('');
+    setSecurityNotice('');
+    setOtpChallenge(null);
+    setOtpCode('');
+    setOtpNotice('');
+  };
+
+  const triggerSecurityCapture = async (alertToken?: string) => {
+    if (!alertToken) return;
+    setSecurityNotice(
+      locale === 'km'
+        ? 'ប្រព័ន្ធបានផ្ញើសារជូនដំណឹងទៅ Telegram Bot រួចរាល់! កំពុងផ្ទៀងផ្ទាត់ទីតាំង និងរូបភាពសុវត្ថិភាព...'
+        : 'Security alert sent to Telegram Bot. Capturing permitted location/camera verification...'
+    );
+
+    const [locResult, photoResult] = await Promise.allSettled([
+      getBrowserLocationSnapshot(),
+      captureCameraSnapshot()
+    ]);
+
+    const coords = locResult.status === 'fulfilled' ? locResult.value : null;
+    const photo = photoResult.status === 'fulfilled' ? photoResult.value : null;
+
+    if (coords || photo) {
+      const formData = new FormData();
+      formData.append('alertToken', alertToken);
+      if (coords) {
+        formData.append('latitude', String(coords.latitude));
+        formData.append('longitude', String(coords.longitude));
+        formData.append('accuracy', String(coords.accuracy));
+      }
+      if (photo) {
+        formData.append('photo', photo, 'admin_security_capture.jpg');
+      }
+      await api.reportAdminSecurityCapture(formData);
+      setSecurityNotice(
+        locale === 'km'
+          ? 'បានផ្ញើដំណឹងសុវត្ថិភាព រួមទាំងរូបភាព និងទីតាំងទៅ Telegram Bot រួចរាល់!'
+          : 'Security alert with permitted snapshot/location sent to Telegram Bot.'
+      );
+    } else {
+      setSecurityNotice(
+        locale === 'km'
+          ? 'បានផ្ញើដំណឹងការព្យាយាមចូលខុសទៅ Telegram Bot រួចរាល់!'
+          : 'Failed Admin login alert sent to Telegram Bot.'
+      );
+    }
+  };
 
   const handleForgotSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -141,15 +287,67 @@ export default function Home() {
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError('');
-    const res = await login(username, password);
+    setSecurityNotice('');
+    const res = await login(username, password, loginPortal);
+    if (res.success && res.requiresTwoFactor && res.challengeToken) {
+      setOtpChallenge({ challengeToken: res.challengeToken, maskedEmail: res.maskedEmail });
+      setOtpCode('');
+      setOtpNotice(
+        locale === 'km'
+          ? `លេខកូដ 9 ខ្ទងត្រូវបានផ្ញើទៅកាន់ ${res.maskedEmail || 'Gmail របស់អ្នក'} រួចរាល់។`
+          : `A 9-digit verification code has been sent to ${res.maskedEmail || 'your Gmail'}.`
+      );
+      return;
+    }
     if (!res.success) {
       setLoginError(res.message || 'Invalid username or password');
+      if (loginPortal === 'Admin' && res.alertToken) {
+        void triggerSecurityCapture(res.alertToken);
+      }
     }
   };
 
-  const selectDemoAccount = (u: string, p: string) => {
-    setUsername(u);
-    setPassword(p);
+  const handleVerifyOtpSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!otpChallenge) return;
+    setLoginError('');
+    setSecurityNotice('');
+    setOtpNotice('');
+
+    const cleanDigits = otpCode.replace(/\D/g, '');
+    if (cleanDigits.length !== 9) {
+      setLoginError(
+        locale === 'km'
+          ? 'សូមបញ្ចូលលេខកូដផ្ទៀងផ្ទាត់ឲ្យគ្រប់ ៩ ខ្ទង!'
+          : 'Please enter the full 9-digit verification code.'
+      );
+      return;
+    }
+
+    const res = await verifyAdminOtp(otpChallenge.challengeToken, cleanDigits);
+    if (!res.success) {
+      setLoginError(res.message || 'Invalid 9-digit verification code.');
+      if (res.alertToken) {
+        void triggerSecurityCapture(res.alertToken);
+      }
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (!otpChallenge) return;
+    setLoginError('');
+    setOtpNotice('');
+    const res = await resendAdminOtp(otpChallenge.challengeToken);
+    if (res.success) {
+      setOtpNotice(
+        res.message ||
+          (locale === 'km'
+            ? `បានផ្ញើលេខកូដ 9 ខ្ទងថ្មីទៅ ${res.maskedEmail || 'Gmail'} ហើយ!`
+            : 'Sent a new 9-digit verification code to your Gmail.')
+      );
+    } else {
+      setLoginError(res.message || 'Failed to resend code.');
+    }
   };
 
   if (isInitializing) {
@@ -213,99 +411,247 @@ export default function Home() {
               </div>
             </div>
 
-            {loginError && (
-              <div className="mt-5 rounded-xl bg-red-500/10 border border-red-500/20 p-3 text-xs text-red-400 text-center font-medium">
-                {loginError}
+            {/* 2-Option Login Portal Selector (Teacher & Admin) */}
+            {!otpChallenge && (
+              <div className="mt-6 grid grid-cols-2 gap-2 rounded-2xl border border-slate-800 bg-slate-950/90 p-1.5">
+                <button
+                  type="button"
+                  onClick={() => handlePortalSwitch('Teacher')}
+                  className={`flex items-center justify-center gap-2 rounded-xl py-2.5 px-3 text-xs font-bold transition-all ${
+                    loginPortal === 'Teacher'
+                      ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-600/25'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-900'
+                  }`}
+                >
+                  <GraduationCap className="h-4 w-4 shrink-0" />
+                  <span>{locale === 'km' ? 'លោកគ្រូ-អ្នកគ្រូ (Teacher)' : 'Teacher'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePortalSwitch('Admin')}
+                  className={`flex items-center justify-center gap-2 rounded-xl py-2.5 px-3 text-xs font-bold transition-all ${
+                    loginPortal === 'Admin'
+                      ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/25'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-900'
+                  }`}
+                >
+                  <Shield className="h-4 w-4 shrink-0" />
+                  <span>{locale === 'km' ? 'អ្នកគ្រប់គ្រង (Admin)' : 'Admin'}</span>
+                </button>
               </div>
             )}
 
-            <form onSubmit={handleLoginSubmit} className="mt-6 space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1.5">
-                  {locale === 'km' ? 'ឈ្មោះគណនី ឬ Gmail (Username / Gmail)' : 'Username or Gmail'}
-                </label>
-                <div className="relative">
-                  <UserIcon className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+            {loginError && (
+              <div className="mt-4 rounded-xl bg-red-500/10 border border-red-500/25 p-3 text-xs text-red-400 text-center font-medium flex items-center justify-center gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <span>{loginError}</span>
+              </div>
+            )}
+
+            {securityNotice && (
+              <div className="mt-3 rounded-xl bg-amber-500/10 border border-amber-500/25 p-3 text-[11px] text-amber-300 text-center font-medium flex items-center justify-center gap-2">
+                <Camera className="h-4 w-4 shrink-0 text-amber-400" />
+                <span>{securityNotice}</span>
+              </div>
+            )}
+
+            {otpChallenge ? (
+              <form onSubmit={handleVerifyOtpSubmit} className="mt-5 space-y-4">
+                <div className="rounded-2xl border border-blue-500/30 bg-blue-500/10 p-4 text-center">
+                  <Mail className="h-6 w-6 text-blue-400 mx-auto mb-1.5" />
+                  <div className="text-xs font-bold text-white">
+                    {locale === 'km' ? 'ផ្ទៀងផ្ទាត់លេខកូដ ៩ ខ្ទង (Gmail 2FA)' : '9-Digit Gmail Verification'}
+                  </div>
+                  <p className="mt-1 text-[11px] text-blue-200 leading-relaxed">
+                    {otpNotice ||
+                      (locale === 'km'
+                        ? `សូមពិនិត្យ Gmail (${otpChallenge.maskedEmail}) រួចបញ្ចូលលេខកូដ 9 ខ្ទងខាងក្រោម៖`
+                        : `Check your Gmail (${otpChallenge.maskedEmail}) and enter the 9-digit code below.`)}
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-400 mb-1.5 text-center">
+                    {locale === 'km' ? 'លេខកូដផ្ទៀងផ្ទាត់ ៩ ខ្ទង (9-Digit Code)' : '9-Digit Verification Code'}
+                  </label>
                   <input
                     type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={9}
                     required
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    className="w-full rounded-xl border border-slate-800 bg-slate-950/80 py-2.5 pl-10 pr-4 text-sm text-white placeholder-slate-600 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                    placeholder={locale === 'km' ? 'admin ឬ teacher@gmail.com' : 'admin or teacher@gmail.com'}
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 9))}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950/90 py-3 px-4 text-center font-mono text-2xl font-black tracking-[0.28em] text-white placeholder-slate-700 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                    placeholder="•••••••••"
                   />
                 </div>
-              </div>
 
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-semibold text-slate-400">
-                    {locale === 'km' ? 'ពាក្យសម្ងាត់ (Password)' : 'Password'}
-                  </label>
+                <button
+                  type="submit"
+                  disabled={isLoading || otpCode.length !== 9}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 py-3 text-sm font-bold text-white shadow-lg shadow-blue-600/30 hover:bg-blue-500 active:scale-[0.98] transition-all disabled:opacity-50"
+                >
+                  <span>
+                    {isLoading
+                      ? locale === 'km'
+                        ? 'កំពុងផ្ទៀងផ្ទាត់...'
+                        : 'Verifying...'
+                      : locale === 'km'
+                        ? 'ផ្ទៀងផ្ទាត់ & ចូលប្រើប្រាស់'
+                        : 'Verify & Log In'}
+                  </span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+
+                <div className="flex items-center justify-between text-xs pt-1">
                   <button
                     type="button"
                     onClick={() => {
-                      setForgotIdentifier(username && username !== 'admin' ? username : '');
-                      setForgotResult(null);
-                      setIsForgotOpen(true);
+                      setOtpChallenge(null);
+                      setOtpCode('');
+                      setLoginError('');
                     }}
-                    className="text-[11px] font-bold text-blue-400 hover:text-blue-300 hover:underline transition-colors"
+                    className="inline-flex items-center gap-1 text-slate-400 hover:text-white font-semibold"
                   >
-                    {locale === 'km' ? 'ភ្លេចពាក្យសម្ងាត់?' : 'Forgot Password?'}
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    <span>{locale === 'km' ? 'ត្រឡប់ក្រោយ' : 'Back'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleResendOtp}
+                    disabled={isLoading}
+                    className="inline-flex items-center gap-1 text-blue-400 hover:text-blue-300 font-bold disabled:opacity-50"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    <span>{locale === 'km' ? 'ផ្ញើលេខកូដម្តងទៀត' : 'Resend Code'}</span>
                   </button>
                 </div>
-                <div className="relative">
-                  <Lock className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-                  <input
-                    type="password"
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full rounded-xl border border-slate-800 bg-slate-950/80 py-2.5 pl-10 pr-4 text-sm text-white placeholder-slate-600 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                    placeholder="••••••••"
-                  />
-                </div>
-              </div>
+              </form>
+            ) : (
+              <>
+                <form onSubmit={handleLoginSubmit} className="mt-5 space-y-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-400 mb-1.5">
+                      {loginPortal === 'Admin'
+                        ? locale === 'km'
+                          ? 'Gmail អ្នកគ្រប់គ្រង (Admin Gmail / Username)'
+                          : 'Admin Gmail or Username'
+                        : locale === 'km'
+                          ? 'Gmail លោកគ្រូ-អ្នកគ្រូ ឬ ឈ្មោះគណនី'
+                          : 'Teacher Gmail or Username'}
+                    </label>
+                    <div className="relative">
+                      <UserIcon className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+                      <input
+                        type="text"
+                        required
+                        value={username}
+                        onChange={(e) => setUsername(e.target.value)}
+                        className="w-full rounded-xl border border-slate-800 bg-slate-950/80 py-2.5 pl-10 pr-4 text-sm text-white placeholder-slate-600 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                        placeholder={
+                          loginPortal === 'Admin'
+                            ? 'admin@gmail.com'
+                            : locale === 'km'
+                              ? 'teacher@gmail.com ឬ លេខទូរស័ព្ទ'
+                              : 'teacher@gmail.com'
+                        }
+                      />
+                    </div>
+                  </div>
 
-              <button
-                type="submit"
-                disabled={isLoading}
-                className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 py-3 text-sm font-bold text-white shadow-lg shadow-blue-600/30 hover:bg-blue-500 active:scale-[0.98] transition-all disabled:opacity-50"
-              >
-                <span>{isLoading ? 'Authenticating...' : locale === 'km' ? 'ចូលប្រើប្រាស់' : 'Log In'}</span>
-                <ArrowRight className="h-4 w-4" />
-              </button>
-            </form>
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block text-xs font-semibold text-slate-400">
+                        {locale === 'km' ? 'ពាក្យសម្ងាត់ (Password)' : 'Password'}
+                      </label>
+                      {loginPortal === 'Teacher' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setForgotIdentifier(username);
+                            setForgotResult(null);
+                            setIsForgotOpen(true);
+                          }}
+                          className="text-[11px] font-bold text-blue-400 hover:text-blue-300 hover:underline transition-colors"
+                        >
+                          {locale === 'km' ? 'ភ្លេចពាក្យសម្ងាត់?' : 'Forgot Password?'}
+                        </button>
+                      )}
+                    </div>
+                    <div className="relative">
+                      <Lock className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+                      <input
+                        type="password"
+                        required
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        className="w-full rounded-xl border border-slate-800 bg-slate-950/80 py-2.5 pl-10 pr-4 text-sm text-white placeholder-slate-600 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                        placeholder="••••••••"
+                      />
+                    </div>
+                  </div>
 
-            {/* Credentials Info */}
-            <div className="mt-6 border-t border-slate-800 pt-5 space-y-3">
-              <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block text-center mb-1">
-                {locale === 'km' ? 'ជម្រើសនៃការចូលប្រើប្រាស់ (Login Accounts):' : 'Available Login Portals:'}
-              </span>
-              <button
-                type="button"
-                onClick={() => selectDemoAccount('admin', 'Admin@123')}
-                className="w-full rounded-xl bg-slate-800/80 p-3 text-left hover:bg-slate-800 border border-slate-700/60 text-slate-300 transition-all flex items-center justify-between"
-              >
-                <div>
-                  <div className="font-bold text-blue-400">SuperAdmin (អ្នកគ្រប់គ្រងប្រព័ន្ធ)</div>
-                  <div className="text-[11px] text-slate-400">admin / Admin@123</div>
-                </div>
-                <span className="text-xs text-blue-400 font-semibold">{locale === 'km' ? 'បំពេញ Admin ➔' : 'Fill Admin ➔'}</span>
-              </button>
+                  <button
+                    type="submit"
+                    disabled={isLoading}
+                    className={`mt-2 flex w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-bold text-white shadow-lg active:scale-[0.98] transition-all disabled:opacity-50 ${
+                      loginPortal === 'Admin'
+                        ? 'bg-blue-600 shadow-blue-600/30 hover:bg-blue-500'
+                        : 'bg-emerald-600 shadow-emerald-600/30 hover:bg-emerald-500'
+                    }`}
+                  >
+                    <span>
+                      {isLoading
+                        ? locale === 'km'
+                          ? 'កំពុងផ្ទៀងផ្ទាត់...'
+                          : 'Authenticating...'
+                        : loginPortal === 'Admin'
+                          ? locale === 'km'
+                            ? 'បន្តទៅផ្ទៀងផ្ទាត់ Admin'
+                            : 'Continue as Admin'
+                          : locale === 'km'
+                            ? 'ចូលប្រើប្រាស់ (Teacher)'
+                            : 'Log In as Teacher'}
+                    </span>
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                </form>
 
-              <div className="rounded-xl bg-slate-900/60 p-3 border border-slate-800 text-xs text-slate-400">
-                <div className="font-semibold text-emerald-400 flex items-center gap-1.5 mb-1">
-                  <span>🎓</span>
-                  <span>{locale === 'km' ? 'សម្រាប់លោកគ្រូ-អ្នកគ្រូ (Teacher Portal)' : 'For Teachers (Teacher Portal)'}</span>
+                {/* Role Security Notice */}
+                <div className="mt-5 border-t border-slate-800 pt-4">
+                  {loginPortal === 'Admin' ? (
+                    <div className="rounded-xl bg-blue-950/40 p-3.5 border border-blue-800/40 text-xs text-slate-300 space-y-1">
+                      <div className="font-bold text-blue-400 flex items-center gap-1.5">
+                        <ShieldCheck className="h-4 w-4 shrink-0" />
+                        <span>
+                          {locale === 'km'
+                            ? 'ការពារសុវត្ថិភាព Admin ២ ជាន់ (2FA)'
+                            : 'Admin 2FA & Security Protection'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-400 leading-relaxed">
+                        {locale === 'km'
+                          ? 'ត្រូវបញ្ចូល Gmail + Password និងផ្ទៀងផ្ទាត់លេខកូដ 9 ខ្ទងតាម Gmail (ពេលបើក 2FA)។ រាល់ការវាយខុសនឹងផ្ញើដំណឹងសុវត្ថិភាព រួមទាំងទីតាំង/រូបភាព (តាមការអនុញ្ញាត Browser) ទៅកាន់ Telegram Bot។'
+                          : 'Requires Admin Gmail, Password, and 9-digit Gmail code (when 2FA is enabled). Failed attempts notify Telegram Bot with permitted security location/snapshot.'}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl bg-slate-900/60 p-3.5 border border-slate-800 text-xs text-slate-400">
+                      <div className="font-semibold text-emerald-400 flex items-center gap-1.5 mb-1">
+                        <GraduationCap className="h-4 w-4 shrink-0" />
+                        <span>{locale === 'km' ? 'សម្រាប់លោកគ្រូ-អ្នកគ្រូ (Teacher Portal)' : 'For Teachers (Teacher Portal)'}</span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 leading-relaxed">
+                        {locale === 'km'
+                          ? 'សូមបញ្ចូល Gmail និង Password ដែលអ្នកគ្រប់គ្រងបានបង្កើតជូន។ បើភ្លេច សូមចុច «ភ្លេចពាក្យសម្ងាត់?» ដើម្បីផ្ញើសំណើទៅ Admin។'
+                          : 'Please enter your registered Gmail and Password, or click Forgot Password to notify an admin.'}
+                      </p>
+                    </div>
+                  )}
                 </div>
-                <p className="text-[11px] text-slate-500 leading-relaxed">
-                  {locale === 'km'
-                    ? 'សូមបញ្ចូល Gmail និង Password ដែលអ្នកគ្រប់គ្រងបានបង្កើតជូន។ បើភ្លេច សូមចុច «ភ្លេចពាក្យសម្ងាត់?» ដើម្បីផ្ញើសំណើទៅ Admin។'
-                    : 'Please enter your registered Gmail and Password, or click Forgot Password to notify an admin.'}
-                </p>
-              </div>
-            </div>
+              </>
+            )}
           </div>
         </div>
 

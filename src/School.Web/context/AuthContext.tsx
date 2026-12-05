@@ -5,12 +5,23 @@ import { User, UserRole } from '@/lib/types';
 import { api, prefetchOfflineData } from '@/lib/api';
 import { clearPersistedTabState } from '@/lib/usePersistedTab';
 
+interface LoginFlowResult {
+  success: boolean;
+  message?: string;
+  requiresTwoFactor?: boolean;
+  challengeToken?: string;
+  maskedEmail?: string;
+  alertToken?: string;
+}
+
 interface AuthContextType {
   user: User | null;
   token: string | null;
   isLoading: boolean;
   isInitializing: boolean;
-  login: (username: string, password: string) => Promise<{ success: boolean; message?: string }>;
+  login: (username: string, password: string, loginPortal?: 'Admin' | 'Teacher') => Promise<LoginFlowResult>;
+  verifyAdminOtp: (challengeToken: string, code: string) => Promise<LoginFlowResult>;
+  resendAdminOtp: (challengeToken: string) => Promise<LoginFlowResult>;
   logout: () => void;
   switchRole: (role: UserRole) => void;
   hasRole: (...roles: UserRole[]) => boolean;
@@ -125,30 +136,91 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const login = async (username: string, password: string) => {
+  const completeSignIn = (accessToken: string, refreshToken: string | undefined, loggedInUser: User) => {
+    localStorage.removeItem('sms_logged_out');
+    localStorage.setItem(EXPLICIT_LOGIN_KEY, '1');
+    localStorage.setItem('sms_token', accessToken);
+    if (refreshToken) {
+      localStorage.setItem('sms_refresh_token', refreshToken);
+    }
+    localStorage.setItem('sms_user', JSON.stringify(loggedInUser));
+    setUser(loggedInUser);
+    setToken(accessToken);
+    prefetchOfflineData().catch(() => {});
+  };
+
+  const login = async (username: string, password: string, loginPortal?: 'Admin' | 'Teacher'): Promise<LoginFlowResult> => {
     setIsLoading(true);
     try {
-      const res = await api.login(username, password);
+      const res = await api.login(username, password, loginPortal);
       if (res.success && res.data) {
-        localStorage.removeItem('sms_logged_out');
-        localStorage.setItem(EXPLICIT_LOGIN_KEY, '1');
-        localStorage.setItem('sms_token', res.data.accessToken);
-        if (res.data.refreshToken) {
-          localStorage.setItem('sms_refresh_token', res.data.refreshToken);
+        if (res.data.requiresTwoFactor && res.data.challengeToken) {
+          setIsLoading(false);
+          return {
+            success: true,
+            requiresTwoFactor: true,
+            challengeToken: res.data.challengeToken,
+            maskedEmail: res.data.maskedEmail,
+            message: res.message
+          };
         }
-        localStorage.setItem('sms_user', JSON.stringify(res.data.user));
-        setUser(res.data.user);
-        setToken(res.data.accessToken);
-        prefetchOfflineData().catch(() => {});
-        setIsLoading(false);
-        return { success: true };
-      } else {
-        setIsLoading(false);
-        return { success: false, message: res.error?.message || 'Invalid username or password' };
+        if (res.data.user && res.data.accessToken) {
+          completeSignIn(res.data.accessToken, res.data.refreshToken, res.data.user);
+          setIsLoading(false);
+          return { success: true };
+        }
       }
+      setIsLoading(false);
+      return {
+        success: false,
+        message: res.error?.message || 'Invalid username or password',
+        alertToken: res.error?.alertToken
+      };
     } catch {
       setIsLoading(false);
-      return { success: false, message: 'Cannot connect to backend database API (http://localhost:5000).' };
+      return { success: false, message: 'Cannot connect to backend database API.' };
+    }
+  };
+
+  const verifyAdminOtp = async (challengeToken: string, code: string): Promise<LoginFlowResult> => {
+    setIsLoading(true);
+    try {
+      const res = await api.verifyAdminOtp(challengeToken, code);
+      if (res.success && res.data?.user && res.data.accessToken) {
+        completeSignIn(res.data.accessToken, res.data.refreshToken, res.data.user);
+        setIsLoading(false);
+        return { success: true };
+      }
+      setIsLoading(false);
+      return {
+        success: false,
+        message: res.error?.message || 'Invalid 9-digit verification code.',
+        alertToken: res.error?.alertToken
+      };
+    } catch {
+      setIsLoading(false);
+      return { success: false, message: 'Cannot connect to backend verification service.' };
+    }
+  };
+
+  const resendAdminOtp = async (challengeToken: string): Promise<LoginFlowResult> => {
+    setIsLoading(true);
+    try {
+      const res = await api.resendAdminOtp(challengeToken);
+      setIsLoading(false);
+      if (res.success && res.data) {
+        return {
+          success: true,
+          requiresTwoFactor: true,
+          challengeToken: res.data.challengeToken || challengeToken,
+          maskedEmail: res.data.maskedEmail,
+          message: res.message
+        };
+      }
+      return { success: false, message: res.error?.message || 'Failed to resend code.' };
+    } catch {
+      setIsLoading(false);
+      return { success: false, message: 'Cannot connect to backend verification service.' };
     }
   };
 
@@ -180,7 +252,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, isLoading, isInitializing, login, logout, switchRole, hasRole }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        token,
+        isLoading,
+        isInitializing,
+        login,
+        verifyAdminOtp,
+        resendAdminOtp,
+        logout,
+        switchRole,
+        hasRole
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

@@ -173,3 +173,30 @@ public class TelegramTestRequestDto
     public string? BotToken { get; set; }
     public string? ChatId { get; set; }
 }
+
+public class AdminSecuritySettingsDto
+{
+    public bool AdminTwoFactorEnabled { get; set; }
+    public string? AdminNotificationEmail { get; set; }
+    public bool HasEmailWebhook { get; set; }
+    public string? MaskedEmailWebhookUrl { get; set; }
+    public bool HasEmailWebhookSecret { get; set; }
+    public bool UsingEnvironmentWebhook { get; set; }
+}
+
+public class UpdateAdminSecuritySettingsDto
+{
+    public bool AdminTwoFactorEnabled { get; set; }
+    public string? AdminNotificationEmail { get; set; }
+    public string? EmailWebhookUrl { get; set; }
+    public bool ClearEmailWebhook { get; set; }
+    public string? EmailWebhookSecret { get; set; }
+    public bool ClearEmailWebhookSecret { get; set; }
+}
+
+public class AdminSecurityTestEmailRequestDto
+{
+    public string? AdminNotificationEmail { get; set; }
+    public string? EmailWebhookUrl { get; set; }
+    public string? EmailWebhookSecret { get; set; }
+}

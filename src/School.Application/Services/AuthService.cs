@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 using School.Application.Common;
 using School.Application.Common.Interfaces;
@@ -14,22 +16,31 @@ public class AuthService
     private readonly ITokenService _tokenService;
     private readonly ICurrentUserService _currentUserService;
     private readonly IAuditService _auditService;
+    private readonly ITelegramNotificationService? _telegramService;
+    private readonly IEmailSenderService? _emailSenderService;
 
     public AuthService(
         IApplicationDbContext context,
         IPasswordHasher passwordHasher,
         ITokenService tokenService,
         ICurrentUserService currentUserService,
-        IAuditService auditService)
+        IAuditService auditService,
+        ITelegramNotificationService? telegramService = null,
+        IEmailSenderService? emailSenderService = null)
     {
         _context = context;
         _passwordHasher = passwordHasher;
         _tokenService = tokenService;
         _currentUserService = currentUserService;
         _auditService = auditService;
+        _telegramService = telegramService;
+        _emailSenderService = emailSenderService;
     }
 
-    public async Task<ApiResponse<LoginResponseDto>> LoginAsync(LoginRequestDto request, CancellationToken cancellationToken = default)
+    public async Task<ApiResponse<LoginResponseDto>> LoginAsync(
+        LoginRequestDto request,
+        CancellationToken cancellationToken = default,
+        string? userAgent = null)
     {
         var input = request.Username?.Trim();
         if (string.IsNullOrWhiteSpace(input) || string.IsNullOrWhiteSpace(request.Password))
@@ -37,16 +48,65 @@ public class AuthService
             return ApiResponse<LoginResponseDto>.Fail("INVALID_CREDENTIALS", "Username or email and password are required.");
         }
 
+        var portal = request.LoginPortal?.Trim();
+        var isAdminPortal = string.Equals(portal, "Admin", StringComparison.OrdinalIgnoreCase);
+        var isTeacherPortal = string.Equals(portal, "Teacher", StringComparison.OrdinalIgnoreCase);
         var inputLower = input.ToLowerInvariant();
-        var user = await _context.Users
-            .Include(u => u.RefreshTokens)
-            .Include(u => u.Teacher)
-            .FirstOrDefaultAsync(u => u.Username.ToLower() == inputLower 
-                                   || u.Email.ToLower() == inputLower
-                                   || (u.Phone != null && u.Phone == input), cancellationToken);
 
-        // If user not found, auto-link/create User if a Teacher exists with this email or phone
-        if (user == null)
+        User? user;
+        if (isAdminPortal)
+        {
+            user = await _context.Users
+                .Include(u => u.RefreshTokens)
+                .Include(u => u.Teacher)
+                .Where(u => u.Role != UserRoleType.Teacher)
+                .FirstOrDefaultAsync(
+                    u => u.Username.ToLower() == inputLower ||
+                         u.Email.ToLower() == inputLower ||
+                         (u.Phone != null && u.Phone == input),
+                    cancellationToken);
+
+            // Allow logging in with the configured AdminNotificationEmail on the Admin portal
+            if (user == null)
+            {
+                var settingAdminEmail = await _context.SchoolSettings.AsNoTracking()
+                    .Select(s => s.AdminNotificationEmail)
+                    .FirstOrDefaultAsync(cancellationToken);
+
+                if (!string.IsNullOrWhiteSpace(settingAdminEmail) &&
+                    string.Equals(settingAdminEmail.Trim(), inputLower, StringComparison.OrdinalIgnoreCase))
+                {
+                    user = await _context.Users
+                        .Include(u => u.RefreshTokens)
+                        .Include(u => u.Teacher)
+                        .FirstOrDefaultAsync(u => u.Role == UserRoleType.SuperAdmin && u.IsActive, cancellationToken);
+                }
+            }
+
+            if (user == null)
+            {
+                user = await _context.Users
+                    .Include(u => u.RefreshTokens)
+                    .Include(u => u.Teacher)
+                    .FirstOrDefaultAsync(
+                        u => u.Username.ToLower() == inputLower ||
+                             u.Email.ToLower() == inputLower ||
+                             (u.Phone != null && u.Phone == input),
+                        cancellationToken);
+            }
+        }
+        else
+        {
+            user = await _context.Users
+                .Include(u => u.RefreshTokens)
+                .Include(u => u.Teacher)
+                .FirstOrDefaultAsync(u => u.Username.ToLower() == inputLower
+                                       || u.Email.ToLower() == inputLower
+                                       || (u.Phone != null && u.Phone == input), cancellationToken);
+        }
+
+        // If user not found and not explicitly Admin portal, auto-link/create User if a Teacher exists with this email or phone
+        if (user == null && !isAdminPortal)
         {
             var teacher = await _context.Teachers
                 .FirstOrDefaultAsync(t => (t.Email != null && t.Email.ToLower() == inputLower)
@@ -76,7 +136,31 @@ public class AuthService
 
         if (user == null)
         {
+            if (isAdminPortal)
+            {
+                var alertToken = await TriggerAdminSecurityAlertAsync(
+                    "🚨 ការព្យាយាមចូល Admin ខុស (គណនីមិនត្រឹមត្រូវ)",
+                    input,
+                    "រកមិនឃើញគណនី Admin នេះក្នុងប្រព័ន្ធ",
+                    userAgent,
+                    cancellationToken);
+                return ApiResponse<LoginResponseDto>.Fail("INVALID_CREDENTIALS", "Gmail ឬពាក្យសម្ងាត់ Admin មិនត្រឹមត្រូវទេ!", alertToken: alertToken);
+            }
             return ApiResponse<LoginResponseDto>.Fail("INVALID_CREDENTIALS", "Invalid username or password.");
+        }
+
+        if (isTeacherPortal && user.Role != UserRoleType.Teacher)
+        {
+            return ApiResponse<LoginResponseDto>.Fail(
+                "PORTAL_MISMATCH",
+                "គណនីនេះជាអ្នកគ្រប់គ្រង (Admin) — សូមជ្រើសជម្រើស «Admin» ដើម្បីចូលប្រើប្រាស់។");
+        }
+
+        if (isAdminPortal && user.Role == UserRoleType.Teacher)
+        {
+            return ApiResponse<LoginResponseDto>.Fail(
+                "PORTAL_MISMATCH",
+                "គណនីនេះជាលោកគ្រូ-អ្នកគ្រូ — សូមជ្រើសជម្រើស «Teacher» ដើម្បីចូលប្រើប្រាស់។");
         }
 
         if (!user.IsActive)
@@ -86,7 +170,17 @@ public class AuthService
 
         if (user.LockoutEndUtc.HasValue && user.LockoutEndUtc.Value > DateTime.UtcNow)
         {
-            var remaining = (int)(user.LockoutEndUtc.Value - DateTime.UtcNow).TotalMinutes;
+            var remaining = (int)Math.Max(1, (user.LockoutEndUtc.Value - DateTime.UtcNow).TotalMinutes);
+            if (isAdminPortal || user.Role != UserRoleType.Teacher)
+            {
+                var alertToken = await TriggerAdminSecurityAlertAsync(
+                    "🔒 មានការព្យាយាមចូល Admin ខណៈពេលគណនីជាប់ Lock",
+                    input,
+                    $"គណនីកំពុងជាប់ Lock ({remaining} នាទីទៀត)",
+                    userAgent,
+                    cancellationToken);
+                return ApiResponse<LoginResponseDto>.Fail("ACCOUNT_LOCKED", $"គណនីត្រូវបានផ្អាកបណ្តោះអាសន្ន។ សូមព្យាយាមម្តងទៀតក្រោយ {remaining} នាទី។", alertToken: alertToken);
+            }
             return ApiResponse<LoginResponseDto>.Fail("ACCOUNT_LOCKED", $"Account is locked due to multiple failed login attempts. Please try again in {remaining} minute(s).");
         }
 
@@ -95,7 +189,7 @@ public class AuthService
         {
             // Allow teacher's phone number or default password as fallback
             var trimmedPass = request.Password.Trim();
-            if ((!string.IsNullOrWhiteSpace(user.Phone) && trimmedPass == user.Phone.Trim()) 
+            if ((!string.IsNullOrWhiteSpace(user.Phone) && trimmedPass == user.Phone.Trim())
                 || trimmedPass == "Teacher@123")
             {
                 passwordMatches = true;
@@ -112,6 +206,18 @@ public class AuthService
                 user.LockoutEndUtc = DateTime.UtcNow.AddMinutes(15);
             }
             await _context.SaveChangesAsync(cancellationToken);
+
+            if (isAdminPortal || user.Role != UserRoleType.Teacher)
+            {
+                var alertToken = await TriggerAdminSecurityAlertAsync(
+                    "🚨 ការព្យាយាមចូល Admin ខុស (ពាក្យសម្ងាត់មិនត្រឹមត្រូវ)",
+                    input,
+                    $"បញ្ចូលពាក្យសម្ងាត់ខុស (លើកទី {user.AccessFailedCount})",
+                    userAgent,
+                    cancellationToken);
+                return ApiResponse<LoginResponseDto>.Fail("INVALID_CREDENTIALS", "Gmail ឬពាក្យសម្ងាត់ Admin មិនត្រឹមត្រូវទេ!", alertToken: alertToken);
+            }
+
             return ApiResponse<LoginResponseDto>.Fail("INVALID_CREDENTIALS", "Invalid username or password.");
         }
 
@@ -120,9 +226,232 @@ public class AuthService
         user.LockoutEndUtc = null;
         user.LastLoginAtUtc = DateTime.UtcNow;
 
-        // Fetch permissions for user's role
-        var permissions = await GetPermissionsForRoleAsync(user.Role, cancellationToken);
+        var requiresTwoFactor = user.Role != UserRoleType.Teacher &&
+                                _emailSenderService != null &&
+                                await _emailSenderService.IsAdminTwoFactorEnabledAsync(cancellationToken);
 
+        if (requiresTwoFactor)
+        {
+            await _context.SaveChangesAsync(cancellationToken);
+            return await CreateAndSendAdminOtpChallengeAsync(user, cancellationToken);
+        }
+
+        return await IssueSessionTokensAsync(user, "Login", $"User {user.Username} logged in successfully.", cancellationToken);
+    }
+
+    public async Task<ApiResponse<LoginResponseDto>> VerifyAdminOtpAsync(
+        VerifyAdminOtpRequestDto request,
+        CancellationToken cancellationToken = default,
+        string? userAgent = null)
+    {
+        if (string.IsNullOrWhiteSpace(request.ChallengeToken) || string.IsNullOrWhiteSpace(request.Code))
+        {
+            return ApiResponse<LoginResponseDto>.Fail("INVALID_OTP", "សូមបញ្ចូលលេខកូដផ្ទៀងផ្ទាត់ 9 ខ្ទង។");
+        }
+
+        var cleanCode = new string(request.Code.Where(char.IsDigit).ToArray());
+        var challenge = await _context.AdminOtpChallenges
+            .FirstOrDefaultAsync(c => c.ChallengeToken == request.ChallengeToken, cancellationToken);
+
+        if (challenge == null || challenge.IsUsed || challenge.ExpiresAtUtc <= DateTime.UtcNow)
+        {
+            var alertToken = await TriggerAdminSecurityAlertAsync(
+                "🚨 លេខកូដ 9 ខ្ទង Admin ផុតកំណត់ ឬមិនត្រឹមត្រូវ",
+                challenge?.TargetEmail ?? "Admin",
+                "ព្យាយាមផ្ទៀងផ្ទាត់លេខកូដ 9 ខ្ទងដែលផុតកំណត់ ឬមិនត្រឹមត្រូវ",
+                userAgent,
+                cancellationToken);
+            return ApiResponse<LoginResponseDto>.Fail(
+                "OTP_EXPIRED",
+                "លេខកូដ 9 ខ្ទងបានផុតកំណត់ ឬមិនត្រឹមត្រូវ។ សូមត្រឡប់ក្រោយហើយ Login ម្តងទៀត។",
+                alertToken: alertToken);
+        }
+
+        if (cleanCode.Length != 9 || !string.Equals(ComputeOtpHash(cleanCode, challenge.ChallengeToken), challenge.CodeHash, StringComparison.Ordinal))
+        {
+            challenge.AttemptCount++;
+            if (challenge.AttemptCount >= 5)
+            {
+                challenge.IsUsed = true;
+            }
+            await _context.SaveChangesAsync(cancellationToken);
+
+            var alertToken = await TriggerAdminSecurityAlertAsync(
+                "🚨 វាយលេខកូដផ្ទៀងផ្ទាត់ 9 ខ្ទង (Gmail OTP) ខុស!",
+                challenge.TargetEmail,
+                $"បញ្ចូលលេខកូដ 9 ខ្ទងមិនត្រឹមត្រូវ (លើកទី {challenge.AttemptCount}/5)",
+                userAgent,
+                cancellationToken);
+
+            return ApiResponse<LoginResponseDto>.Fail(
+                "INVALID_OTP",
+                challenge.IsUsed
+                    ? "វាយលេខកូដ 9 ខ្ទងខុសច្រើនដងពេក។ សូម Login ម្តងទៀត។"
+                    : $"លេខកូដ 9 ខ្ទងមិនត្រឹមត្រូវទេ (លើកទី {challenge.AttemptCount}/5)!",
+                alertToken: alertToken);
+        }
+
+        challenge.IsUsed = true;
+        var user = await _context.Users.FirstOrDefaultAsync(u => u.Id == challenge.UserId && u.IsActive, cancellationToken);
+        if (user == null)
+        {
+            await _context.SaveChangesAsync(cancellationToken);
+            return ApiResponse<LoginResponseDto>.Fail("UNAUTHORIZED", "Account not found or inactive.");
+        }
+
+        user.LastLoginAtUtc = DateTime.UtcNow;
+        await _context.SaveChangesAsync(cancellationToken);
+
+        return await IssueSessionTokensAsync(user, "Login", $"Admin {user.Username} verified 9-digit Gmail OTP and logged in.", cancellationToken);
+    }
+
+    public async Task<ApiResponse<LoginResponseDto>> ResendAdminOtpAsync(
+        ResendAdminOtpRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(request.ChallengeToken))
+        {
+            return ApiResponse<LoginResponseDto>.Fail("INVALID_CHALLENGE", "Challenge token is required.");
+        }
+
+        var challenge = await _context.AdminOtpChallenges
+            .FirstOrDefaultAsync(c => c.ChallengeToken == request.ChallengeToken && !c.IsUsed, cancellationToken);
+
+        if (challenge == null || challenge.ExpiresAtUtc <= DateTime.UtcNow)
+        {
+            return ApiResponse<LoginResponseDto>.Fail("OTP_EXPIRED", "វគ្គផ្ទៀងផ្ទាត់បានផុតកំណត់។ សូម Login ម្តងទៀត។");
+        }
+
+        var secondsSinceLast = (DateTime.UtcNow - challenge.LastSentAtUtc).TotalSeconds;
+        if (secondsSinceLast < 20)
+        {
+            var wait = (int)Math.Ceiling(20 - secondsSinceLast);
+            return ApiResponse<LoginResponseDto>.Fail("OTP_COOLDOWN", $"សូមរង់ចាំ {wait} វិនាទី មុនពេលផ្ញើលេខកូដម្តងទៀត។");
+        }
+
+        if (_emailSenderService == null)
+        {
+            return ApiResponse<LoginResponseDto>.Fail("EMAIL_NOT_CONFIGURED", "Email service is not available.");
+        }
+
+        var code9 = RandomNumberGenerator.GetInt32(100_000_000, 1_000_000_000).ToString();
+        challenge.CodeHash = ComputeOtpHash(code9, challenge.ChallengeToken);
+        challenge.LastSentAtUtc = DateTime.UtcNow;
+        challenge.ExpiresAtUtc = DateTime.UtcNow.AddMinutes(10);
+        challenge.AttemptCount = 0;
+
+        var schoolName = await ResolveSchoolNameAsync(cancellationToken);
+        var (sent, err) = await _emailSenderService.SendAdminOtpEmailAsync(challenge.TargetEmail, code9, schoolName, cancellationToken);
+        if (!sent)
+        {
+            return ApiResponse<LoginResponseDto>.Fail("EMAIL_SEND_FAILED", err ?? "មិនអាចផ្ញើលេខកូដ 9 ខ្ទងទៅ Gmail បានទេ។");
+        }
+
+        await _context.SaveChangesAsync(cancellationToken);
+        return ApiResponse<LoginResponseDto>.Ok(new LoginResponseDto
+        {
+            RequiresTwoFactor = true,
+            ChallengeToken = challenge.ChallengeToken,
+            MaskedEmail = MaskEmail(challenge.TargetEmail)
+        }, "បានផ្ញើលេខកូដ 9 ខ្ទងថ្មីទៅ Gmail របស់អ្នកហើយ!");
+    }
+
+    public async Task<ApiResponse<bool>> ReportAdminSecurityCaptureAsync(
+        string alertToken,
+        byte[]? photoBytes,
+        string? photoFileName,
+        double? latitude,
+        double? longitude,
+        double? accuracyMeters,
+        string? userAgent,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_tokenService.ValidateSecurityAlertToken(alertToken, out var attemptedId, out var reason))
+        {
+            return ApiResponse<bool>.Fail("INVALID_ALERT_TOKEN", "Invalid or expired security alert token.");
+        }
+
+        if (_telegramService == null)
+        {
+            return ApiResponse<bool>.Ok(false);
+        }
+
+        return await _telegramService.SendSecurityCaptureAsync(
+            photoBytes,
+            photoFileName,
+            latitude,
+            longitude,
+            accuracyMeters,
+            attemptedId,
+            reason,
+            _currentUserService.IpAddress,
+            userAgent,
+            cancellationToken);
+    }
+
+    private async Task<ApiResponse<LoginResponseDto>> CreateAndSendAdminOtpChallengeAsync(
+        User user,
+        CancellationToken cancellationToken)
+    {
+        var targetEmail = await _emailSenderService!.ResolveAdminNotificationEmailAsync(user.Email, cancellationToken);
+        if (string.IsNullOrWhiteSpace(targetEmail) || !targetEmail.Contains('@'))
+        {
+            return ApiResponse<LoginResponseDto>.Fail(
+                "EMAIL_NOT_CONFIGURED",
+                "មិនទាន់បានកំណត់ Gmail សម្រាប់ទទួលលេខកូដ 9 ខ្ទងទេ។");
+        }
+
+        var oldChallenges = await _context.AdminOtpChallenges
+            .Where(c => c.UserId == user.Id && !c.IsUsed)
+            .ToListAsync(cancellationToken);
+        foreach (var old in oldChallenges)
+        {
+            old.IsUsed = true;
+        }
+
+        var challengeToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+            .Replace("+", "-")
+            .Replace("/", "_")
+            .TrimEnd('=');
+        var code9 = RandomNumberGenerator.GetInt32(100_000_000, 1_000_000_000).ToString();
+
+        var challenge = new AdminOtpChallenge
+        {
+            UserId = user.Id,
+            ChallengeToken = challengeToken,
+            TargetEmail = targetEmail.Trim(),
+            CodeHash = ComputeOtpHash(code9, challengeToken),
+            ExpiresAtUtc = DateTime.UtcNow.AddMinutes(10),
+            LastSentAtUtc = DateTime.UtcNow
+        };
+        _context.AdminOtpChallenges.Add(challenge);
+
+        var schoolName = await ResolveSchoolNameAsync(cancellationToken);
+        var (sent, error) = await _emailSenderService.SendAdminOtpEmailAsync(challenge.TargetEmail, code9, schoolName, cancellationToken);
+        if (!sent)
+        {
+            return ApiResponse<LoginResponseDto>.Fail(
+                "EMAIL_SEND_FAILED",
+                error ?? "មិនអាចផ្ញើលេខកូដ 9 ខ្ទងទៅ Gmail បានទេ។ សូមពិនិត្យការកំណត់ Email Webhook ។");
+        }
+
+        await _context.SaveChangesAsync(cancellationToken);
+
+        return ApiResponse<LoginResponseDto>.Ok(new LoginResponseDto
+        {
+            RequiresTwoFactor = true,
+            ChallengeToken = challengeToken,
+            MaskedEmail = MaskEmail(challenge.TargetEmail)
+        }, "បានផ្ញើលេខកូដ 9 ខ្ទងទៅ Gmail របស់អ្នកហើយ។");
+    }
+
+    private async Task<ApiResponse<LoginResponseDto>> IssueSessionTokensAsync(
+        User user,
+        string auditAction,
+        string auditDetails,
+        CancellationToken cancellationToken)
+    {
+        var permissions = await GetPermissionsForRoleAsync(user.Role, cancellationToken);
         var accessToken = _tokenService.GenerateAccessToken(user.Id, user.Username, user.Email, user.Role, permissions);
         var refreshTokenString = _tokenService.GenerateRefreshToken();
 
@@ -137,7 +466,7 @@ public class AuthService
         _context.RefreshTokens.Add(refreshToken);
         await _context.SaveChangesAsync(cancellationToken);
 
-        await _auditService.LogAsync("Login", "User", user.Id.ToString(), $"User {user.Username} logged in successfully.", cancellationToken);
+        await _auditService.LogAsync(auditAction, "User", user.Id.ToString(), auditDetails, cancellationToken);
 
         var userDto = MapToUserDto(user, permissions);
 
@@ -148,6 +477,55 @@ public class AuthService
             ExpiresAtUtc = DateTime.UtcNow.AddHours(2),
             User = userDto
         }, "Login successful.");
+    }
+
+    private async Task<string> TriggerAdminSecurityAlertAsync(
+        string titleKh,
+        string attemptedIdentifier,
+        string reason,
+        string? userAgent,
+        CancellationToken cancellationToken)
+    {
+        if (_telegramService != null)
+        {
+            await _telegramService.EnqueueSecurityAlertAsync(
+                titleKh,
+                attemptedIdentifier,
+                reason,
+                _currentUserService.IpAddress,
+                userAgent,
+                DateTime.UtcNow,
+                cancellationToken);
+        }
+
+        return _tokenService.GenerateSecurityAlertToken(attemptedIdentifier, reason);
+    }
+
+    private async Task<string> ResolveSchoolNameAsync(CancellationToken cancellationToken)
+    {
+        var row = await _context.SchoolSettings.AsNoTracking()
+            .Select(s => new { s.SchoolNameKhmer, s.SchoolNameEnglish })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (row == null) return "SSMS";
+        return !string.IsNullOrWhiteSpace(row.SchoolNameKhmer)
+            ? row.SchoolNameKhmer
+            : (!string.IsNullOrWhiteSpace(row.SchoolNameEnglish) ? row.SchoolNameEnglish : "SSMS");
+    }
+
+    private static string ComputeOtpHash(string code, string salt)
+    {
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes($"{salt}:{code}"));
+        return Convert.ToHexString(bytes);
+    }
+
+    private static string MaskEmail(string email)
+    {
+        var at = email.IndexOf('@');
+        if (at <= 1) return email;
+        var local = email[..at];
+        var domain = email[at..];
+        var head = local.Length > 2 ? local[..2] : local[..1];
+        return $"{head}***{local[^1]}{domain}";
     }
 
     public async Task<ApiResponse<LoginResponseDto>> RefreshTokenAsync(RefreshTokenRequestDto request, CancellationToken cancellationToken = default)

@@ -83,6 +83,7 @@ builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
 builder.Services.AddScoped<IAuditService, AuditService>();
 builder.Services.AddSingleton<TelegramNotificationService>();
 builder.Services.AddSingleton<ITelegramNotificationService>(sp => sp.GetRequiredService<TelegramNotificationService>());
+builder.Services.AddSingleton<IEmailSenderService, GmailWebhookEmailService>();
 builder.Services.AddHostedService<TelegramNotificationHostedService>();
 builder.Services.AddSingleton<ICloudStorageService, CloudflareR2StorageService>();
 builder.Services.AddHostedService<R2DatabaseSyncBackgroundService>();
@@ -308,6 +309,21 @@ using (var scope = app.Services.CreateScope())
                 );
                 CREATE INDEX IF NOT EXISTS ""IX_AttendanceSessionLogs_ClassId_StudentId_AttendanceDate"" ON ""AttendanceSessionLogs"" (""ClassId"", ""StudentId"", ""AttendanceDate"");
                 CREATE INDEX IF NOT EXISTS ""IX_AttendanceSessionLogs_ClassId_AttendanceDate"" ON ""AttendanceSessionLogs"" (""ClassId"", ""AttendanceDate"");
+                CREATE TABLE IF NOT EXISTS ""AdminOtpChallenges"" (
+                    ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_AdminOtpChallenges"" PRIMARY KEY AUTOINCREMENT,
+                    ""UserId"" INTEGER NOT NULL,
+                    ""ChallengeToken"" TEXT NOT NULL,
+                    ""TargetEmail"" TEXT NOT NULL,
+                    ""CodeHash"" TEXT NOT NULL,
+                    ""ExpiresAtUtc"" TEXT NOT NULL,
+                    ""LastSentAtUtc"" TEXT NOT NULL,
+                    ""AttemptCount"" INTEGER NOT NULL DEFAULT 0,
+                    ""IsUsed"" INTEGER NOT NULL DEFAULT 0,
+                    ""CreatedAtUtc"" TEXT NOT NULL,
+                    ""UpdatedAtUtc"" TEXT NULL
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS ""IX_AdminOtpChallenges_ChallengeToken"" ON ""AdminOtpChallenges"" (""ChallengeToken"");
+                CREATE INDEX IF NOT EXISTS ""IX_AdminOtpChallenges_UserId"" ON ""AdminOtpChallenges"" (""UserId"");
             ");
 
             // Idempotently add new columns for existing persisted SQLite DBs
@@ -362,6 +378,22 @@ using (var scope = app.Services.CreateScope())
                 if (!await HasSqliteColumnAsync("SchoolSettings", "TelegramNotifyRecords"))
                 {
                     await context.Database.ExecuteSqlRawAsync(@"ALTER TABLE ""SchoolSettings"" ADD COLUMN ""TelegramNotifyRecords"" INTEGER NOT NULL DEFAULT 1;");
+                }
+                if (!await HasSqliteColumnAsync("SchoolSettings", "AdminTwoFactorEnabled"))
+                {
+                    await context.Database.ExecuteSqlRawAsync(@"ALTER TABLE ""SchoolSettings"" ADD COLUMN ""AdminTwoFactorEnabled"" INTEGER NOT NULL DEFAULT 0;");
+                }
+                if (!await HasSqliteColumnAsync("SchoolSettings", "AdminNotificationEmail"))
+                {
+                    await context.Database.ExecuteSqlRawAsync(@"ALTER TABLE ""SchoolSettings"" ADD COLUMN ""AdminNotificationEmail"" TEXT NULL;");
+                }
+                if (!await HasSqliteColumnAsync("SchoolSettings", "EmailWebhookUrl"))
+                {
+                    await context.Database.ExecuteSqlRawAsync(@"ALTER TABLE ""SchoolSettings"" ADD COLUMN ""EmailWebhookUrl"" TEXT NULL;");
+                }
+                if (!await HasSqliteColumnAsync("SchoolSettings", "EmailWebhookSecret"))
+                {
+                    await context.Database.ExecuteSqlRawAsync(@"ALTER TABLE ""SchoolSettings"" ADD COLUMN ""EmailWebhookSecret"" TEXT NULL;");
                 }
             }
             finally

@@ -56,4 +56,20 @@ public class SchoolSetting : BaseEntity
     public bool TelegramNotifyAuth { get; set; } = true;
     public bool TelegramNotifySubmissions { get; set; } = true;
     public bool TelegramNotifyRecords { get; set; } = true;
+    public bool AdminTwoFactorEnabled { get; set; } = false;
+    public string? AdminNotificationEmail { get; set; }
+    public string? EmailWebhookUrl { get; set; }
+    public string? EmailWebhookSecret { get; set; }
+}
+
+public class AdminOtpChallenge : BaseEntity
+{
+    public long UserId { get; set; }
+    public string ChallengeToken { get; set; } = string.Empty;
+    public string TargetEmail { get; set; } = string.Empty;
+    public string CodeHash { get; set; } = string.Empty;
+    public DateTime ExpiresAtUtc { get; set; }
+    public DateTime LastSentAtUtc { get; set; } = DateTime.UtcNow;
+    public int AttemptCount { get; set; } = 0;
+    public bool IsUsed { get; set; } = false;
 }

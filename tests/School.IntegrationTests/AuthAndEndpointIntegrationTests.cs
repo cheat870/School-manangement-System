@@ -1248,4 +1248,67 @@ public class AuthAndEndpointIntegrationTests : IClassFixture<WebApplicationFacto
             });
         }
     }
+
+    [Fact]
+    public async Task LoginPortalAndAdminSecuritySettings_EnforcePortalGuardsAndAlertTokenOnFailure()
+    {
+        // 1. Wrong password on Admin portal returns AlertToken for security capture & alerts
+        var wrongAdminResp = await _client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequestDto
+        {
+            Username = "admin",
+            Password = "WrongAdminPassword!",
+            LoginPortal = "Admin"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, wrongAdminResp.StatusCode);
+        var wrongBody = await wrongAdminResp.Content.ReadFromJsonAsync<ApiResponse<LoginResponseDto>>();
+        Assert.NotNull(wrongBody?.Error);
+        Assert.Equal("INVALID_CREDENTIALS", wrongBody!.Error!.Code);
+        Assert.False(string.IsNullOrWhiteSpace(wrongBody.Error.AlertToken));
+
+        // 2. Security capture accepts the single-use AlertToken with GPS coords once, then rejects replay
+        using var form1 = new MultipartFormDataContent();
+        form1.Add(new StringContent(wrongBody.Error.AlertToken!), "alertToken");
+        form1.Add(new StringContent("11.5564"), "latitude");
+        form1.Add(new StringContent("104.9282"), "longitude");
+        var captureResp = await _client.PostAsync("/api/v1/auth/admin-security-capture", form1);
+        Assert.Equal(HttpStatusCode.OK, captureResp.StatusCode);
+
+        using var formReplay = new MultipartFormDataContent();
+        formReplay.Add(new StringContent(wrongBody.Error.AlertToken!), "alertToken");
+        var replayResp = await _client.PostAsync("/api/v1/auth/admin-security-capture", formReplay);
+        Assert.Equal(HttpStatusCode.BadRequest, replayResp.StatusCode);
+
+        // 3. Admin cannot log in via Teacher portal
+        var mismatchResp = await _client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequestDto
+        {
+            Username = "admin",
+            Password = "Admin@123",
+            LoginPortal = "Teacher"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, mismatchResp.StatusCode);
+        var mismatchBody = await mismatchResp.Content.ReadFromJsonAsync<ApiResponse<LoginResponseDto>>();
+        Assert.Equal("PORTAL_MISMATCH", mismatchBody?.Error?.Code);
+
+        // 4. Admin security settings enforce email/webhook configuration before enabling 2FA
+        using var adminClient = _factory.CreateClient();
+        var okLogin = await adminClient.PostAsJsonAsync("/api/v1/auth/login", new LoginRequestDto
+        {
+            Username = "admin",
+            Password = "Admin@123",
+            LoginPortal = "Admin"
+        });
+        okLogin.EnsureSuccessStatusCode();
+        var adminToken = (await okLogin.Content.ReadFromJsonAsync<ApiResponse<LoginResponseDto>>())!.Data!.AccessToken;
+        adminClient.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", adminToken);
+
+        var enableWithoutWebhook = await adminClient.PutAsJsonAsync("/api/v1/settings/admin-security", new UpdateAdminSecuritySettingsDto
+        {
+            AdminTwoFactorEnabled = true,
+            AdminNotificationEmail = "admin@gmail.com"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, enableWithoutWebhook.StatusCode);
+        var errBody = await enableWithoutWebhook.Content.ReadFromJsonAsync<ApiResponse<AdminSecuritySettingsDto>>();
+        Assert.Equal("EMAIL_CONFIG_INCOMPLETE", errBody?.Error?.Code);
+    }
 }

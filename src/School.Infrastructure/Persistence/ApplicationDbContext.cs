@@ -48,6 +48,7 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<SchoolSetting> SchoolSettings => Set<SchoolSetting>();
+    public DbSet<AdminOtpChallenge> AdminOtpChallenges => Set<AdminOtpChallenge>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -207,6 +208,12 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
                   .WithMany(i => i.Payments)
                   .HasForeignKey(p => p.InvoiceId)
                   .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<AdminOtpChallenge>(entity =>
+        {
+            entity.HasIndex(c => c.ChallengeToken).IsUnique();
+            entity.HasIndex(c => c.UserId);
         });
     }
 }

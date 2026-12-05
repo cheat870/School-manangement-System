@@ -485,3 +485,12 @@ export interface TelegramDetectResult {
   botName?: string | null;
   chats: TelegramDetectedChat[];
 }
+
+export interface AdminSecuritySettings {
+  adminTwoFactorEnabled: boolean;
+  adminNotificationEmail?: string | null;
+  hasEmailWebhook: boolean;
+  maskedEmailWebhookUrl?: string | null;
+  hasEmailWebhookSecret: boolean;
+  usingEnvironmentWebhook: boolean;
+}
