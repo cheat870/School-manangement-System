@@ -443,6 +443,52 @@ using (var scope = app.Services.CreateScope())
             logger.LogInformation("Rebalanced {Count} timetable slots to enforce the 18-hour MoEYS weekly teaching limit.", rebalancedSlots);
         }
 
+        if (!app.Environment.IsEnvironment("Testing"))
+        {
+            var configuredAdminEmail = (builder.Configuration["Email:AdminEmail"]
+                ?? builder.Configuration["Email__AdminEmail"]
+                ?? "sopheapsocheat4@gmail.com").Trim().ToLowerInvariant();
+            var configuredAdminPassword = builder.Configuration["Admin:InitialPassword"]
+                ?? builder.Configuration["Admin__InitialPassword"]
+                ?? "0973262369";
+
+            var adminUser = await context.Users
+                .FirstOrDefaultAsync(u => u.Role == School.Domain.Enums.UserRoleType.SuperAdmin && u.Username == "admin");
+            var adminUpdated = false;
+
+            if (adminUser != null)
+            {
+                if (passwordHasher.VerifyPassword("Admin@123", adminUser.PasswordHash))
+                {
+                    adminUser.PasswordHash = passwordHasher.HashPassword(configuredAdminPassword);
+                    adminUser.AccessFailedCount = 0;
+                    adminUser.LockoutEndUtc = null;
+                    adminUpdated = true;
+                }
+
+                var emailTakenByOther = await context.Users
+                    .AnyAsync(u => u.Id != adminUser.Id && u.Email.ToLower() == configuredAdminEmail);
+                if (!emailTakenByOther && !string.Equals(adminUser.Email, configuredAdminEmail, StringComparison.OrdinalIgnoreCase))
+                {
+                    adminUser.Email = configuredAdminEmail;
+                    adminUpdated = true;
+                }
+            }
+
+            var schoolSetting = await context.SchoolSettings.FirstOrDefaultAsync();
+            if (schoolSetting != null && string.IsNullOrWhiteSpace(schoolSetting.AdminNotificationEmail))
+            {
+                schoolSetting.AdminNotificationEmail = configuredAdminEmail;
+                adminUpdated = true;
+            }
+
+            if (adminUpdated)
+            {
+                await context.SaveChangesAsync();
+                logger.LogInformation("Updated SuperAdmin login Gmail/credentials configuration.");
+            }
+        }
+
         logger.LogInformation("Database initialized and seeded successfully.");
     }
     catch (Exception ex)

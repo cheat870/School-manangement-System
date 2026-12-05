@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using School.Application.Common;
 using School.Application.DTOs;
@@ -7,12 +8,20 @@ using Xunit;
 
 namespace School.IntegrationTests;
 
-public class AuthAndEndpointIntegrationTests : IClassFixture<WebApplicationFactory<Program>>
+public class SchoolTestWebApplicationFactory : WebApplicationFactory<Program>
+{
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Testing");
+    }
+}
+
+public class AuthAndEndpointIntegrationTests : IClassFixture<SchoolTestWebApplicationFactory>
 {
     private readonly WebApplicationFactory<Program> _factory;
     private readonly HttpClient _client;
 
-    public AuthAndEndpointIntegrationTests(WebApplicationFactory<Program> factory)
+    public AuthAndEndpointIntegrationTests(SchoolTestWebApplicationFactory factory)
     {
         _factory = factory;
         _client = _factory.CreateClient();
