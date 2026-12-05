@@ -445,15 +445,22 @@ using (var scope = app.Services.CreateScope())
 
         if (!app.Environment.IsEnvironment("Testing"))
         {
-            var configuredAdminEmail = (builder.Configuration["Email:AdminEmail"]
-                ?? builder.Configuration["Email__AdminEmail"]
-                ?? "sopheapsocheat4@gmail.com").Trim().ToLowerInvariant();
-            var configuredAdminPassword = builder.Configuration["Admin:InitialPassword"]
-                ?? builder.Configuration["Admin__InitialPassword"]
-                ?? "18012006";
+            static string? FirstNonEmpty(params string?[] values)
+                => values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))?.Trim();
+
+            var configuredAdminEmail = (FirstNonEmpty(
+                builder.Configuration["Email:AdminEmail"],
+                builder.Configuration["Email__AdminEmail"],
+                builder.Configuration["EMAIL_ADMIN_EMAIL"]) ?? "sopheapsocheat4@gmail.com").ToLowerInvariant();
+            var configuredAdminPassword = FirstNonEmpty(
+                builder.Configuration["Admin:InitialPassword"],
+                builder.Configuration["Admin__InitialPassword"]) ?? "18012006";
 
             var adminUser = await context.Users
-                .FirstOrDefaultAsync(u => u.Role == School.Domain.Enums.UserRoleType.SuperAdmin && u.Username == "admin");
+                .Where(u => u.Role == School.Domain.Enums.UserRoleType.SuperAdmin && u.IsActive)
+                .OrderBy(u => u.Username == "admin" ? 0 : 1)
+                .ThenBy(u => u.Id)
+                .FirstOrDefaultAsync();
             var adminUpdated = false;
 
             if (adminUser != null)
@@ -477,7 +484,17 @@ using (var scope = app.Services.CreateScope())
             }
 
             var schoolSetting = await context.SchoolSettings.FirstOrDefaultAsync();
-            if (schoolSetting != null && string.IsNullOrWhiteSpace(schoolSetting.AdminNotificationEmail))
+            if (schoolSetting == null)
+            {
+                schoolSetting = new School.Domain.Entities.SchoolSetting
+                {
+                    AdminNotificationEmail = configuredAdminEmail
+                };
+                context.SchoolSettings.Add(schoolSetting);
+                adminUpdated = true;
+            }
+            else if (string.IsNullOrWhiteSpace(schoolSetting.AdminNotificationEmail) ||
+                     string.Equals(schoolSetting.AdminNotificationEmail.Trim(), "admin@school.gov.kh", StringComparison.OrdinalIgnoreCase))
             {
                 schoolSetting.AdminNotificationEmail = configuredAdminEmail;
                 adminUpdated = true;
@@ -486,7 +503,7 @@ using (var scope = app.Services.CreateScope())
             if (adminUpdated)
             {
                 await context.SaveChangesAsync();
-                logger.LogInformation("Updated SuperAdmin login Gmail/credentials configuration.");
+                logger.LogInformation("Updated SuperAdmin login Gmail/credentials configuration (AdminNotificationEmail={Email}).", schoolSetting.AdminNotificationEmail);
             }
         }
 

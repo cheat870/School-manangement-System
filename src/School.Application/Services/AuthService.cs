@@ -60,6 +60,7 @@ public class AuthService
                 .Include(u => u.RefreshTokens)
                 .Include(u => u.Teacher)
                 .Where(u => u.Role != UserRoleType.Teacher)
+                .OrderBy(u => u.Id)
                 .FirstOrDefaultAsync(
                     u => u.Username.ToLower() == inputLower ||
                          u.Email.ToLower() == inputLower ||
@@ -67,19 +68,31 @@ public class AuthService
                     cancellationToken);
 
             // Allow logging in with the configured AdminNotificationEmail on the Admin portal
+            // even when a Teacher account separately holds that same Gmail in Users.Email.
             if (user == null)
             {
                 var settingAdminEmail = await _context.SchoolSettings.AsNoTracking()
                     .Select(s => s.AdminNotificationEmail)
                     .FirstOrDefaultAsync(cancellationToken);
+                var serviceAdminEmail = _emailSenderService != null
+                    ? await _emailSenderService.ResolveAdminNotificationEmailAsync(string.Empty, cancellationToken)
+                    : null;
 
-                if (!string.IsNullOrWhiteSpace(settingAdminEmail) &&
-                    string.Equals(settingAdminEmail.Trim(), inputLower, StringComparison.OrdinalIgnoreCase))
+                var matchesConfiguredAdminEmail =
+                    (!string.IsNullOrWhiteSpace(settingAdminEmail) &&
+                     string.Equals(settingAdminEmail.Trim(), inputLower, StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrWhiteSpace(serviceAdminEmail) &&
+                     string.Equals(serviceAdminEmail.Trim(), inputLower, StringComparison.OrdinalIgnoreCase));
+
+                if (matchesConfiguredAdminEmail)
                 {
                     user = await _context.Users
                         .Include(u => u.RefreshTokens)
                         .Include(u => u.Teacher)
-                        .FirstOrDefaultAsync(u => u.Role == UserRoleType.SuperAdmin && u.IsActive, cancellationToken);
+                        .Where(u => u.Role == UserRoleType.SuperAdmin && u.IsActive)
+                        .OrderBy(u => u.Username == "admin" ? 0 : 1)
+                        .ThenBy(u => u.Id)
+                        .FirstOrDefaultAsync(cancellationToken);
                 }
             }
 
@@ -94,6 +107,18 @@ public class AuthService
                              (u.Phone != null && u.Phone == input),
                         cancellationToken);
             }
+        }
+        else if (isTeacherPortal)
+        {
+            user = await _context.Users
+                .Include(u => u.RefreshTokens)
+                .Include(u => u.Teacher)
+                .Where(u => u.Role == UserRoleType.Teacher)
+                .FirstOrDefaultAsync(
+                    u => u.Username.ToLower() == inputLower ||
+                         u.Email.ToLower() == inputLower ||
+                         (u.Phone != null && u.Phone == input),
+                    cancellationToken);
         }
         else
         {
@@ -114,24 +139,40 @@ public class AuthService
             if (teacher != null && !string.IsNullOrWhiteSpace(teacher.Email))
             {
                 var email = teacher.Email.Trim().ToLowerInvariant();
-                var pwd = !string.IsNullOrWhiteSpace(teacher.Phone) ? teacher.Phone.Trim() : "Teacher@123";
-                user = new User
+                var emailAlreadyUsed = await _context.Users.AnyAsync(u => u.Email.ToLower() == email || u.Username.ToLower() == email, cancellationToken);
+                if (!emailAlreadyUsed)
                 {
-                    Username = email,
-                    Email = email,
-                    PasswordHash = _passwordHasher.HashPassword(pwd),
-                    FullNameKhmer = teacher.KhmerName,
-                    FullNameEnglish = string.IsNullOrWhiteSpace(teacher.EnglishName) ? teacher.KhmerName : teacher.EnglishName,
-                    Phone = teacher.Phone,
-                    Role = UserRoleType.Teacher,
-                    TeacherId = teacher.Id,
-                    IsActive = true
-                };
-                _context.Users.Add(user);
-                await _context.SaveChangesAsync(cancellationToken);
-                teacher.UserId = user.Id;
-                await _context.SaveChangesAsync(cancellationToken);
+                    var pwd = !string.IsNullOrWhiteSpace(teacher.Phone) ? teacher.Phone.Trim() : "Teacher@123";
+                    user = new User
+                    {
+                        Username = email,
+                        Email = email,
+                        PasswordHash = _passwordHasher.HashPassword(pwd),
+                        FullNameKhmer = teacher.KhmerName,
+                        FullNameEnglish = string.IsNullOrWhiteSpace(teacher.EnglishName) ? teacher.KhmerName : teacher.EnglishName,
+                        Phone = teacher.Phone,
+                        Role = UserRoleType.Teacher,
+                        TeacherId = teacher.Id,
+                        IsActive = true
+                    };
+                    _context.Users.Add(user);
+                    await _context.SaveChangesAsync(cancellationToken);
+                    teacher.UserId = user.Id;
+                    await _context.SaveChangesAsync(cancellationToken);
+                }
             }
+        }
+
+        if (user == null && isTeacherPortal)
+        {
+            user = await _context.Users
+                .Include(u => u.RefreshTokens)
+                .Include(u => u.Teacher)
+                .FirstOrDefaultAsync(
+                    u => u.Username.ToLower() == inputLower ||
+                         u.Email.ToLower() == inputLower ||
+                         (u.Phone != null && u.Phone == input),
+                    cancellationToken);
         }
 
         if (user == null)

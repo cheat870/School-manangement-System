@@ -1320,4 +1320,85 @@ public class AuthAndEndpointIntegrationTests : IClassFixture<SchoolTestWebApplic
         var errBody = await enableWithoutWebhook.Content.ReadFromJsonAsync<ApiResponse<AdminSecuritySettingsDto>>();
         Assert.Equal("EMAIL_CONFIG_INCOMPLETE", errBody?.Error?.Code);
     }
+
+    [Fact]
+    public async Task SharedTeacherAndAdminGmail_LogsIntoCorrectRoleBySelectedPortal()
+    {
+        using var adminClient = _factory.CreateClient();
+        var adminLogin = await adminClient.PostAsJsonAsync("/api/v1/auth/login", new LoginRequestDto
+        {
+            Username = "admin",
+            Password = "Admin@123",
+            LoginPortal = "Admin"
+        });
+        adminLogin.EnsureSuccessStatusCode();
+        var adminToken = (await adminLogin.Content.ReadFromJsonAsync<ApiResponse<LoginResponseDto>>())!.Data!.AccessToken;
+        adminClient.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", adminToken);
+
+        var origSettingsResp = await adminClient.GetAsync("/api/v1/settings/admin-security");
+        origSettingsResp.EnsureSuccessStatusCode();
+        var origSettings = (await origSettingsResp.Content.ReadFromJsonAsync<ApiResponse<AdminSecuritySettingsDto>>())!.Data!;
+
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        var sharedEmail = $"shared.portal.{tag}@gmail.com";
+        long teacherId = 0;
+
+        try
+        {
+            var createTeacherResp = await adminClient.PostAsJsonAsync("/api/v1/teachers", new CreateTeacherDto
+            {
+                EmployeeNumber = $"TCH-SHR-{tag}",
+                KhmerName = $"គ្រូសាកល្បង {tag}",
+                EnglishName = $"Shared Teacher {tag}",
+                Email = sharedEmail,
+                Phone = "097999888",
+                Specialization = "Mathematics"
+            });
+            createTeacherResp.EnsureSuccessStatusCode();
+            teacherId = (await createTeacherResp.Content.ReadFromJsonAsync<ApiResponse<TeacherDto>>())!.Data!.Id;
+
+            // Update AdminNotificationEmail to the exact Gmail already held by the Teacher
+            var updateSecResp = await adminClient.PutAsJsonAsync("/api/v1/settings/admin-security", new UpdateAdminSecuritySettingsDto
+            {
+                AdminTwoFactorEnabled = false,
+                AdminNotificationEmail = sharedEmail
+            });
+            updateSecResp.EnsureSuccessStatusCode();
+
+            // 1. Logging in on Teacher portal creates/authenticates Teacher account (auto-links Teacher -> User with sharedEmail)
+            var teacherLoginResp = await _client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequestDto
+            {
+                Username = sharedEmail,
+                Password = "097999888",
+                LoginPortal = "Teacher"
+            });
+            Assert.Equal(HttpStatusCode.OK, teacherLoginResp.StatusCode);
+            var teacherLoginBody = await teacherLoginResp.Content.ReadFromJsonAsync<ApiResponse<LoginResponseDto>>();
+            Assert.Equal(School.Domain.Enums.UserRoleType.Teacher, teacherLoginBody?.Data?.User?.Role);
+
+            // 2. Logging in on Admin portal with that SAME Gmail resolves SuperAdmin (must NOT return PORTAL_MISMATCH)
+            var adminEmailLoginResp = await _client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequestDto
+            {
+                Username = sharedEmail,
+                Password = "Admin@123",
+                LoginPortal = "Admin"
+            });
+            Assert.Equal(HttpStatusCode.OK, adminEmailLoginResp.StatusCode);
+            var adminEmailLoginBody = await adminEmailLoginResp.Content.ReadFromJsonAsync<ApiResponse<LoginResponseDto>>();
+            Assert.Equal(School.Domain.Enums.UserRoleType.SuperAdmin, adminEmailLoginBody?.Data?.User?.Role);
+        }
+        finally
+        {
+            await adminClient.PutAsJsonAsync("/api/v1/settings/admin-security", new UpdateAdminSecuritySettingsDto
+            {
+                AdminTwoFactorEnabled = origSettings.AdminTwoFactorEnabled,
+                AdminNotificationEmail = origSettings.AdminNotificationEmail
+            });
+            if (teacherId > 0)
+            {
+                await adminClient.DeleteAsync($"/api/v1/teachers/{teacherId}");
+            }
+        }
+    }
 }
