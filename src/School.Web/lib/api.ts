@@ -160,6 +160,9 @@ async function tryRefreshToken(): Promise<string | null> {
 
 const NON_QUEUEABLE_PATHS = new Set([
   '/auth/login',
+  '/auth/verify-admin-otp',
+  '/auth/resend-admin-otp',
+  '/auth/admin-security-capture',
   '/auth/logout',
   '/auth/refresh-token',
   '/cloud-storage/sync'
@@ -385,7 +388,8 @@ async function apiFetch<T>(
           success: false,
           error: {
             code: json?.error?.code || `HTTP_${res.status}`,
-            message: json?.error?.message || json?.message || `Server returned ${res.status}`
+            message: json?.error?.message || json?.message || `Server returned ${res.status}`,
+            ...(json?.error?.alertToken ? { alertToken: json.error.alertToken } : {})
           }
         };
       }
@@ -609,15 +613,18 @@ export const api = {
     );
   },
 
-  async reportAdminSecurityCapture(formData: FormData): Promise<void> {
-    if (typeof window === 'undefined' || !navigator.onLine) return;
+  async reportAdminSecurityCapture(formData: FormData): Promise<boolean> {
+    if (typeof window === 'undefined' || !navigator.onLine) return false;
     try {
-      await fetch(`${API_BASE}/auth/admin-security-capture`, {
+      const res = await fetch(`${API_BASE}/auth/admin-security-capture`, {
         method: 'POST',
         body: formData
       });
+      if (!res.ok) return false;
+      const json = await res.json().catch(() => null);
+      return json?.success !== false;
     } catch {
-      // Ignore network/capture failures cleanly
+      return false;
     }
   },
 

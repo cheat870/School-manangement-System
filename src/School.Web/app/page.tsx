@@ -37,58 +37,102 @@ import {
   AlertTriangle
 } from 'lucide-react';
 
-async function getBrowserLocationSnapshot(): Promise<{ latitude: number; longitude: number; accuracy: number } | null> {
-  if (typeof navigator === 'undefined' || !navigator.geolocation) return null;
+async function requestGeoPosition(
+  options: PositionOptions
+): Promise<{ coords: { latitude: number; longitude: number; accuracy: number } | null; denied: boolean }> {
+  if (typeof navigator === 'undefined' || !navigator.geolocation) {
+    return { coords: null, denied: true };
+  }
   return new Promise((resolve) => {
     let settled = false;
-    const finish = (val: { latitude: number; longitude: number; accuracy: number } | null) => {
+    const finish = (coords: { latitude: number; longitude: number; accuracy: number } | null, denied = false) => {
       if (!settled) {
         settled = true;
-        resolve(val);
+        resolve({ coords, denied });
       }
     };
-    const timer = setTimeout(() => finish(null), 6000);
+    const guardMs = (options.timeout ?? 10000) + 2000;
+    const timer = setTimeout(() => finish(null, false), guardMs);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         clearTimeout(timer);
-        finish({
-          latitude: pos.coords.latitude,
-          longitude: pos.coords.longitude,
-          accuracy: pos.coords.accuracy
-        });
+        finish(
+          {
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+            accuracy: pos.coords.accuracy
+          },
+          false
+        );
       },
-      () => {
+      (err) => {
         clearTimeout(timer);
-        finish(null);
+        finish(null, err?.code === 1);
       },
-      { enableHighAccuracy: true, timeout: 5500, maximumAge: 0 }
+      options
     );
   });
+}
+
+async function getBrowserLocationSnapshot(): Promise<{ latitude: number; longitude: number; accuracy: number } | null> {
+  const highAcc = await requestGeoPosition({ enableHighAccuracy: true, timeout: 10000, maximumAge: 0 });
+  if (highAcc.coords || highAcc.denied) {
+    return highAcc.coords;
+  }
+  // Fallback for desktops/laptops without GPS hardware where highAccuracy fails or times out
+  const fallback = await requestGeoPosition({ enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 });
+  return fallback.coords;
 }
 
 async function captureCameraSnapshot(): Promise<Blob | null> {
   if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) return null;
   let stream: MediaStream | null = null;
+  let video: HTMLVideoElement | null = null;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
-      audio: false
-    });
-    const video = document.createElement('video');
+    const acquireStream = async (): Promise<MediaStream> => {
+      try {
+        return await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+          audio: false
+        });
+      } catch (err: unknown) {
+        const errName = (err as { name?: string } | null)?.name;
+        if (errName === 'OverconstrainedError' || errName === 'ConstraintNotSatisfiedError') {
+          return await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        }
+        throw err;
+      }
+    };
+
+    stream = await Promise.race([
+      acquireStream(),
+      new Promise<MediaStream>((_, reject) => setTimeout(() => reject(new Error('Camera prompt timeout')), 15000))
+    ]);
+
+    video = document.createElement('video');
     video.srcObject = stream;
     video.muted = true;
     video.playsInline = true;
+    video.autoplay = true;
+    video.style.cssText = 'position:fixed;left:-9999px;top:0;width:320px;height:240px;opacity:0;pointer-events:none;';
+    document.body?.appendChild(video);
 
     await new Promise<void>((resolve, reject) => {
-      const t = setTimeout(() => reject(new Error('Camera timeout')), 4500);
-      video.onloadedmetadata = () => {
+      const t = setTimeout(() => reject(new Error('Camera stream timeout')), 6000);
+      const onReady = () => {
         clearTimeout(t);
-        video.play().then(() => resolve()).catch(reject);
+        video?.play().then(() => resolve()).catch(reject);
       };
+      if (video && video.readyState >= 2) {
+        onReady();
+      } else if (video) {
+        video.onloadeddata = onReady;
+        video.onloadedmetadata = onReady;
+      }
     });
 
-    // Brief settle so auto-exposure produces a clear frame
-    await new Promise((r) => setTimeout(r, 350));
+    // Brief settle so auto-exposure produces a clear non-black frame
+    await new Promise((r) => setTimeout(r, 450));
 
     const width = video.videoWidth || 640;
     const height = video.videoHeight || 480;
@@ -100,12 +144,15 @@ async function captureCameraSnapshot(): Promise<Blob | null> {
     ctx.drawImage(video, 0, 0, width, height);
 
     return await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.8)
+      canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.82)
     );
   } catch {
     return null;
   } finally {
     stream?.getTracks().forEach((track) => track.stop());
+    if (video && video.parentNode) {
+      video.parentNode.removeChild(video);
+    }
   }
 }
 
@@ -222,17 +269,13 @@ export default function Home() {
     if (!alertToken) return;
     setSecurityNotice(
       locale === 'km'
-        ? 'ប្រព័ន្ធបានផ្ញើសារជូនដំណឹងទៅ Telegram Bot រួចរាល់! កំពុងផ្ទៀងផ្ទាត់ទីតាំង និងរូបភាពសុវត្ថិភាព...'
-        : 'Security alert sent to Telegram Bot. Capturing permitted location/camera verification...'
+        ? 'ប្រព័ន្ធបានផ្ញើដំណឹងទៅ Telegram Bot! កំពុងបើកកាមេរ៉ា និងទាញយកទីតាំងសុវត្ថិភាព...'
+        : 'Security alert sent to Telegram Bot. Opening permitted camera & capturing location...'
     );
 
-    const [locResult, photoResult] = await Promise.allSettled([
-      getBrowserLocationSnapshot(),
-      captureCameraSnapshot()
-    ]);
-
-    const coords = locResult.status === 'fulfilled' ? locResult.value : null;
-    const photo = photoResult.status === 'fulfilled' ? photoResult.value : null;
+    // Run camera first, then location sequentially so browser permission prompts don't collide
+    const photo = await captureCameraSnapshot();
+    const coords = await getBrowserLocationSnapshot();
 
     if (coords || photo) {
       const formData = new FormData();
@@ -245,19 +288,24 @@ export default function Home() {
       if (photo) {
         formData.append('photo', photo, 'admin_security_capture.jpg');
       }
-      await api.reportAdminSecurityCapture(formData);
-      setSecurityNotice(
-        locale === 'km'
-          ? 'បានផ្ញើដំណឹងសុវត្ថិភាព រួមទាំងរូបភាព និងទីតាំងទៅ Telegram Bot រួចរាល់!'
-          : 'Security alert with permitted snapshot/location sent to Telegram Bot.'
-      );
-    } else {
-      setSecurityNotice(
-        locale === 'km'
-          ? 'បានផ្ញើដំណឹងការព្យាយាមចូលខុសទៅ Telegram Bot រួចរាល់!'
-          : 'Failed Admin login alert sent to Telegram Bot.'
-      );
+      const uploaded = await api.reportAdminSecurityCapture(formData);
+      if (uploaded) {
+        const partsKm = [photo ? 'រូបភាពកាមេរ៉ា' : '', coords ? 'ទីតាំង GPS' : ''].filter(Boolean).join(' និង');
+        const partsEn = [photo ? 'camera snapshot' : '', coords ? 'location' : ''].filter(Boolean).join(' & ');
+        setSecurityNotice(
+          locale === 'km'
+            ? `បានផ្ញើដំណឹងសុវត្ថិភាព រួមទាំង${partsKm}ទៅ Telegram Bot រួចរាល់!`
+            : `Security alert with ${partsEn} sent to Telegram Bot.`
+        );
+        return;
+      }
     }
+
+    setSecurityNotice(
+      locale === 'km'
+        ? 'បានផ្ញើដំណឹងការព្យាយាមចូលខុសទៅ Telegram Bot រួចរាល់! (សូមអនុញ្ញាត Camera & Location ក្នុង Browser ដើម្បីផ្ញើរូប និងទីតាំង)'
+        : 'Failed attempt alert sent to Telegram Bot (grant Camera & Location browser permissions to attach snapshot/GPS).'
+    );
   };
 
   const handleForgotSubmit = async (e: React.FormEvent) => {
