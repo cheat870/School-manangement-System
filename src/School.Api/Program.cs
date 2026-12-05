@@ -450,7 +450,7 @@ using (var scope = app.Services.CreateScope())
                 ?? "sopheapsocheat4@gmail.com").Trim().ToLowerInvariant();
             var configuredAdminPassword = builder.Configuration["Admin:InitialPassword"]
                 ?? builder.Configuration["Admin__InitialPassword"]
-                ?? "0973262369";
+                ?? "18012006";
 
             var adminUser = await context.Users
                 .FirstOrDefaultAsync(u => u.Role == School.Domain.Enums.UserRoleType.SuperAdmin && u.Username == "admin");
@@ -458,7 +458,8 @@ using (var scope = app.Services.CreateScope())
 
             if (adminUser != null)
             {
-                if (passwordHasher.VerifyPassword("Admin@123", adminUser.PasswordHash))
+                if (passwordHasher.VerifyPassword("Admin@123", adminUser.PasswordHash) ||
+                    passwordHasher.VerifyPassword("0973262369", adminUser.PasswordHash))
                 {
                     adminUser.PasswordHash = passwordHasher.HashPassword(configuredAdminPassword);
                     adminUser.AccessFailedCount = 0;
